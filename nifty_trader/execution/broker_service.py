@@ -53,13 +53,17 @@ class BrokerService:
         self._last_auth_check: float = 0.0
         self._init_db()
 
+    def _env_candidates(self) -> List[Path]:
+        repo_root = Path(__file__).resolve().parent.parent.parent.resolve()
+        candidates = [self.root_dir / ".env"]
+        if self.root_dir.resolve() == repo_root:
+            parent_env = repo_root.parent / ".env"
+            if parent_env.exists() and parent_env not in candidates:
+                candidates.append(parent_env)
+        return candidates
+
     def _reload_env(self):
-        for candidate in [
-            self.root_dir / ".env",
-            Path(__file__).resolve().parent.parent.parent / ".env",
-            Path("d:/AI_Trading/nifty-autonomous-trader/.env"),
-            Path("d:/AI_Trading/.env"),
-        ]:
+        for candidate in self._env_candidates():
             if candidate.exists():
                 try:
                     from dotenv import load_dotenv
@@ -262,7 +266,7 @@ class BrokerService:
         os.environ["DHAN_ACCESS_TOKEN"] = self.dhan_access_token
 
         # Persist to candidate .env locations
-        for env_file in [self.root_dir / ".env", Path("d:/AI_Trading/nifty-autonomous-trader/.env"), Path("d:/AI_Trading/.env")]:
+        for env_file in self._env_candidates():
             try:
                 if env_file.exists():
                     lines = env_file.read_text(encoding="utf-8").splitlines()

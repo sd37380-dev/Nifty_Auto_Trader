@@ -50,6 +50,19 @@ class SupabaseAdapter:
 
     def __init__(self, root_dir: Optional[Path] = None):
         self.root_dir = root_dir or Path(__file__).resolve().parent.parent.parent
+        if not (os.environ.get("SUPABASE_URL") and (
+            os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+            or os.environ.get("SUPABASE_KEY")
+            or os.environ.get("SUPABASE_ANON_KEY")
+        )):
+            for env_path in (self.root_dir / ".env", self.root_dir.parent / ".env"):
+                if env_path.exists():
+                    try:
+                        from dotenv import load_dotenv
+                        load_dotenv(env_path, override=False)
+                        break
+                    except Exception:
+                        pass
         self.supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
         self.supabase_key = (
             os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
