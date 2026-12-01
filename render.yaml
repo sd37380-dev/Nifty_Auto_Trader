@@ -8,7 +8,7 @@ services:
     runtime: python
     region: oregon
     plan: free
-    branch: main
+    branch: master
     buildCommand: pip install -r requirements.txt && pip install -e .
     startCommand: python -m nifty_trader.cli dashboard --host 0.0.0.0 --port $PORT --no-open
     healthCheckPath: /health

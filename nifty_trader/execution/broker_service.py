@@ -146,6 +146,9 @@ class BrokerService:
             return {"authenticated": bool(self._auth_verified), "message": self._auth_message}
 
         if not self.is_configured:
+            self.hydrate_from_cloud(force=False)
+
+        if not self.is_configured:
             self._auth_verified = False
             self._auth_message = "Dhan credentials not configured"
             self._last_auth_check = now
@@ -159,6 +162,11 @@ class BrokerService:
         try:
             with httpx.Client(timeout=8.0, follow_redirects=True) as client:
                 resp = client.get(f"{self.base_url}/v2/profile", headers=headers)
+                if resp.status_code == 401 and self.hydrate_from_cloud(force=True, only_if_changed=True):
+                    headers["access-token"] = self.dhan_access_token
+                    headers["client-id"] = self.dhan_client_id
+                    resp = client.get(f"{self.base_url}/v2/profile", headers=headers)
+
                 if resp.status_code == 200:
                     self._auth_verified = True
                     self._auth_message = "Successfully authenticated with Dhan HQ API"
@@ -284,7 +292,21 @@ class BrokerService:
         self._auth_verified = None
         self._last_auth_check = 0.0
 
-        # Invalidate option chain cache so fresh keys are used immediately
+        # Clear option chain cache so fresh keys are used immediately
+        self._clear_option_chain_cache()
+
+        # Persist credentials to Supabase cloud so Render deploys stay connected
+        try:
+            from nifty_trader.core.supabase_adapter import get_supabase_adapter
+            supa = get_supabase_adapter(self.root_dir)
+            if supa.is_configured:
+                supa.sync_broker_credentials(self.dhan_client_id, self.dhan_access_token, self.trading_mode)
+        except Exception as e:
+            logger.debug("Cloud broker credential sync skipped: %s", e)
+
+        return self.get_status()
+
+    def _clear_option_chain_cache(self) -> None:
         try:
             from nifty_trader.market_data.option_chain_service import get_option_chain_service
             ocs = get_option_chain_service(self.root_dir)
@@ -295,7 +317,38 @@ class BrokerService:
         except Exception:
             pass
 
-        return self.get_status()
+    def hydrate_from_cloud(self, force: bool = False, only_if_changed: bool = False) -> bool:
+        """Pulls saved Dhan credentials from Supabase into memory and os.environ."""
+        if not force and self.is_configured:
+            return False
+        try:
+            from nifty_trader.core.supabase_adapter import get_supabase_adapter
+            supa = get_supabase_adapter(self.root_dir)
+            if not supa.is_configured:
+                return False
+            creds = supa.fetch_broker_credentials()
+            if not creds:
+                return False
+            cid = str(creds.get("client_id") or "").strip()
+            tok = str(creds.get("access_token") or "").strip()
+            if not cid or len(tok) <= 15:
+                return False
+            if only_if_changed and cid == self.dhan_client_id and tok == self.dhan_access_token:
+                return False
+            self.dhan_client_id = cid
+            self.dhan_access_token = tok
+            mode = str(creds.get("trading_mode") or "").strip().upper()
+            if mode in ("PAPER", "LIVE"):
+                self.trading_mode = mode
+                os.environ["TRADING_MODE"] = mode
+            self._auth_verified = None
+            self._last_auth_check = 0.0
+            self._clear_option_chain_cache()
+            logger.info("Hydrated Dhan credentials from Supabase cloud (client_id=%s***)", cid[:3])
+            return True
+        except Exception as e:
+            logger.debug("Broker cloud hydration skipped: %s", e)
+            return False
 
     def test_broker_connection(self) -> Dict[str, Any]:
         """Tests Dhan HQ API connectivity using /v2/profile endpoint."""

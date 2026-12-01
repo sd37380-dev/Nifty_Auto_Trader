@@ -378,7 +378,87 @@ class SupabaseAdapter:
         return None
 
     # -------------------------------------------------------------------------
-    # 7. Cloud Hydration (Crucial for Render Ephemeral Storage!)
+    # 7. Cloud Broker Credentials Sync (Persists Dhan Token Across Render Deploys)
+    # -------------------------------------------------------------------------
+    _CONFIG_SENTINEL = "__SYSTEM_BROKER_CONFIG__"
+
+    def sync_broker_credentials(
+        self,
+        client_id: str,
+        access_token: str,
+        trading_mode: str = "PAPER",
+    ) -> bool:
+        """
+        Synchronously persists Dhan credentials to Supabase so Render containers
+        auto-hydrate on deploy/restart. Uses `app_settings` when available and falls
+        back to a tagged `brain_history` row if `app_settings` has not been migrated.
+        """
+        if not self.is_enabled or not self._client:
+            return False
+        cid = (client_id or "").strip()
+        tok = (access_token or "").strip()
+        if not cid or len(tok) <= 15:
+            return False
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        payload_val = {
+            "client_id": cid,
+            "access_token": tok,
+            "trading_mode": (trading_mode or "PAPER").strip().upper(),
+            "updated_at": now_iso,
+        }
+        try:
+            resp = self._client.post(
+                "/app_settings",
+                json={"setting_key": "dhan_credentials", "setting_value": payload_val, "updated_at": now_iso},
+                headers={"Prefer": "resolution=merge-duplicates"},
+            )
+            if resp.status_code in (200, 201, 204):
+                return True
+            if resp.status_code == 404:
+                self._client.delete(f"/brain_history?instrument=eq.{self._CONFIG_SENTINEL}")
+                fb_resp = self._client.post(
+                    "/brain_history",
+                    json={
+                        "timestamp": now_iso,
+                        "instrument": self._CONFIG_SENTINEL,
+                        "action": "DHAN_CREDENTIALS",
+                        "setup_status": "ACTIVE",
+                        "reasoning": payload_val,
+                    },
+                )
+                return fb_resp.status_code in (200, 201, 204)
+        except Exception as e:
+            logger.debug("Supabase broker credential sync failed: %s", e)
+        return False
+
+    def fetch_broker_credentials(self) -> Optional[Dict[str, Any]]:
+        """Fetches the latest saved Dhan credentials from Supabase cloud store."""
+        if not self.is_enabled or not self._client:
+            return None
+        try:
+            resp = self._client.get("/app_settings?setting_key=eq.dhan_credentials&limit=1")
+            if resp.status_code == 200:
+                rows = resp.json()
+                if rows and isinstance(rows[0].get("setting_value"), dict):
+                    val = rows[0]["setting_value"]
+                    if val.get("client_id") and len(str(val.get("access_token", ""))) > 15:
+                        return val
+            fb = self._client.get(
+                f"/brain_history?instrument=eq.{self._CONFIG_SENTINEL}&order=id.desc&limit=1"
+            )
+            if fb.status_code == 200:
+                rows = fb.json()
+                if rows and isinstance(rows[0].get("reasoning"), dict):
+                    val = rows[0]["reasoning"]
+                    if val.get("client_id") and len(str(val.get("access_token", ""))) > 15:
+                        return val
+        except Exception as e:
+            logger.debug("Supabase broker credential fetch failed: %s", e)
+        return None
+
+    # -------------------------------------------------------------------------
+    # 8. Cloud Hydration (Crucial for Render Ephemeral Storage!)
     # -------------------------------------------------------------------------
     def hydrate_local_sqlite_from_cloud(self) -> Dict[str, int]:
         """
@@ -388,8 +468,16 @@ class SupabaseAdapter:
         if not self.is_enabled or not self._client:
             return {"status": "disabled", "synced": 0}
 
-        counts = {"news": 0, "trades": 0, "triggers": 0, "option_chains": 0}
+        counts = {"news": 0, "trades": 0, "triggers": 0, "option_chains": 0, "broker_credentials": 0}
         try:
+            # 0. Hydrate Dhan Broker Credentials from Cloud (critical on Render deploys)
+            try:
+                from nifty_trader.execution.broker_service import get_broker_service
+                bs = get_broker_service(self.root_dir)
+                if bs.hydrate_from_cloud(force=bool(os.environ.get("RENDER"))):
+                    counts["broker_credentials"] = 1
+            except Exception as cred_err:
+                logger.debug("Broker credential cloud hydration skipped: %s", cred_err)
             # 1. Hydrate Market News
             news_items = self.fetch_news_from_cloud(limit=60)
             if news_items:

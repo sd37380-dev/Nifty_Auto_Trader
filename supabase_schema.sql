@@ -219,6 +219,13 @@ CREATE TABLE IF NOT EXISTS public.option_chain_snapshots (
 CREATE INDEX IF NOT EXISTS idx_supabase_oc_sym_exp ON public.option_chain_snapshots(symbol, expiry, timestamp_ist DESC);
 CREATE INDEX IF NOT EXISTS idx_supabase_oc_created ON public.option_chain_snapshots(created_at DESC);
 
+-- 9. Cloud App Settings / Broker Credentials Table (Persists across Render deploys)
+CREATE TABLE IF NOT EXISTS public.app_settings (
+    setting_key TEXT PRIMARY KEY,
+    setting_value JSONB NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
 -- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ==============================================================================
@@ -233,6 +240,7 @@ ALTER TABLE public.nifty_ticks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.banknifty_ticks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.market_ticks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.option_chain_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 
 -- Allow anon and service role to select, insert, update, and delete
 DO $$
@@ -240,7 +248,7 @@ DECLARE
     tbl text;
 BEGIN
     FOR tbl IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN (
-        'market_news', 'nse_spot_data', 'paper_trades', 'active_positions', 'level_triggers', 'brain_history', 'nifty_ticks', 'banknifty_ticks', 'market_ticks', 'option_chain_snapshots'
+        'market_news', 'nse_spot_data', 'paper_trades', 'active_positions', 'level_triggers', 'brain_history', 'nifty_ticks', 'banknifty_ticks', 'market_ticks', 'option_chain_snapshots', 'app_settings'
     )
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "Public access policy" ON public.%I', tbl);
