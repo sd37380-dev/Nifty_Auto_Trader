@@ -60,3 +60,7 @@ def test_broker_service_cloud_hydration_and_sync(tmp_path: Path, monkeypatch):
             mock_supa.sync_broker_credentials.assert_called_once_with(
                 "1100998877", "tok_local_new_1234567890", bs.trading_mode
             )
+            # Updating only token (blank client_id) preserves fixed client_id
+            bs.set_credentials("", "tok_daily_refresh_1234567890")
+            assert bs.dhan_client_id == "1100998877"
+            assert bs.dhan_access_token == "tok_daily_refresh_1234567890"

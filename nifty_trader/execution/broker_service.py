@@ -259,9 +259,13 @@ class BrokerService:
         return self.get_status()
 
     def set_credentials(self, client_id: str, access_token: str) -> Dict[str, Any]:
-        """Updates broker credentials and saves to local .env."""
-        self.dhan_client_id = client_id.strip()
-        self.dhan_access_token = access_token.strip()
+        """Updates broker credentials and saves to local .env (preserves existing fixed field if blank)."""
+        cid_clean = (client_id or "").strip()
+        tok_clean = (access_token or "").strip()
+        if cid_clean:
+            self.dhan_client_id = cid_clean
+        if tok_clean:
+            self.dhan_access_token = tok_clean
         os.environ["DHAN_CLIENT_ID"] = self.dhan_client_id
         os.environ["DHAN_ACCESS_TOKEN"] = self.dhan_access_token
 
