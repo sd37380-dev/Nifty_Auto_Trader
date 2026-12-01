@@ -294,11 +294,20 @@ class NiftyOptionSimulator:
         net_pnl = round(gross_pnl - charges.total_charges, 2)
         pnl_pct = round(((exit_premium - pos.entry_premium) / pos.entry_premium) * 100.0, 2)
 
-        # Calculate holding duration
+        # Calculate holding duration across IST/UTC/naive timestamp formats
+        def _parse_ts(val: str) -> datetime:
+            clean = str(val).replace(" IST", "").replace(" UTC", "").strip()
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+                try:
+                    return datetime.strptime(clean, fmt)
+                except ValueError:
+                    continue
+            raise ValueError(f"Unrecognized timestamp: {val}")
+
         try:
-            t_in = datetime.strptime(pos.entry_time, "%Y-%m-%d %H:%M")
-            t_out = datetime.strptime(exit_time, "%Y-%m-%d %H:%M")
-            dur = max(15, int((t_out - t_in).total_seconds() / 60))
+            t_in = _parse_ts(pos.entry_time)
+            t_out = _parse_ts(exit_time)
+            dur = max(1, int((t_out - t_in).total_seconds() / 60))
         except Exception:
             dur = 15
 

@@ -50,12 +50,12 @@ Every trade signal must satisfy all 3 Pillars before order placement:
 - **Sister Index Correlation**:
   - NIFTY 50 and BANKNIFTY price action must not diverge in opposition.
 
-### Pillar 2: Location (Wholesale Value)
-- **Pivots & CPR**:
-  - Entering at high-probability value zones: Central Pivot (PP), CPR (Central Pivot Range), or S1/R1.
-  - RULE: Avoid buying into Max OI Resistance Walls / Support Floors.
-- **Volume Profile (POC)**:
-  - Longs take place above session Point of Control (POC); Shorts take place below session POC.
+### Pillar 2: Location (Wholesale Value — Simplified Option 1)
+- **Single Value Line (Futures Volume Profile POC)**:
+  - Longs (CE): Futures price at or above session Point of Control (`fut_px >= POC`).
+  - Shorts (PE): Futures price at or below session Point of Control (`fut_px <= POC`).
+- **OI Wall Clearance (Avoid Traps)**:
+  - Never buy Calls within `25 pts` below Max Call OI Wall (`75 pts` on BANKNIFTY); never buy Puts within `25 pts` above Max Put OI Floor (`75 pts` on BANKNIFTY).
 
 ### Pillar 3: Trigger & Execution (Timing & Risk)
 - **5-Minute Confirmation Candle**:

@@ -63,6 +63,8 @@ class NSEOptionChainService:
         )
         self._cache: Dict[str, Dict[str, Any]] = {}
         self._cache_time: Dict[str, float] = {}
+        self._option_sec_id_cache: Dict[Tuple[str, int, str, str], str] = {}
+        self._strike_snap_cache: Dict[Tuple[str, int, str, str], Tuple[float, Dict[str, Any]]] = {}
         self._dhan_expiries_cache: Dict[str, List[str]] = {}
         self._dhan_expiries_cache_time: Dict[str, float] = {}
         self._next_expiries_cache: Dict[str, Dict[str, Any]] = {}
@@ -257,16 +259,172 @@ class NSEOptionChainService:
         return None
 
     def get_current_spot(self, symbol: str = "NIFTY") -> float:
-        """Gets current spot price from NSESpotService or sensible fallback."""
+        """Gets fresh spot price from NSESpotService, nse_spot_data.db, or Dhan Option Chain."""
+        sym_key = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY 50"
+        # 1. Check in-memory SpotService only if recently updated (<= 120s)
         try:
             from nifty_trader.market_data.spot_service import get_spot_service
             spots = get_spot_service().latest_spots
-            sym_key = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY 50"
             if sym_key in spots and spots[sym_key].get("spot_price"):
-                return float(spots[sym_key]["spot_price"])
+                ts_utc = spots[sym_key].get("timestamp_utc", "")
+                if ts_utc:
+                    try:
+                        dt_s = datetime.strptime(ts_utc.replace(" UTC", "").strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                        if (datetime.now(timezone.utc) - dt_s).total_seconds() <= 120:
+                            return float(spots[sym_key]["spot_price"])
+                    except Exception:
+                        pass
         except Exception:
             pass
-        return 51200.0 if "BANK" in symbol.upper() else 24150.0
+        # 2. Query latest persisted tick in nse_spot_data.db (cross-process safe)
+        try:
+            import sqlite3
+            db_path = self.root_dir / "data" / "market" / "nse_spot_data.db"
+            if db_path.exists():
+                conn = sqlite3.connect(str(db_path), timeout=3.0)
+                try:
+                    row = conn.execute(
+                        "SELECT spot_price FROM nse_spot_records WHERE symbol=? ORDER BY id DESC LIMIT 1",
+                        (sym_key,),
+                    ).fetchone()
+                    if row and float(row[0] or 0) > 0:
+                        return float(row[0])
+                finally:
+                    conn.close()
+        except Exception:
+            pass
+        # 3. Live Dhan Option Chain last_price fallback
+        try:
+            raw = self.fetch_live_chain_from_dhan(symbol)
+            if raw:
+                d_data = raw.get("data", raw)
+                lp = float(d_data.get("last_price", d_data.get("spotPrice", 0)) or 0)
+                if lp > 0:
+                    return lp
+        except Exception:
+            pass
+        return 63000.0 if "BANK" in symbol.upper() else 25800.0
+
+    def get_option_strike_snapshot(
+        self,
+        symbol: str,
+        strike: int,
+        option_type: str,
+        expiry: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Fetches live LTP, security_id, delta, IV, OI, and spot for a specific option contract."""
+        sym = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY"
+        opt_key = option_type.upper()
+        exp_key = str(expiry or "")
+        cache_key = (sym, int(strike), opt_key, exp_key)
+        now_t = time.time()
+        cached = self._strike_snap_cache.get(cache_key)
+        if cached and (now_t - cached[0]) < 2.5:
+            return cached[1]
+
+        raw = self.fetch_live_chain_from_dhan(sym, expiry=expiry or None)
+        if not raw:
+            return None
+        d_data = raw.get("data", raw)
+        spot_lp = float(d_data.get("last_price", d_data.get("spotPrice", 0)) or 0)
+        oc_map = d_data.get("oc", {}) or {}
+
+        target_node = None
+        for s_str, s_info in oc_map.items():
+            try:
+                if int(round(float(s_str))) == int(strike):
+                    target_node = (s_info or {}).get(opt_key.lower(), {})
+                    break
+            except Exception:
+                continue
+        if not target_node:
+            return None
+
+        ltp = round(float(target_node.get("last_price", target_node.get("ltp", 0.0)) or 0.0), 2)
+        sec_id = str(target_node.get("security_id") or "")
+        if sec_id:
+            self._option_sec_id_cache[cache_key] = sec_id
+        snap = {
+            "ltp": ltp,
+            "security_id": sec_id,
+            "delta": float((target_node.get("greeks") or {}).get("delta", 0.0) or 0.0),
+            "iv": float(target_node.get("implied_volatility", 0.0) or 0.0),
+            "oi": int(target_node.get("oi", 0) or 0),
+            "volume": int(target_node.get("volume", 0) or 0),
+            "spot_price": spot_lp,
+        }
+        self._strike_snap_cache[cache_key] = (now_t, snap)
+        return snap
+
+    def fetch_option_intraday_candles(
+        self,
+        symbol: str,
+        strike: int,
+        option_type: str,
+        expiry: Optional[str] = None,
+        interval: str = "5m",
+        days: int = 2,
+        security_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Fetches real intraday OHLCV candlesticks for a specific CE/PE strike via Dhan OPTIDX."""
+        client_id, access_token = self._get_credentials()
+        if not (client_id and access_token and len(access_token) > 15):
+            return []
+
+        sym = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY"
+        opt_key = option_type.upper()
+        exp_key = str(expiry or "")
+        cache_key = (sym, int(strike), opt_key, exp_key)
+        sec_id = str(security_id or self._option_sec_id_cache.get(cache_key) or "")
+        if not sec_id:
+            snap = self.get_option_strike_snapshot(sym, int(strike), opt_key, expiry=expiry)
+            if snap:
+                sec_id = str(snap.get("security_id") or "")
+        if not sec_id:
+            return []
+
+        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "30m": "30", "60m": "60", "1h": "60"}
+        dhan_intv = intv_map.get(interval.lower(), "5")
+        now_dt = datetime.now()
+        from_dt = now_dt - timedelta(days=max(1, int(days)))
+        headers = {
+            "client-id": client_id,
+            "access-token": access_token,
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "securityId": sec_id,
+            "exchangeSegment": "NSE_FNO",
+            "instrument": "OPTIDX",
+            "interval": dhan_intv,
+            "fromDate": from_dt.strftime("%Y-%m-%d %H:%M:%S"),
+            "toDate": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        try:
+            resp = self.client.post("https://api.dhan.co/v2/charts/intraday", headers=headers, json=payload, timeout=12.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                if "open" in data and len(data["open"]) > 0:
+                    candles = []
+                    opens = data["open"]
+                    highs = data["high"]
+                    lows = data["low"]
+                    closes = data["close"]
+                    vols = data.get("volume", [0] * len(opens))
+                    ts = data.get("timestamp", [0] * len(opens))
+                    for o, h, l, c, v, t in zip(opens, highs, lows, closes, vols, ts):
+                        candles.append({
+                            "time": int(t),
+                            "open": round(float(o), 2),
+                            "high": round(float(h), 2),
+                            "low": round(float(l), 2),
+                            "close": round(float(c), 2),
+                            "volume": int(v),
+                        })
+                    return candles
+        except Exception as ex:
+            logger.debug("Option intraday candle fetch error (%s %s %s): %s", sym, strike, opt_key, ex)
+        return []
 
     @staticmethod
     def _compute_max_pain_and_walls(
@@ -443,6 +601,7 @@ class NSEOptionChainService:
                         "buildup": ce_buildup,
                         "builtup": ce_buildup,
                         "is_itm": strike < spot,
+                        "security_id": str(ce_node.get("security_id") or ""),
                     },
                     "pe": {
                         "ltp": pe_ltp,
@@ -459,6 +618,7 @@ class NSEOptionChainService:
                         "buildup": pe_buildup,
                         "builtup": pe_buildup,
                         "is_itm": strike > spot,
+                        "security_id": str(pe_node.get("security_id") or ""),
                     },
                 })
 
@@ -748,6 +908,146 @@ class NSEOptionChainService:
         self._next_expiries_thread.start()
         logger.info("Started always-active Dhan 4-week expiries background loop (%ds).", self._next_expiries_interval)
 
+    def resolve_next_weekly_expiry(self, symbol: str = "NIFTY") -> str:
+        """
+        Resolves the next upcoming weekly expiry (strictly skipping current-week expiry when >= 2 exist).
+        Returns YYYY-MM-DD ISO string.
+        """
+        sym = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY"
+        today_iso = datetime.now(IST).date().isoformat()
+        expiries = [e for e in self.fetch_dhan_expiry_list(sym) if e >= today_iso]
+        if not expiries:
+            try:
+                chain = self.get_option_chain(sym)
+                expiries = [e for e in chain.get("expiry_dates", []) if e >= today_iso]
+            except Exception:
+                expiries = []
+
+        if len(expiries) >= 2:
+            return expiries[1]
+        if len(expiries) == 1:
+            return expiries[0]
+
+        # Deterministic offline fallback: next week's Thursday (>= 7 days out)
+        today_dt = datetime.now(IST).date()
+        days_to_thu = (3 - today_dt.weekday()) % 7
+        if days_to_thu == 0:
+            days_to_thu = 7
+        next_thu = today_dt + timedelta(days=days_to_thu + 7)
+        return next_thu.isoformat()
+
+    def resolve_monthly_expiry(self, symbol: str = "NIFTY") -> str:
+        """
+        Resolves the active Monthly Expiry (last expiry date of the target month).
+        Rolls to next month's monthly expiry if the current month's last expiry is < 5 days away
+        and a subsequent month expiry exists. Returns YYYY-MM-DD ISO string.
+        """
+        sym = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY"
+        today_dt = datetime.now(IST).date()
+        today_iso = today_dt.isoformat()
+        expiries = [e for e in self.fetch_dhan_expiry_list(sym) if e >= today_iso]
+        if not expiries:
+            try:
+                chain = self.get_option_chain(sym)
+                expiries = [e for e in chain.get("expiry_dates", []) if e >= today_iso]
+            except Exception:
+                expiries = []
+
+        by_month: Dict[Tuple[int, int], List[str]] = {}
+        for exp_str in sorted(set(expiries)):
+            try:
+                exp_dt = datetime.strptime(exp_str, "%Y-%m-%d").date()
+                by_month.setdefault((exp_dt.year, exp_dt.month), []).append(exp_str)
+            except ValueError:
+                continue
+
+        if by_month:
+            month_lasts = [dates[-1] for _, dates in sorted(by_month.items())]
+            for cand in month_lasts:
+                cand_dt = datetime.strptime(cand, "%Y-%m-%d").date()
+                if (cand_dt - today_dt).days >= 5:
+                    return cand
+            return month_lasts[-1]
+
+        # Deterministic offline fallback: last Thursday of target month (>= 5 days out)
+        def _last_thursday(year: int, month: int):
+            if month == 12:
+                next_m = datetime(year + 1, 1, 1, tzinfo=IST).date()
+            else:
+                next_m = datetime(year, month + 1, 1, tzinfo=IST).date()
+            d = next_m - timedelta(days=1)
+            while d.weekday() != 3:
+                d -= timedelta(days=1)
+            return d
+
+        cand_dt = _last_thursday(today_dt.year, today_dt.month)
+        if (cand_dt - today_dt).days < 5:
+            ny = today_dt.year + (1 if today_dt.month == 12 else 0)
+            nm = 1 if today_dt.month == 12 else today_dt.month + 1
+            cand_dt = _last_thursday(ny, nm)
+        return cand_dt.isoformat()
+
+    def select_itm_contract(
+        self,
+        symbol: str,
+        spot: float,
+        direction: str,
+        expiry: Optional[str] = None,
+        expiry_type: str = "NEXT_WEEKLY",
+    ) -> Dict[str, Any]:
+        """
+        Selects strictly 1-strike In-The-Money (ITM) contract on either
+        NEXT_WEEKLY expiry (day trades) or MONTHLY expiry (swing trades).
+        """
+        is_bank = "BANK" in symbol.upper()
+        sym = "BANKNIFTY" if is_bank else "NIFTY"
+        step = 100 if is_bank else 50
+        lot_size = 30 if is_bank else 65
+
+        spot_val = float(spot or self.get_current_spot(sym))
+        atm = int(round(spot_val / step) * step)
+        dir_up = direction.upper()
+        is_bullish = dir_up in ("BULLISH", "BUY", "CE", "LONG")
+        option_type = "CE" if is_bullish else "PE"
+        itm_strike = (atm - step) if is_bullish else (atm + step)
+
+        resolved_expiry = expiry
+        if not resolved_expiry:
+            if expiry_type.upper() == "MONTHLY":
+                resolved_expiry = self.resolve_monthly_expiry(sym)
+            else:
+                resolved_expiry = self.resolve_next_weekly_expiry(sym)
+
+        premium = 0.0
+        try:
+            chain = self.get_option_chain(sym, expiry=resolved_expiry)
+            for row in chain.get("strikes", []):
+                if int(row.get("strike", 0)) == itm_strike:
+                    ltp = row.get(option_type.lower(), {}).get("ltp")
+                    if ltp and float(ltp) > 0:
+                        premium = float(ltp)
+                        break
+        except Exception:
+            pass
+
+        if premium <= 0:
+            intrinsic = max(0.0, (spot_val - itm_strike) if is_bullish else (itm_strike - spot_val))
+            time_val = 260.0 if expiry_type.upper() == "MONTHLY" else 140.0
+            premium = round(max(40.0, intrinsic + time_val), 2)
+
+        return {
+            "symbol": sym,
+            "strike": itm_strike,
+            "option_type": option_type,
+            "moneyness": "ITM",
+            "atm_reference": atm,
+            "expiry": resolved_expiry,
+            "expiry_display": self._format_expiry_display(resolved_expiry),
+            "expiry_type": expiry_type.upper(),
+            "premium": round(premium, 2),
+            "lot_size": lot_size,
+        }
+
     def execute_option_chain_paper_trade(
         self,
         symbol: str,
@@ -762,6 +1062,9 @@ class NSEOptionChainService:
         action: str = "BUY",
         expiry: Optional[str] = None,
         moneyness: str = "ITM",
+        entry_futures: float = 0.0,
+        futures_symbol: str = "",
+        security_id: str = "",
     ) -> Dict[str, Any]:
         """
         Executes a direct paper trade from the Option Chain into SimulatorBackgroundService.
@@ -778,33 +1081,36 @@ class NSEOptionChainService:
         opt_type = option_type.upper()
         act = action.upper()
 
-        # If expiry not specified, resolve to next upcoming expiry
+        # If expiry not specified, resolve to next weekly expiry
         if not expiry:
             try:
-                exp_data = self.get_next_expiries(symbol, count=2)
-                expiries = exp_data.get("expiries", [])
-                if expiries:
-                    expiry = expiries[0]
+                expiry = self.resolve_next_weekly_expiry(symbol)
             except Exception:
                 pass
-        if not expiry:
-            chain = self.get_option_chain(symbol)
-            expiry_dates = chain.get("expiry_dates", [])
-            expiry = expiry_dates[1] if len(expiry_dates) > 1 else chain.get("expiry", "")
 
-        # If premium is not provided, look it up in chain
+        # Resolve live strike snapshot (LTP, security_id, live spot)
+        snap = self.get_option_strike_snapshot(symbol, int(strike), opt_type, expiry=expiry)
+        if not security_id and snap and snap.get("security_id"):
+            security_id = str(snap["security_id"])
+
+        # If premium is not provided, look it up in live snapshot / chain
+        if (not premium or premium <= 0) and snap and snap.get("ltp", 0) > 0:
+            premium = float(snap["ltp"])
         if not premium or premium <= 0:
-            chain = self.get_option_chain(symbol)
+            chain = self.get_option_chain(symbol, expiry=expiry)
             for row in chain.get("strikes", []):
                 if row["strike"] == strike:
                     premium = float(row[opt_type.lower()]["ltp"])
+                    if not security_id:
+                        security_id = str(row[opt_type.lower()].get("security_id") or "")
                     break
         if not premium or premium <= 0:
             spot = self.get_current_spot(symbol)
             premium = round(max(5.0, spot * (0.006 if is_bank else 0.0075)), 2)
 
-        spot_price = self.get_current_spot(symbol)
-        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        spot_price = float(snap["spot_price"]) if (snap and snap.get("spot_price", 0) > 0) else self.get_current_spot(symbol)
+        now_ist = datetime.now(IST)
+        now_str = now_ist.strftime("%Y-%m-%d %H:%M:%S IST")
         trade_id = f"oc_{int(time.time() * 1000) % 1000000}"
 
         if act == "SELL":
@@ -836,20 +1142,14 @@ class NSEOptionChainService:
             status="OPEN",
             expiry=str(expiry or ""),
             moneyness=str(moneyness or "ITM"),
+            security_id=str(security_id or ""),
+            entry_futures=round(float(entry_futures or 0.0), 2),
+            futures_symbol=str(futures_symbol or ("BANKNIFTY_FUT" if is_bank else "NIFTY_FUT")),
         )
 
         # Place into simulator
         sim_service.active_position = pos
         sim_service._save_active_pos(pos)
-
-        # Audible execution beep alert
-        try:
-            import winsound
-            winsound.Beep(1000, 150)
-            winsound.Beep(1500, 150)
-            winsound.Beep(2000, 300)
-        except Exception:
-            pass
 
         exp_tag = f" | Expiry: {expiry}" if expiry else ""
         log_msg = (

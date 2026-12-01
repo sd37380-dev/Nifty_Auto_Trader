@@ -291,17 +291,10 @@ class TradeIntelligenceReportService:
         hhmm_safe = now_dt.strftime("%H-%M")
         timestamp_str = f"{date_str} {hhmm_str} IST"
 
-        # Target directories: reports/<YYYY-MM-DD>/<5m_reports|15m_reports>
-        dirs_to_write: List[Path] = []
-        primary_dir = self.root_dir / "reports" / date_str / self.sub_folder
-        primary_dir.mkdir(parents=True, exist_ok=True)
-        dirs_to_write.append(primary_dir)
-
-        if self.root_dir.parent and self.root_dir.parent.exists():
-            parent_dir = self.root_dir.parent / "reports" / date_str / self.sub_folder
-            if parent_dir.resolve() != primary_dir.resolve():
-                parent_dir.mkdir(parents=True, exist_ok=True)
-                dirs_to_write.append(parent_dir)
+        # Target directory: exclusively d:/AI_Trading/reports/<YYYY-MM-DD>/<5m_reports|15m_reports>
+        from nifty_trader.core.paths import get_date_reports_dir
+        primary_dir = get_date_reports_dir(date_str, self.sub_folder)
+        dirs_to_write: List[Path] = [primary_dir]
 
         # 1. Fetch Spot Data
         try:
@@ -346,10 +339,12 @@ class TradeIntelligenceReportService:
         except Exception as e_sr:
             logger.debug("compute_sr_matrix error: %s", e_sr)
 
-        # 4. Fetch Multi-TF Bias
+        # 4. Fetch Multi-TF Bias (Futures Chart primary, Spot fallback)
         bias_nifty = {}
         try:
-            bias_nifty = multi_tf_bias("NIFTY 50")
+            bias_nifty = multi_tf_bias("NIFTY_FUT")
+            if not bias_nifty or not bias_nifty.get("timeframes"):
+                bias_nifty = multi_tf_bias("NIFTY 50")
         except Exception:
             bias_nifty = {"overall_bias": "NEUTRAL", "timeframes": {}}
 
@@ -426,9 +421,13 @@ class TradeIntelligenceReportService:
         else:
             pnl_str = f"-₹{abs(net_pnl):,.2f} ({wins}W / {losses}L today)"
 
-        # 9. Fetch Intraday Candles for 5M or 15M & Plot Chart
-        raw_n_candles = _fetch_intraday_candles("NIFTY", self.interval_tag)
-        raw_bn_candles = _fetch_intraday_candles("BANKNIFTY", self.interval_tag)
+        # 9. Fetch Intraday Futures Candles for 5M or 15M & Plot Futures Chart (Spot fallback)
+        raw_n_candles = _fetch_intraday_candles("NIFTY_FUT", self.interval_tag)
+        if not raw_n_candles:
+            raw_n_candles = _fetch_intraday_candles("NIFTY", self.interval_tag)
+        raw_bn_candles = _fetch_intraday_candles("BANKNIFTY_FUT", self.interval_tag)
+        if not raw_bn_candles:
+            raw_bn_candles = _fetch_intraday_candles("BANKNIFTY", self.interval_tag)
         n_candles, chart_date = _filter_session_candles(raw_n_candles, date_str, max_time_ist=hhmm_str)
         bn_candles, _ = _filter_session_candles(raw_bn_candles, date_str, max_time_ist=hhmm_str)
 
@@ -438,7 +437,7 @@ class TradeIntelligenceReportService:
         if not b_close and bn_candles:
             b_close = float(bn_candles[-1]["close"])
 
-        # Volume Profile calculation
+        # Volume Profile calculation on Futures Chart
         vol_prof = {}
         try:
             if n_candles:
@@ -446,7 +445,8 @@ class TradeIntelligenceReportService:
                 vol_prof = compute_volume_profile(n_candles)
         except Exception:
             pass
-        poc_val = float(vol_prof.get("poc") or spot_ref)
+        fut_chart_close = float(n_candles[-1]["close"]) if n_candles else float(sr_nifty.get("futures_price") or spot_ref)
+        poc_val = float(vol_prof.get("poc") or fut_chart_close)
         vah_val = float(vol_prof.get("vah") or r1_val)
         val_val = float(vol_prof.get("val") or s1_val)
 
@@ -473,21 +473,38 @@ class TradeIntelligenceReportService:
             setup_b_status = "MONITORING (Between Walls)"
             setup_b_reason = f"Spot ₹{spot_ref:,.1f} is between Call Wall {call_wall_strike} (+{dist_to_call_wall:.1f} pts) and Put Floor {put_floor_strike} (-{dist_to_put_floor:.1f} pts). Reversal fade triggers upon boundary tests."
 
-        # Setup A Status
+        # Setup A Status (Evaluated on Futures price vs Futures PP when available)
+        fut_ref = float(sr_nifty.get("futures_price") or spot_ref)
+        bn_fut_ref = 0.0
+        try:
+            from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+            _dfs = get_dhan_futures_service()
+            if _dfs.is_configured:
+                _nf = _dfs.fetch_dhan_candles("NIFTY_FUT", interval="5m", range_str="1d")
+                if _nf and _nf.get("candles"):
+                    fut_ref = float(_nf["candles"][-1]["close"])
+                _bf = _dfs.fetch_dhan_candles("BANKNIFTY_FUT", interval="5m", range_str="1d")
+                if _bf and _bf.get("candles"):
+                    bn_fut_ref = float(_bf["candles"][-1]["close"])
+        except Exception:
+            pass
+        nifty_fut_str = f"₹{fut_ref:,.2f} (Basis: {fut_ref - spot_ref:+.2f})" if fut_ref else "--"
+        bn_fut_str = f"₹{bn_fut_ref:,.2f}" if bn_fut_ref else "--"
+
         h1_bias_val = bias_nifty.get("timeframes", {}).get("1H", {}).get("bias", "NEUTRAL")
-        if h1_bias_val == "BULLISH" and spot_ref >= pp_val and pcr_val >= 1.05:
+        if h1_bias_val == "BULLISH" and fut_ref >= pp_val and pcr_val >= 1.05:
             setup_a_status = "READY (Bullish Continuation)"
-            setup_a_reason = f"1H Trend Bullish + PCR {pcr_val:.2f} + Spot above Central Pivot {pp_val:,.1f}. Triggers on 5M volume breakout candle to buy 1 Lot ITM CE (1:3.0 R:R)."
-        elif h1_bias_val == "BEARISH" and spot_ref <= pp_val and pcr_val <= 0.90:
+            setup_a_reason = f"1H Trend Bullish + PCR {pcr_val:.2f} + Futures ₹{fut_ref:,.1f} / Spot ₹{spot_ref:,.1f} above Central Pivot {pp_val:,.1f}. Triggers on 5M volume breakout candle to buy 1 Lot ITM CE (1:3.0 R:R)."
+        elif h1_bias_val == "BEARISH" and fut_ref <= pp_val and pcr_val <= 0.90:
             setup_a_status = "READY (Bearish Continuation)"
-            setup_a_reason = f"1H Trend Bearish + PCR {pcr_val:.2f} + Spot below Central Pivot {pp_val:,.1f}. Triggers on 5M volume breakdown candle to buy 1 Lot ITM PE (1:3.0 R:R)."
+            setup_a_reason = f"1H Trend Bearish + PCR {pcr_val:.2f} + Futures ₹{fut_ref:,.1f} / Spot ₹{spot_ref:,.1f} below Central Pivot {pp_val:,.1f}. Triggers on 5M volume breakdown candle to buy 1 Lot ITM PE (1:3.0 R:R)."
         else:
             setup_a_status = "WAITING (Gates Inactive)"
-            setup_a_reason = f"1H Bias is {h1_bias_val} | PCR {pcr_val:.2f} | Spot ₹{spot_ref:,.1f} vs PP ₹{pp_val:,.1f}. Trend continuation requires full alignment of 1H Trend + PCR + Pivots + Heavyweights."
+            setup_a_reason = f"1H Bias is {h1_bias_val} | PCR {pcr_val:.2f} | Futures ₹{fut_ref:,.1f} | Spot ₹{spot_ref:,.1f} vs PP ₹{pp_val:,.1f}. Trend continuation requires full alignment of 1H Trend + PCR + Pivots + Heavyweights."
 
         # Strategic Conclusion Synthesis
         conclusion_narrative = (
-            f"<b>Market Diagnosis & Executive Verdict:</b> NIFTY 50 is trading at ₹{spot_ref:,.2f} with PCR at {pcr_val:.2f} indicating a "
+            f"<b>Market Diagnosis & Executive Verdict:</b> NIFTY 50 Spot is at <b>₹{spot_ref:,.2f}</b> and NIFTY Futures (NIFTY_FUT) is at <b>₹{fut_ref:,.2f}</b> (Basis: {fut_ref - spot_ref:+.2f}), with PCR at {pcr_val:.2f} indicating a "
             f"{'Bearish Call-Writing Dominance' if pcr_val < 0.90 else ('Bullish Put-Writing Floor' if pcr_val > 1.05 else 'Balanced Neutral')} regime. "
             f"The primary institutional resistance ceiling stands at <b>{call_wall_strike}</b> ({call_wall_oi:,} OI), while major institutional support anchors at <b>{put_floor_strike}</b> ({put_floor_oi:,} OI). "
             f"Market breadth is {breadth_status} with {advances} advances vs {declines} declines. "
@@ -503,7 +520,7 @@ class TradeIntelligenceReportService:
             has_chart = _plot_candle_chart(
                 candles=n_candles,
                 out_png=tmp_chart,
-                title=f"NIFTY 50 Intraday {self.interval_upper} Chart up to {chart_date} {hhmm_str} IST",
+                title=f"NIFTY Futures (NIFTY_FUT) Intraday {self.interval_upper} Chart up to {chart_date} {hhmm_str} IST",
             )
 
             chart_section_html = (
@@ -548,8 +565,9 @@ class TradeIntelligenceReportService:
   </div>
 
   <table>
-    <tr><th>NIFTY 50 Live</th><td><b>{nifty_live_str}</b></td><th>BANK NIFTY Live</th><td><b>{bn_live_str}</b></td></tr>
-    <tr><th>{self.interval_upper} Closed Candle (NIFTY)</th><td>{n_candle_str}</td><th>{self.interval_upper} Closed Candle (BN)</th><td>{bn_candle_str}</td></tr>
+    <tr><th>NIFTY 50 Spot</th><td><b>{nifty_live_str}</b></td><th>BANK NIFTY Spot</th><td><b>{bn_live_str}</b></td></tr>
+    <tr><th>NIFTY Futures (NIFTY_FUT)</th><td><b>{nifty_fut_str}</b></td><th>BANKNIFTY Futures</th><td><b>{bn_fut_str}</b></td></tr>
+    <tr><th>{self.interval_upper} Closed Candle (NIFTY_FUT)</th><td>{n_candle_str}</td><th>{self.interval_upper} Closed Candle (BN_FUT)</th><td>{bn_candle_str}</td></tr>
     <tr><th>Contributors Breadth</th><td>{breadth_str}</td><th>GIFT NIFTY / VIX</th><td>{gift_vix_str}</td></tr>
     <tr><th>NIFTY Option Chain</th><td>{nifty_oc_str}</td><th>BANKNIFTY Option Chain</th><td>{bn_oc_str}</td></tr>
     <tr><th>Simulator Capital</th><td><b>{cap_str}</b></td><th>Today's Net P&amp;L</th><td><b>{pnl_str}</b> (Headroom: ₹{daily_loss_headroom:,.0f})</td></tr>
@@ -588,14 +606,14 @@ class TradeIntelligenceReportService:
         </tr>
         <tr>
           <td><b>3. Key Pivots &amp; CPR Location</b></td>
-          <td>PP: ₹{pp_val:,.1f} | S1: ₹{s1_val:,.1f} | R1: ₹{r1_val:,.1f} | Spot: ₹{spot_ref:,.1f}</td>
-          <td><span class="status-wait">{'BELOW PP' if spot_ref < pp_val else 'ABOVE PP'}</span></td>
-          <td>Wholesale value location gate. Spot is {abs(spot_ref - pp_val):.1f} pts from Central Pivot. Avoids buying into resistance.</td>
+          <td>PP: ₹{pp_val:,.1f} | S1: ₹{s1_val:,.1f} | R1: ₹{r1_val:,.1f} | Fut: ₹{fut_ref:,.1f} | Spot: ₹{spot_ref:,.1f}</td>
+          <td><span class="status-wait">{'BELOW PP' if fut_ref < pp_val else 'ABOVE PP'}</span></td>
+          <td>Wholesale value location gate. Futures is {abs(fut_ref - pp_val):.1f} pts from Central Pivot (Spot {abs(spot_ref - pp_val):.1f} pts). Avoids buying into resistance.</td>
         </tr>
         <tr>
-          <td><b>4. Volume Profile (POC)</b></td>
-          <td>Session POC: ₹{poc_val:,.1f} | VAH: ₹{vah_val:,.1f} | VAL: ₹{val_val:,.1f}</td>
-          <td><span class="{'status-bull' if spot_ref >= poc_val else 'status-bear'}">{'ABOVE POC' if spot_ref >= poc_val else 'BELOW POC'}</span></td>
+          <td><b>4. Volume Profile (Futures POC)</b></td>
+          <td>Session POC: ₹{poc_val:,.1f} | VAH: ₹{vah_val:,.1f} | VAL: ₹{val_val:,.1f} | Fut: ₹{fut_ref:,.1f}</td>
+          <td><span class="{'status-bull' if fut_ref >= poc_val else 'status-bear'}">{'ABOVE POC' if fut_ref >= poc_val else 'BELOW POC'}</span></td>
           <td>Measures institutional high-volume agreement. Long setups require holding above POC; Short setups below POC.</td>
         </tr>
         <tr>

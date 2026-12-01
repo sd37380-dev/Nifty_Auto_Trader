@@ -64,14 +64,23 @@ PROJECT_ROOT = SCRIPT_DIR.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from nifty_trader.core.paths import get_date_reports_dir
+from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
 from nifty_trader.market_data.option_chain_service import get_option_chain_service
 from nifty_trader.market_data.contributors_service import get_contributors_service
 from nifty_trader.market_data.session import MarketSessionManager
 from nifty_trader.notifications.telegram_service import get_telegram_service
 from nifty_trader.simulator.service import get_simulator_service
 
-REPORTS_DIR = PROJECT_ROOT / "research_reports_pdf"
-REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+# Force UTF-8 console streams on Windows to prevent UnicodeEncodeError in logging
+for _stream_name in ("stdout", "stderr"):
+    _stream = getattr(sys, _stream_name, None)
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 LOG_FILE = PROJECT_ROOT / "data" / "paper_trading" / "AUTONOMOUS_PA_VOLUME.log"
 LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 
@@ -91,26 +100,9 @@ DASH = "http://127.0.0.1:8080"
 
 
 def play_beep_chime(event: str = "ENTRY"):
-    """Audible Windows beep chime for trade execution and exits."""
-    try:
-        import platform
-        if platform.system() == "Windows":
-            import winsound
-            if event == "ENTRY":
-                winsound.Beep(1000, 150)
-                winsound.Beep(1500, 150)
-                winsound.Beep(2000, 300)
-            elif event == "EXIT_WIN":
-                winsound.Beep(1500, 150)
-                winsound.Beep(2000, 150)
-                winsound.Beep(2500, 400)
-            elif event == "EXIT_LOSS":
-                winsound.Beep(800, 300)
-                winsound.Beep(600, 400)
-            else:
-                winsound.Beep(1200, 300)
-    except Exception as ex:
-        logger.debug("Beep audio error: %s", ex)
+    """Plays audible Windows host beep chime on trade execution/exit."""
+    from nifty_trader.core.sound import play_trade_beep
+    play_trade_beep(event)
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -255,13 +247,50 @@ def vol_sma(volumes: List[float], period: int = 20) -> float:
 #  STEP 1 — MULTI-TIMEFRAME TREND BIAS
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+def _resample_1h_to_4h(bars: List[Dict]) -> List[Dict]:
+    """Aggregates 1H OHLCV bars into 4H candles."""
+    if not bars:
+        return []
+    out: List[Dict] = []
+    for i in range(0, len(bars), 4):
+        chunk = bars[i:i + 4]
+        out.append({
+            "time": chunk[0]["time"],
+            "open": chunk[0]["open"],
+            "high": max(float(c["high"]) for c in chunk),
+            "low": min(float(c["low"]) for c in chunk),
+            "close": chunk[-1]["close"],
+            "volume": sum(int(c.get("volume", 0) or 0) for c in chunk),
+        })
+    return out
+
+
 def fetch_candles(symbol: str, interval: str, limit: int = 50) -> List[Dict]:
-    """Fetch OHLCV candles from the dashboard API."""
+    """Fetch OHLCV candles — prioritizing live Dhan Futures/Index feed, with dashboard fallback."""
+    range_map = {"1m": "1d", "5m": "5d", "15m": "5d", "30m": "5d", "1h": "1mo", "4h": "1mo", "1d": "3mo", "1wk": "1y"}
+    rng = range_map.get(interval.lower(), "5d")
+    try:
+        fut_svc = get_dhan_futures_service()
+        if fut_svc.is_configured:
+            if interval.lower() == "4h":
+                res = fut_svc.fetch_dhan_candles(symbol, interval="1h", range_str=rng)
+                if res and res.get("candles"):
+                    return _resample_1h_to_4h(res["candles"])[-limit:]
+            else:
+                res = fut_svc.fetch_dhan_candles(symbol, interval=interval, range_str=rng)
+                if res and res.get("candles"):
+                    return res["candles"][-limit:]
+    except Exception as e:
+        logger.debug(f"Direct Dhan candle fetch {symbol} {interval}: {e}")
+
     try:
         url = f"{DASH}/api/chart/candles?symbol={symbol}&interval={interval}"
         resp = httpx.get(url, timeout=8.0)
         if resp.status_code == 200:
-            return resp.json().get("candles", [])[-limit:]
+            candles = resp.json().get("candles", [])
+            if interval.lower() == "4h" and candles:
+                return _resample_1h_to_4h(candles)[-limit:]
+            return candles[-limit:]
     except Exception as e:
         logger.debug(f"Candle fetch {interval}: {e}")
     return []
@@ -391,58 +420,71 @@ def news_sentiment() -> Dict[str, Any]:
 #  STEP 3 — SUPPORT & RESISTANCE MATRIX
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-def compute_sr_matrix(symbol: str) -> Dict[str, Any]:
+def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict[str, Any]:
     """
-    STEP 3: Build S/R from chart data + option chain.
+    STEP 3: Build S/R from Futures Chart (Primary Execution Chart) + Spot + Option Chain.
     """
-    # Spot data from DB
-    db = PROJECT_ROOT / "data" / "market" / "nse_spot_data.db"
-    spot = high = low = close = open_p = pdh = pdl = 0.0
-    sym_name = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY 50"
-    try:
-        conn = sqlite3.connect(db)
-        row = conn.execute(
-            "SELECT spot_price, open_price, high_price, low_price, close_price, pdh, pdl "
-            "FROM nse_spot_records WHERE symbol=? ORDER BY id DESC LIMIT 1",
-            (sym_name,),
-        ).fetchone()
-        if row:
-            spot, open_p, high, low, close, pdh, pdl = [float(v or 0) for v in row]
-        conn.close()
-    except Exception as e:
-        logger.warning(f"Spot DB: {e}")
-
-    # Fallback from API
-    if spot == 0:
-        try:
-            r = httpx.get(f"{DASH}/api/spot/latest", timeout=5).json()
-            for item in r.get("data", []):
-                if sym_name in item.get("symbol", ""):
-                    spot = float(item.get("spot_price", 0))
-                    high = float(item.get("high_price", 0))
-                    low = float(item.get("low_price", 0))
-                    close = float(item.get("close_price", spot))
-                    open_p = float(item.get("open_price", 0))
-                    pdh = float(item.get("pdh", high))
-                    pdl = float(item.get("pdl", low))
-        except Exception:
-            pass
-
-    # Daily Pivots
-    if high > 0 and low > 0 and close > 0:
-        pp = round((high + low + close) / 3, 2)
-        bc = round((high + low) / 2, 2)
-        tc = round((pp - bc) + pp, 2)
-        r1 = round(2 * pp - low, 2)
-        r2 = round(pp + (high - low), 2)
-        s1 = round(2 * pp - high, 2)
-        s2 = round(pp - (high - low), 2)
-    else:
-        pp = bc = tc = r1 = r2 = s1 = s2 = 0
-
-    # Option chain S/R
+    fut_sym = futures_symbol or ("BANKNIFTY_FUT" if "BANK" in symbol.upper() else "NIFTY_FUT")
     ocs = get_option_chain_service(PROJECT_ROOT)
+    spot = ocs.get_current_spot(symbol)
+
+    # Futures Candles for authentic Futures Pivots, PDH/PDL, and live Futures Price
+    fut_5m = fetch_candles(fut_sym, "5m", 160)
+    fut_1d = fetch_candles(fut_sym, "1d", 10)
+    futures_price = float(fut_5m[-1]["close"]) if fut_5m else 0.0
+
+    open_p = high = low = close = pdh = pdl = 0.0
+    if fut_5m:
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        today_bars = [c for c in fut_5m if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == today_str]
+        prev_bars = [c for c in fut_5m if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") < today_str]
+        if today_bars:
+            open_p = float(today_bars[0]["open"])
+            high = max(float(c["high"]) for c in today_bars)
+            low = min(float(c["low"]) for c in today_bars)
+            close = float(today_bars[-1]["close"])
+        if prev_bars:
+            prev_day = datetime.fromtimestamp(int(prev_bars[-1]["time"]), tz=IST).strftime("%Y-%m-%d")
+            last_day_bars = [c for c in prev_bars if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == prev_day]
+            if last_day_bars:
+                pdh = max(float(c["high"]) for c in last_day_bars)
+                pdl = min(float(c["low"]) for c in last_day_bars)
+                pdc = float(last_day_bars[-1]["close"])
+            else:
+                pdh, pdl, pdc = high, low, close
+        elif len(fut_1d) >= 2:
+            pdh = float(fut_1d[-2]["high"])
+            pdl = float(fut_1d[-2]["low"])
+            pdc = float(fut_1d[-2]["close"])
+        else:
+            pdh, pdl, pdc = high, low, close
+    else:
+        pdc = spot
+
+    # Standard Classic Daily Pivots computed from Previous Day Futures H/L/C (or today's session fallback)
+    piv_h = pdh if pdh > 0 else high
+    piv_l = pdl if pdl > 0 else low
+    piv_c = pdc if pdc > 0 else (close or futures_price or spot)
+    if piv_h > 0 and piv_l > 0 and piv_c > 0:
+        pp = round((piv_h + piv_l + piv_c) / 3, 2)
+        bc = round((piv_h + piv_l) / 2, 2)
+        tc = round((pp - bc) + pp, 2)
+        r1 = round(2 * pp - piv_l, 2)
+        r2 = round(pp + (piv_h - piv_l), 2)
+        s1 = round(2 * pp - piv_h, 2)
+        s2 = round(pp - (piv_h - piv_l), 2)
+    else:
+        pp = bc = tc = r1 = r2 = s1 = s2 = 0.0
+
+    if futures_price <= 0:
+        futures_price = spot
+    basis = round(futures_price - spot, 2) if (futures_price > 0 and spot > 0) else 0.0
+
+    # Option chain S/R (anchored to Spot strikes)
     chain = ocs.get_option_chain(symbol)
+    if float(chain.get("spot_price") or 0) > 0:
+        spot = float(chain["spot_price"])
+        basis = round(futures_price - spot, 2)
     max_ce_oi, max_pe_oi = 0, 0
     max_ce_strike, max_pe_strike = 0, 0
     for s in chain.get("strikes", []):
@@ -457,7 +499,11 @@ def compute_sr_matrix(symbol: str) -> Dict[str, Any]:
             max_pe_strike = stk
 
     return {
-        "spot": spot, "open": open_p, "high": high, "low": low, "close": close,
+        "spot": round(spot, 2),
+        "futures_price": round(futures_price, 2),
+        "futures_symbol": fut_sym,
+        "basis": basis,
+        "open": open_p, "high": high, "low": low, "close": close or futures_price,
         "pdh": pdh, "pdl": pdl,
         "pp": pp, "tc": tc, "bc": bc, "r1": r1, "r2": r2, "s1": s1, "s2": s2,
         "max_ce_strike": max_ce_strike, "max_ce_oi": max_ce_oi,
@@ -776,23 +822,46 @@ class HermesTraderV2:
 
     def __init__(self, symbol: str = "NIFTY", sl: float = 20.0, tgt: float = 60.0, lots: int = 1):
         self.symbol = symbol.upper()
-        self.chart_symbol = "BANKNIFTY" if "BANK" in self.symbol else "NIFTY 50"
+        self.futures_symbol = "BANKNIFTY_FUT" if "BANK" in self.symbol else "NIFTY_FUT"
+        self.chart_symbol = self.futures_symbol  # Trade exclusively on Futures Chart
         self.sl = sl
         self.tgt = tgt
         self.lots = lots
         self.ocs = get_option_chain_service(PROJECT_ROOT)
         self.sim = get_simulator_service()
         self.tele = get_telegram_service(PROJECT_ROOT)
+        self._context_file = PROJECT_ROOT / "data" / "paper_trading" / "active_trade_context.json"
+        self._active_trade_context: Optional[Dict[str, Any]] = self._load_trade_context()
+        self._last_entry_bar_ts: int = 0
+
+    def _save_trade_context(self, ctx: Optional[Dict[str, Any]]):
+        try:
+            if ctx is None:
+                if self._context_file.exists():
+                    self._context_file.unlink()
+            else:
+                self._context_file.parent.mkdir(parents=True, exist_ok=True)
+                self._context_file.write_text(json.dumps(ctx, default=str), encoding="utf-8")
+        except Exception as e:
+            logger.debug(f"Trade context save notice: {e}")
+
+    def _load_trade_context(self) -> Optional[Dict[str, Any]]:
+        try:
+            if self._context_file.exists():
+                return json.loads(self._context_file.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.debug(f"Trade context load notice: {e}")
+        return None
 
     # ── Full Analysis ─────────────────────────────────────────────────────────
     def run_full_analysis(self) -> Dict[str, Any]:
-        """Execute Steps 1-5 and return combined analysis."""
+        """Execute Steps 1-5 on Futures Chart + Option Chain and return combined analysis."""
         logger.info("━" * 60)
-        logger.info("STEP 1 ► Multi-Timeframe Bias (Weekly → Daily → 4H → 1H)")
+        logger.info(f"STEP 1 ► Multi-Timeframe Futures Bias ({self.chart_symbol}: Weekly → Daily → 4H → 1H → 15M)")
         bias = multi_tf_bias(self.chart_symbol)
         for tf, d in bias["timeframes"].items():
             logger.info(f"   {tf:8s} → {d['bias']:10s} | EMA9: {d['ema9']} | EMA20: {d['ema20']} | Candle: {d['candle_type']}")
-        logger.info(f"   OVERALL SESSION BIAS: {bias['overall_bias']}  (Votes: {bias['votes']})")
+        logger.info(f"   OVERALL FUTURES BIAS: {bias['overall_bias']}  (Votes: {bias['votes']})")
 
         logger.info("━" * 60)
         logger.info("STEP 2 ► Market News Sentiment Analysis")
@@ -802,19 +871,19 @@ class HermesTraderV2:
             logger.info(f"   📰 {hl}")
 
         logger.info("━" * 60)
-        logger.info("STEP 3 ► Support & Resistance Matrix")
-        sr = compute_sr_matrix(self.symbol)
-        logger.info(f"   Spot: ₹{sr['spot']:,.2f} | PDH: ₹{sr['pdh']:,.2f} | PDL: ₹{sr['pdl']:,.2f}")
-        logger.info(f"   Pivots: S2={sr['s2']} | S1={sr['s1']} | PP={sr['pp']} | R1={sr['r1']} | R2={sr['r2']}")
+        logger.info("STEP 3 ► Futures Support & Resistance Matrix + Option Chain Walls")
+        sr = compute_sr_matrix(self.symbol, self.futures_symbol)
+        logger.info(f"   Futures ({self.futures_symbol}): ₹{sr['futures_price']:,.2f} | Spot: ₹{sr['spot']:,.2f} | Basis: {sr['basis']:+.2f}")
+        logger.info(f"   Futures Pivots: S2={sr['s2']} | S1={sr['s1']} | PP={sr['pp']} | R1={sr['r1']} | R2={sr['r2']}")
         logger.info(f"   Max Call OI: {sr['max_ce_strike']} ({sr['max_ce_oi']:,}) | Max Put OI: {sr['max_pe_strike']} ({sr['max_pe_oi']:,})")
         logger.info(f"   PCR: {sr['pcr']} | Max Pain: {sr['max_pain']} | Chain Sentiment: {sr['sentiment']}")
 
         logger.info("━" * 60)
-        logger.info("STEP 4 ► 5-Min Candle Analysis (PA + EMA + RSI + Volume)")
+        logger.info(f"STEP 4 ► 5-Min Futures Candle Analysis ({self.chart_symbol}: PA + EMA + RSI + Volume)")
         m5 = analyze_5m_candles(self.chart_symbol)
         if m5["valid"]:
             logger.info(f"   EMA9: {m5['ema9']} | EMA20: {m5['ema20']} | Cross: {m5['ema_cross']}")
-            logger.info(f"   RSI(14): {m5['rsi']} | Volume Ratio: {m5['vol_ratio']}x of 20-SMA")
+            logger.info(f"   RSI(14): {m5['rsi']} | Futures Volume Ratio: {m5['vol_ratio']}x of 20-SMA")
             logger.info(f"   Candle Pattern: {m5['pattern']} | Body%: {m5['body_pct']}%")
         else:
             logger.info(f"   ⚠ {m5.get('reason', 'No data')}")
@@ -823,16 +892,17 @@ class HermesTraderV2:
         logger.info("STEP 5 ► Option Chain Derivatives Confirmation")
         logger.info(f"   PCR: {sr['pcr']} | Sentiment: {sr['sentiment']}")
 
-        # Step 6: Volume Profile (POC, VAH, VAL)
+        # Step 6: Futures Volume Profile (POC, VAH, VAL)
         logger.info("━" * 60)
-        logger.info("STEP 6 ► Point of Control & Volume Profile (POC, VAH, VAL)")
+        logger.info(f"STEP 6 ► Futures Volume Profile ({self.chart_symbol}: POC, VAH, VAL)")
         m5_candles = fetch_candles(self.chart_symbol, "5m", 75)
         vp = compute_volume_profile(m5_candles)
         poc = vp["poc"]
         vah = vp["vah"]
         val = vp["val"]
-        vp_loc = "BELOW_POC" if sr["spot"] < poc else ("ABOVE_POC" if sr["spot"] > poc else "AT_POC")
-        logger.info(f"   POC: ₹{poc:,.2f} | VAH: ₹{vah:,.2f} | VAL: ₹{val:,.2f} | Spot Location: {vp_loc}")
+        fut_px = sr["futures_price"]
+        vp_loc = "BELOW_POC" if fut_px < poc else ("ABOVE_POC" if fut_px > poc else "AT_POC")
+        logger.info(f"   Futures POC: ₹{poc:,.2f} | VAH: ₹{vah:,.2f} | VAL: ₹{val:,.2f} | Futures Location: {vp_loc}")
 
         # Step 7: NIFTY vs BANKNIFTY Comparison
         logger.info("━" * 60)
@@ -888,7 +958,9 @@ class HermesTraderV2:
         deep_oc = analysis.get("chain_deep", {})
         pcr = sr["pcr"]
         spot = sr["spot"]
-        poc = vp.get("poc", spot)
+        fut_px = float(sr.get("futures_price") or spot)
+        basis = float(sr.get("basis") or 0.0)
+        poc = float(vp.get("poc") or 0.0) or fut_px
 
         if not m5.get("valid"):
             return None
@@ -905,7 +977,7 @@ class HermesTraderV2:
         put_floor = sr.get("max_pe_strike", 0)
 
         # ── 1. BEARISH REVERSAL (FADE CALL OI WALL ➔ BUY PUT with 1:7 R:R) ────
-        at_call_wall = (call_wall > 0) and (0 <= (call_wall - spot) <= 25 or abs(spot - call_wall) <= 20) and (spot > poc)
+        at_call_wall = (call_wall > 0) and (0 <= (call_wall - spot) <= 25 or abs(spot - call_wall) <= 20)
         wall_defended_ce = (pcr <= 1.25) and (news != "STRONG_BULLISH")
         rejection_at_call_wall = (
             spot <= call_wall
@@ -920,7 +992,7 @@ class HermesTraderV2:
         if at_call_wall and wall_defended_ce and rejection_at_call_wall:
             itm_strike = atm + step  # 1-strike ITM for PE (Strike > Spot)
             next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium = self._lookup_premium(itm_strike, "PE", strikes)
+            premium, sec_id = self._lookup_contract_details(itm_strike, "PE", strikes)
             delta = compute_option_delta(spot, itm_strike, "PE", dte_days=10.0)
             sl_pts = 15.0
             tgt_pts = 105.0  # 1:7.0 Asymmetric Risk:Reward
@@ -928,11 +1000,15 @@ class HermesTraderV2:
                 "direction": "BEARISH",
                 "option_type": "PE",
                 "strike": itm_strike,
+                "security_id": sec_id,
                 "moneyness": "ITM",
                 "expiry": next_expiry,
                 "atm_reference": atm,
                 "premium": premium,
                 "spot": spot,
+                "futures_price": fut_px,
+                "futures_symbol": self.futures_symbol,
+                "basis": basis,
                 "delta": delta,
                 "poc": poc,
                 "setup_type": "WALL_REVERSAL_FADE",
@@ -940,18 +1016,18 @@ class HermesTraderV2:
                 "sl_points": sl_pts,
                 "tgt_points": tgt_pts,
                 "pillars": {
-                    "Pillar_1_Direction": f"PASS (Reversal Fade at Call Wall {call_wall} | PCR {pcr:.2f})",
-                    "Pillar_2_Location": f"PASS (At Max Call OI Wall {call_wall} | Spot ₹{spot:,.1f} | Target POC ₹{poc:,.1f})",
-                    "Pillar_3_Trigger": f"PASS (5M {m5['pattern']} Rejection | 1:7.0 R:R | 1 Lot ITM {itm_strike} PE | Next Expiry {next_expiry})",
+                    "Pillar_1_Direction": f"PASS (Futures 1H {h1_bias} | Reversal Fade at Call Wall {call_wall} | PCR {pcr:.2f})",
+                    "Pillar_2_Location": f"PASS (Call Wall {call_wall} | POC ₹{poc:,.1f} retained as target/reference)",
+                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1:7.0 R:R | 1 Lot ITM {itm_strike} PE | Expiry {next_expiry})",
                 },
                 "gates": {
-                    "Strategy": "WALL REVERSAL (FADE CALL WALL)",
+                    "Strategy": "WALL REVERSAL (FADE CALL WALL — FUTURES CHART)",
                     "Pillar 1 - Direction": f"Bearish Reversal at Call Wall {call_wall} (PCR {pcr:.2f})",
-                    "Pillar 2 - Location": f"At Call Wall {call_wall} (Distance: {call_wall - spot:.1f} pts) -> Target POC ₹{poc:,.1f}",
-                    "Pillar 3 - Trigger": f"5M {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
+                    "Pillar 2 - Location": f"Futures ₹{fut_px:,.1f} at Call Wall {call_wall} -> Target Futures POC ₹{poc:,.1f}",
+                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
                     "TF_Bias": "REVERSAL_EXTREME", "H1_Bias": h1_bias, "News": news, "SR": f"Call Wall {call_wall}",
                     "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "Extended Above POC", "NIFTY_BN": nbn.get("alignment"),
+                    "PCR": pcr, "POC_Loc": "At Call Wall; POC retained as target/reference", "NIFTY_BN": nbn.get("alignment"),
                     "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
                     "Delta": delta,
                     "Contract": f"ITM ({itm_strike} PE)",
@@ -961,7 +1037,7 @@ class HermesTraderV2:
             }
 
         # ── 2. BULLISH REVERSAL (FADE PUT OI FLOOR ➔ BUY CALL with 1:7 R:R) ───
-        at_put_floor = (put_floor > 0) and (0 <= (spot - put_floor) <= 25 or abs(spot - put_floor) <= 20) and (spot < poc)
+        at_put_floor = (put_floor > 0) and (0 <= (spot - put_floor) <= 25 or abs(spot - put_floor) <= 20)
         floor_defended_pe = (pcr >= 0.75) and (news != "STRONG_BEARISH")
         rejection_at_put_floor = (
             spot >= put_floor
@@ -976,7 +1052,7 @@ class HermesTraderV2:
         if at_put_floor and floor_defended_pe and rejection_at_put_floor:
             itm_strike = atm - step  # 1-strike ITM for CE (Strike < Spot)
             next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium = self._lookup_premium(itm_strike, "CE", strikes)
+            premium, sec_id = self._lookup_contract_details(itm_strike, "CE", strikes)
             delta = compute_option_delta(spot, itm_strike, "CE", dte_days=10.0)
             sl_pts = 15.0
             tgt_pts = 105.0  # 1:7.0 Asymmetric Risk:Reward
@@ -984,11 +1060,15 @@ class HermesTraderV2:
                 "direction": "BULLISH",
                 "option_type": "CE",
                 "strike": itm_strike,
+                "security_id": sec_id,
                 "moneyness": "ITM",
                 "expiry": next_expiry,
                 "atm_reference": atm,
                 "premium": premium,
                 "spot": spot,
+                "futures_price": fut_px,
+                "futures_symbol": self.futures_symbol,
+                "basis": basis,
                 "delta": delta,
                 "poc": poc,
                 "setup_type": "WALL_REVERSAL_FADE",
@@ -996,18 +1076,18 @@ class HermesTraderV2:
                 "sl_points": sl_pts,
                 "tgt_points": tgt_pts,
                 "pillars": {
-                    "Pillar_1_Direction": f"PASS (Reversal Fade at Put Floor {put_floor} | PCR {pcr:.2f})",
-                    "Pillar_2_Location": f"PASS (At Max Put OI Floor {put_floor} | Spot ₹{spot:,.1f} | Target POC ₹{poc:,.1f})",
-                    "Pillar_3_Trigger": f"PASS (5M {m5['pattern']} Rejection | 1:7.0 R:R | 1 Lot ITM {itm_strike} CE | Next Expiry {next_expiry})",
+                    "Pillar_1_Direction": f"PASS (Futures 1H {h1_bias} | Reversal Fade at Put Floor {put_floor} | PCR {pcr:.2f})",
+                    "Pillar_2_Location": f"PASS (Put Floor {put_floor} | POC ₹{poc:,.1f} retained as target/reference)",
+                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1:7.0 R:R | 1 Lot ITM {itm_strike} CE | Expiry {next_expiry})",
                 },
                 "gates": {
-                    "Strategy": "WALL REVERSAL (FADE PUT FLOOR)",
+                    "Strategy": "WALL REVERSAL (FADE PUT FLOOR — FUTURES CHART)",
                     "Pillar 1 - Direction": f"Bullish Reversal at Put Floor {put_floor} (PCR {pcr:.2f})",
-                    "Pillar 2 - Location": f"At Put Floor {put_floor} (Distance: {spot - put_floor:.1f} pts) -> Target POC ₹{poc:,.1f}",
-                    "Pillar 3 - Trigger": f"5M {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
+                    "Pillar 2 - Location": f"Futures ₹{fut_px:,.1f} at Put Floor {put_floor} -> Target Futures POC ₹{poc:,.1f}",
+                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
                     "TF_Bias": "REVERSAL_EXTREME", "H1_Bias": h1_bias, "News": news, "SR": f"Put Floor {put_floor}",
                     "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "Extended Below POC", "NIFTY_BN": nbn.get("alignment"),
+                    "PCR": pcr, "POC_Loc": "At Put Floor; POC retained as target/reference", "NIFTY_BN": nbn.get("alignment"),
                     "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
                     "Delta": delta,
                     "Contract": f"ITM ({itm_strike} CE)",
@@ -1017,31 +1097,19 @@ class HermesTraderV2:
             }
 
         # ══════════════════════════════════════════════════════════════════════
-        # 🚀 STRATEGY SETUP 2: TREND CONTINUATION (1:3.0 RATIO)
+        # 🚀 STRATEGY SETUP 2: TREND CONTINUATION ON FUTURES CHART (1:3.0 RATIO)
         # ══════════════════════════════════════════════════════════════════════
-        # PILLAR 1: Direction (1H/15M Trend + Option Chain PCR + Heavyweights)
-        p1_trend_bull = (
-            bias in ("STRONG_BULLISH", "BULLISH")
-            or (h1_bias in ("BULLISH", "NEUTRAL") and m15_bias in ("BULLISH", "NEUTRAL") and spot >= sr["pp"])
+        # PILLAR 1: Direction (1H/15M Futures Trend + Option Chain PCR + Heavyweights + Sister Index)
+        pillar1_bull, p1_bull_reason = self._check_pillar1_direction(
+            "BULLISH", h1_bias, m15_bias, pcr, news, contrib, nbn
         )
-        p1_oc_bull = (pcr >= 1.05) and (news != "BEARISH")
-        p1_heavyweights_bull = (
-            contrib.get("advances", 0) >= contrib.get("declines", 0)
-            or contrib.get("n50_pts", 0) >= -20.0
-        )
-        p1_bn_bull = nbn.get("alignment") in ("BOTH_BULLISH", "DIVERGENT")
-        pillar1_bull = p1_trend_bull and p1_oc_bull and p1_heavyweights_bull and p1_bn_bull
 
-        # PILLAR 2: Location (Pivot & S/R Boundaries + Volume Profile POC)
-        p2_pivot_bull = (
-            spot >= sr["pp"]
-            or spot >= sr["s1"]
-            or abs(spot - sr["max_pe_strike"]) <= 50
+        # PILLAR 2: Location (Option 1: 1 Value Line [POC] + Wall Clearance)
+        pillar2_bull, p2_bull_reason = self._check_pillar2_location(
+            "BULLISH", fut_px, spot, poc, call_wall, put_floor
         )
-        p2_poc_bull = (spot >= poc or spot >= vp.get("val", spot))
-        pillar2_bull = p2_pivot_bull and p2_poc_bull
 
-        # PILLAR 3: Trigger & Risk (5M Volume Candle + 1 Lot ITM Next Expiry)
+        # PILLAR 3: Trigger & Risk (5M Futures Volume Candle + 1 Lot ITM Next Expiry)
         p3_candle_bull = (
             m5["ema_cross"] in ("BULLISH_CROSS", "ABOVE")
             and (45 <= m5["rsi"] <= 80)
@@ -1053,31 +1121,40 @@ class HermesTraderV2:
         if pillar1_bull and pillar2_bull and pillar3_bull:
             itm_strike = atm - step  # 1-strike ITM for CE (Strike < Spot)
             next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium = self._lookup_premium(itm_strike, "CE", strikes)
+            premium, sec_id = self._lookup_contract_details(itm_strike, "CE", strikes)
             delta = compute_option_delta(spot, itm_strike, "CE", dte_days=10.0)
             return {
                 "direction": "BULLISH",
                 "option_type": "CE",
                 "strike": itm_strike,
+                "security_id": sec_id,
                 "moneyness": "ITM",
                 "expiry": next_expiry,
                 "atm_reference": atm,
                 "premium": premium,
                 "spot": spot,
+                "futures_price": fut_px,
+                "futures_symbol": self.futures_symbol,
+                "basis": basis,
                 "delta": delta,
                 "poc": poc,
+                "setup_type": "TREND_CONTINUATION",
+                "risk_reward": "1:3.0",
+                "sl_points": self.sl,
+                "tgt_points": self.tgt,
                 "pillars": {
-                    "Pillar_1_Direction": f"PASS (1H {h1_bias} | PCR {pcr:.2f} | Breadth {contrib.get('advances')}G/{contrib.get('declines')}R)",
-                    "Pillar_2_Location": f"PASS (Spot ₹{spot:,.1f} >= PP ₹{sr['pp']:,.1f} | Above POC ₹{poc:,.1f})",
-                    "Pillar_3_Trigger": f"PASS (5M {m5['pattern']} | Vol {m5['vol_ratio']}x | 1 Lot ITM {itm_strike} CE | Expiry {next_expiry})",
+                    "Pillar_1_Direction": f"PASS ({p1_bull_reason})",
+                    "Pillar_2_Location": f"PASS ({p2_bull_reason})",
+                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1 Lot ITM {itm_strike} CE | Expiry {next_expiry})",
                 },
                 "gates": {
-                    "Pillar 1 - Direction": f"1H {h1_bias} + PCR {pcr:.2f} + Breadth {contrib.get('advances')}G/{contrib.get('declines')}R",
-                    "Pillar 2 - Location": f"Above PP ₹{sr['pp']:,.1f} & Above POC ₹{poc:,.1f}",
-                    "Pillar 3 - Trigger": f"5M {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE ({next_expiry})",
-                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": "Above PP/S1",
+                    "Strategy": "TREND CONTINUATION (FUTURES CHART)",
+                    "Pillar 1 - Direction": p1_bull_reason,
+                    "Pillar 2 - Location": p2_bull_reason,
+                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE ({next_expiry})",
+                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": f"Call Wall {call_wall} clear",
                     "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "Above/At POC", "NIFTY_BN": nbn.get("alignment"),
+                    "PCR": pcr, "POC_Loc": "Above/At Futures POC", "NIFTY_BN": nbn.get("alignment"),
                     "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
                     "Delta": delta,
                     "Contract": f"ITM ({itm_strike} CE)",
@@ -1086,32 +1163,19 @@ class HermesTraderV2:
             }
 
         # ══════════════════════════════════════════════════════════════════════
-        # 🔴 BEARISH SETUP (PUT / PE)
+        # 🔴 BEARISH SETUP ON FUTURES CHART (PUT / PE — 1:3.0 RATIO)
         # ══════════════════════════════════════════════════════════════════════
-        # PILLAR 1: Direction (1H/15M Trend + Option Chain PCR + Heavyweights)
-        p1_trend_bear = (
-            bias in ("STRONG_BEARISH", "BEARISH")
-            or (h1_bias in ("BEARISH", "NEUTRAL") and m15_bias in ("BEARISH", "NEUTRAL") and spot <= sr["pp"])
-            or (spot < sr["pp"] and pcr <= 0.90)
+        # PILLAR 1: Direction (1H/15M Futures Trend + Option Chain PCR + Heavyweights + Sister Index)
+        pillar1_bear, p1_bear_reason = self._check_pillar1_direction(
+            "BEARISH", h1_bias, m15_bias, pcr, news, contrib, nbn
         )
-        p1_oc_bear = (pcr <= 0.90) and (news != "BULLISH")
-        p1_heavyweights_bear = (
-            contrib.get("declines", 0) >= contrib.get("advances", 0)
-            or contrib.get("n50_pts", 0) <= 0.0
-        )
-        p1_bn_bear = nbn.get("alignment") in ("BOTH_BEARISH", "DIVERGENT")
-        pillar1_bear = p1_trend_bear and p1_oc_bear and p1_heavyweights_bear and p1_bn_bear
 
-        # PILLAR 2: Location (Pivot & S/R Boundaries + Volume Profile POC)
-        p2_pivot_bear = (
-            spot <= sr["pp"]
-            or spot <= sr["r1"]
-            or abs(spot - sr["max_ce_strike"]) <= 50
+        # PILLAR 2: Location (Option 1: 1 Value Line [POC] + Wall Clearance)
+        pillar2_bear, p2_bear_reason = self._check_pillar2_location(
+            "BEARISH", fut_px, spot, poc, call_wall, put_floor
         )
-        p2_poc_bear = (spot <= poc or spot <= vp.get("vah", spot))
-        pillar2_bear = p2_pivot_bear and p2_poc_bear
 
-        # PILLAR 3: Trigger & Risk (5M Volume Candle + 1 Lot ITM Next Expiry)
+        # PILLAR 3: Trigger & Risk (5M Futures Volume Candle + 1 Lot ITM Next Expiry)
         p3_candle_bear = (
             m5["ema_cross"] in ("BEARISH_CROSS", "BELOW")
             and (20 <= m5["rsi"] <= 55)
@@ -1123,31 +1187,40 @@ class HermesTraderV2:
         if pillar1_bear and pillar2_bear and pillar3_bear:
             itm_strike = atm + step  # 1-strike ITM for PE (Strike > Spot)
             next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium = self._lookup_premium(itm_strike, "PE", strikes)
+            premium, sec_id = self._lookup_contract_details(itm_strike, "PE", strikes)
             delta = compute_option_delta(spot, itm_strike, "PE", dte_days=10.0)
             return {
                 "direction": "BEARISH",
                 "option_type": "PE",
                 "strike": itm_strike,
+                "security_id": sec_id,
                 "moneyness": "ITM",
                 "expiry": next_expiry,
                 "atm_reference": atm,
                 "premium": premium,
                 "spot": spot,
+                "futures_price": fut_px,
+                "futures_symbol": self.futures_symbol,
+                "basis": basis,
                 "delta": delta,
                 "poc": poc,
+                "setup_type": "TREND_CONTINUATION",
+                "risk_reward": "1:3.0",
+                "sl_points": self.sl,
+                "tgt_points": self.tgt,
                 "pillars": {
-                    "Pillar_1_Direction": f"PASS (1H {h1_bias} | PCR {pcr:.2f} | Breadth {contrib.get('advances')}G/{contrib.get('declines')}R)",
-                    "Pillar_2_Location": f"PASS (Spot ₹{spot:,.1f} <= PP ₹{sr['pp']:,.1f} | Below POC ₹{poc:,.1f})",
-                    "Pillar_3_Trigger": f"PASS (5M {m5['pattern']} | Vol {m5['vol_ratio']}x | 1 Lot ITM {itm_strike} PE | Expiry {next_expiry})",
+                    "Pillar_1_Direction": f"PASS ({p1_bear_reason})",
+                    "Pillar_2_Location": f"PASS ({p2_bear_reason})",
+                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1 Lot ITM {itm_strike} PE | Expiry {next_expiry})",
                 },
                 "gates": {
-                    "Pillar 1 - Direction": f"1H {h1_bias} + PCR {pcr:.2f} + Breadth {contrib.get('advances')}G/{contrib.get('declines')}R",
-                    "Pillar 2 - Location": f"Below PP ₹{sr['pp']:,.1f} & Below POC ₹{poc:,.1f}",
-                    "Pillar 3 - Trigger": f"5M {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE ({next_expiry})",
-                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": "Below PP/R1",
+                    "Strategy": "TREND CONTINUATION (FUTURES CHART)",
+                    "Pillar 1 - Direction": p1_bear_reason,
+                    "Pillar 2 - Location": p2_bear_reason,
+                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE ({next_expiry})",
+                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": f"Put Floor {put_floor} clear",
                     "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "Below/At POC", "NIFTY_BN": nbn.get("alignment"),
+                    "PCR": pcr, "POC_Loc": "Below/At Futures POC", "NIFTY_BN": nbn.get("alignment"),
                     "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
                     "Delta": delta,
                     "Contract": f"ITM ({itm_strike} PE)",
@@ -1157,27 +1230,132 @@ class HermesTraderV2:
 
         return None
 
+    def _check_pillar1_direction(
+        self,
+        direction: str,
+        h1_bias: str,
+        m15_bias: str,
+        pcr: float,
+        news: str,
+        contrib: Dict[str, Any],
+        nbn: Dict[str, Any],
+    ) -> tuple[bool, str]:
+        """Simplified Pillar 1: 1H/15M Futures trend + PCR/News + Breadth + Sister Index."""
+        adv = int(contrib.get("advances", 0) or 0)
+        dec = int(contrib.get("declines", 0) or 0)
+        n50_pts = float(contrib.get("n50_pts", 0.0) or 0.0)
+        alignment = str(nbn.get("alignment", "UNKNOWN"))
+
+        if direction == "BULLISH":
+            trend_ok = h1_bias != "BEARISH" and m15_bias != "BEARISH" and ("BULLISH" in (h1_bias, m15_bias))
+            oc_ok = (pcr >= 1.05) and (news != "BEARISH")
+            breadth_ok = (n50_pts >= 0.0) if (adv == 0 and dec == 0) else ((adv > dec) or (n50_pts > 0.0))
+            sister_ok = alignment != "BOTH_BEARISH"
+        else:
+            trend_ok = h1_bias != "BULLISH" and m15_bias != "BULLISH" and ("BEARISH" in (h1_bias, m15_bias))
+            oc_ok = (pcr <= 0.90) and (news != "BULLISH")
+            breadth_ok = (n50_pts <= 0.0) if (adv == 0 and dec == 0) else ((dec > adv) or (n50_pts < 0.0))
+            sister_ok = alignment != "BOTH_BULLISH"
+
+        reason = f"Futures 1H {h1_bias}/15M {m15_bias} | PCR {pcr:.2f} | Breadth {adv}G/{dec}R | Sister {alignment}"
+        return (trend_ok and oc_ok and breadth_ok and sister_ok), reason
+
+    def _check_pillar2_location(
+        self,
+        direction: str,
+        fut_px: float,
+        spot: float,
+        poc: float,
+        call_wall: float,
+        put_floor: float,
+    ) -> tuple[bool, str]:
+        """Option 1 Pillar 2: Single value line (Futures POC) + OI Wall clearance."""
+        sym = getattr(self, "symbol", "NIFTY").upper()
+        wall_clearance = 75.0 if "BANK" in sym else 25.0
+
+        if direction == "BULLISH":
+            value_ok = fut_px >= poc
+            wall_dist = (call_wall - spot) if call_wall > 0 else None
+            wall_ok = (wall_dist is None) or not (0 <= wall_dist <= wall_clearance)
+            wall_desc = (
+                f"Call Wall {int(call_wall)} clear ({wall_dist:+.0f} pts)"
+                if wall_dist is not None
+                else "No Call Wall cap"
+            )
+            return (value_ok and wall_ok), f"Futures ₹{fut_px:,.1f} >= POC ₹{poc:,.1f} | {wall_desc}"
+
+        value_ok = fut_px <= poc
+        floor_dist = (spot - put_floor) if put_floor > 0 else None
+        wall_ok = (floor_dist is None) or not (0 <= floor_dist <= wall_clearance)
+        wall_desc = (
+            f"Put Floor {int(put_floor)} clear ({floor_dist:+.0f} pts)"
+            if floor_dist is not None
+            else "No Put Floor cap"
+        )
+        return (value_ok and wall_ok), f"Futures ₹{fut_px:,.1f} <= POC ₹{poc:,.1f} | {wall_desc}"
+
     def _get_target_expiry_and_chain(self) -> tuple[str, list[dict]]:
-        """Resolves next upcoming expiry and its option chain strikes for ITM trading."""
+        """Resolves next weekly expiry (skipping current week) and its option chain strikes for ITM trading."""
+        target_expiry = ""
         try:
-            exp_data = self.ocs.get_next_expiries_from_nse(self.symbol, count=2)
+            target_expiry = self.ocs.resolve_next_weekly_expiry(self.symbol)
+        except Exception as e:
+            logger.debug(f"Next weekly expiry lookup fallback: {e}")
+
+        try:
+            exp_data = self.ocs.get_next_expiries_from_nse(self.symbol, count=4)
             chains = exp_data.get("chains", [])
             if chains:
-                next_chain = chains[0]
-                target_expiry = next_chain.get("expiry", "")
+                if target_expiry:
+                    for ch in chains:
+                        if ch.get("expiry") == target_expiry and ch.get("strikes"):
+                            return target_expiry, ch["strikes"]
+                next_chain = chains[1] if len(chains) > 1 else chains[0]
+                resolved = next_chain.get("expiry", "") or target_expiry
                 strikes = next_chain.get("strikes", [])
-                if target_expiry and strikes:
-                    return target_expiry, strikes
+                if resolved and strikes:
+                    return resolved, strikes
         except Exception as e:
-            logger.debug(f"Next expiry lookup fallback: {e}")
+            logger.debug(f"Next expiry chain lookup fallback: {e}")
 
-        # Fallback to current chain's expiry_dates
-        chain = self.ocs.get_option_chain(self.symbol)
+        chain = self.ocs.get_option_chain(self.symbol, expiry=target_expiry or None)
         expiry_dates = chain.get("expiry_dates", [])
-        target_expiry = expiry_dates[1] if len(expiry_dates) > 1 else chain.get("expiry", "")
+        if not target_expiry:
+            target_expiry = expiry_dates[1] if len(expiry_dates) > 1 else chain.get("expiry", "")
         return target_expiry, chain.get("strikes", [])
 
-    def _lookup_premium(self, strike: int, opt_type: str, strikes: Optional[list[dict]] = None) -> float:
+    def _is_daily_loss_cap_hit(self, max_loss: float = 2000.0) -> tuple[bool, float]:
+        """Returns (True, today_pnl) if today's realized day-trade P&L breached -max_loss (queries SQLite directly)."""
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        today_pnl = 0.0
+        try:
+            db_path = getattr(self.sim, "db_path", PROJECT_ROOT / "data" / "paper_trading" / "simulator_live.db")
+            if Path(db_path).exists():
+                conn = sqlite3.connect(str(db_path), timeout=3.0)
+                try:
+                    rows = conn.execute(
+                        "SELECT net_pnl FROM sim_trades WHERE exit_time LIKE ? OR entry_time LIKE ?",
+                        (f"%{today_str}%", f"%{today_str}%"),
+                    ).fetchall()
+                    today_pnl = sum(float(r[0] or 0.0) for r in rows)
+                    return (today_pnl <= -abs(max_loss)), round(today_pnl, 2)
+                finally:
+                    conn.close()
+        except Exception as e:
+            logger.debug(f"Daily loss cap DB query fallback: {e}")
+
+        for tr in getattr(self.sim, "recent_trades", []):
+            exit_t = str(getattr(tr, "exit_time", "") or "")
+            if today_str in exit_t:
+                today_pnl += float(getattr(tr, "net_pnl", 0.0) or 0.0)
+        return (today_pnl <= -abs(max_loss)), round(today_pnl, 2)
+
+    def _lookup_contract_details(
+        self,
+        strike: int,
+        opt_type: str,
+        strikes: Optional[list[dict]] = None,
+    ) -> tuple[float, str]:
         if strikes is None:
             _, strikes = self._get_target_expiry_and_chain()
         for r in strikes:
@@ -1186,16 +1364,21 @@ class HermesTraderV2:
                 opt_obj = r.get(opt_key)
                 if isinstance(opt_obj, dict):
                     ltp = opt_obj.get("ltp")
+                    sec_id = str(opt_obj.get("security_id") or "")
                     if ltp and float(ltp) > 0:
-                        return float(ltp)
+                        return float(ltp), sec_id
                 ltp_direct = r.get(f"{opt_key}_ltp")
                 if ltp_direct and float(ltp_direct) > 0:
-                    return float(ltp_direct)
+                    return float(ltp_direct), ""
 
         spot = self.ocs.get_current_spot(self.symbol)
         intrinsic = max(0.0, (spot - strike) if opt_type.upper() == "CE" else (strike - spot))
-        time_value = 140.0  # Next expiry options trade with fuller extrinsic premium
-        return round(max(40.0, intrinsic + time_value), 2)
+        time_value = 140.0
+        return round(max(40.0, intrinsic + time_value), 2), ""
+
+    def _lookup_premium(self, strike: int, opt_type: str, strikes: Optional[list[dict]] = None) -> float:
+        prem, _ = self._lookup_contract_details(strike, opt_type, strikes)
+        return prem
 
     # ── STEP 6 — Instant Execution ────────────────────────────────────────────
     def execute(self, decision: Dict[str, Any], analysis: Dict[str, Any]) -> Dict[str, Any]:
@@ -1207,10 +1390,12 @@ class HermesTraderV2:
         tgt_points = float(decision.get("tgt_points", self.tgt))
         rr_label = decision.get("risk_reward", "1:3.0")
         setup_type = decision.get("setup_type", "TREND_CONTINUATION")
+        fut_px = float(decision.get("futures_price") or analysis.get("sr", {}).get("futures_price") or decision.get("spot") or 0.0)
 
         logger.info("=" * 60)
         logger.info(f"⚡ STEP 6 ► INSTANT EXECUTION [{setup_type}]: {inst} {decision['strike']} {decision['option_type']} ({moneyness_label} | {expiry_label})")
-        logger.info(f"   Premium: ₹{decision['premium']:.2f} | SL: -{sl_points} pts | Target: +{tgt_points} pts | R:R: {rr_label}")
+        logger.info(f"   Futures ({self.futures_symbol}): ₹{fut_px:,.2f} | Spot: ₹{decision.get('spot', 0):,.2f}")
+        logger.info(f"   Option Premium: ₹{decision['premium']:.2f} | SL: -{sl_points} pts | Target: +{tgt_points} pts | R:R: {rr_label}")
         logger.info("=" * 60)
 
         res = self.ocs.execute_option_chain_paper_trade(
@@ -1226,24 +1411,30 @@ class HermesTraderV2:
             action="BUY",
             expiry=decision.get("expiry"),
             moneyness=moneyness_label,
+            entry_futures=fut_px,
+            futures_symbol=self.futures_symbol,
+            security_id=str(decision.get("security_id") or ""),
         )
 
         trade_id = res.get("trade_id", "N/A")
-        now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+        qty_val = int(res.get("qty", self.lots * (30 if "BANK" in self.symbol else 65)))
+        now_ist_dt = datetime.now(IST)
+        now_ist = res.get("timestamp") or now_ist_dt.strftime("%Y-%m-%d %H:%M:%S IST")
+        decision["entry_time_ist"] = now_ist
 
         # Audible execution chime (Windows Beep)
         play_beep_chime("ENTRY")
 
         # Telegram alert
         if self.tele.is_configured:
-            gates = decision["gates"]
             pillars = decision.get("pillars", {})
             msg = (
                 f"⚡ <b>[TRADE EXECUTED — {setup_type}]</b> ⚡\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"🎯 <b>{inst} {decision['strike']} {decision['option_type']} ({moneyness_label})</b>\n"
-                f"📅 Expiry: <b>{expiry_label} (Next Expiry)</b>\n"
-                f"💵 Entry: ₹{decision['premium']:.2f} | Lots: {self.lots} ({self.lots*65} Qty)\n"
+                f"📈 Chart: <b>{self.futures_symbol}</b> @ ₹{fut_px:,.2f} | Spot: ₹{decision.get('spot', 0):,.2f}\n"
+                f"📅 Expiry: <b>{expiry_label} (Next Weekly Expiry)</b>\n"
+                f"💵 Entry: ₹{decision['premium']:.2f} | Lots: {self.lots} ({qty_val} Qty)\n"
                 f"🛡 SL: ₹{res.get('sl_price',0):.2f} (-{sl_points} pts)\n"
                 f"🚀 Target: ₹{res.get('target_price',0):.2f} (+{tgt_points} pts)\n"
                 f"⚖ <b>Risk:Reward = {rr_label}</b> | 🆔 <code>{trade_id}</code>\n"
@@ -1256,83 +1447,225 @@ class HermesTraderV2:
             )
             self.tele.send_message(msg)
 
-        # STEP 7: Generate PDF report + chart screenshot
+        # Save context (in memory + disk) so Exit regenerates the finalized PDF even across restarts
+        self._active_trade_context = {
+            "trade_id": trade_id,
+            "decision": decision,
+            "analysis": analysis,
+            "exec_res": res,
+            "entry_dt": now_ist_dt.isoformat(),
+        }
+        self._save_trade_context(self._active_trade_context)
+        try:
+            self._last_entry_bar_ts = int((analysis.get("m5", {}).get("last_candle") or {}).get("time") or 0)
+        except Exception:
+            pass
+
+        # STEP 7: Generate PDF report + Dual Charts (Futures + Option Strike CE/PE)
         self._generate_report(trade_id, decision, analysis, res)
 
         return res
 
-    # ── STEP 7 — Report Generation ────────────────────────────────────────────
-    def _generate_report(self, trade_id: str, decision: Dict, analysis: Dict, exec_res: Dict):
-        """STEP 7: Chart screenshot + PDF summary."""
-        now = datetime.now(IST)
-        date_str = now.strftime("%Y%m%d_%H%M")
-        strike = decision["strike"]
-        opt = decision["option_type"]
-        inst_short = "BANKNIFTY" if "BANK" in self.symbol else "NIFTY50"
-
-        # Chart Screenshot
-        chart_path = str(REPORTS_DIR / f"CHART_{inst_short}_{strike}{opt}_{date_str}_{trade_id}.png")
+    @staticmethod
+    def _render_candlestick_png(
+        candles: List[Dict[str, Any]],
+        out_path: Path,
+        title: str,
+        entry_price: Optional[float] = None,
+        entry_hhmm: Optional[str] = None,
+        exit_price: Optional[float] = None,
+        exit_hhmm: Optional[str] = None,
+        ref_lines: Optional[List[Tuple[float, str, str, str]]] = None,
+    ) -> bool:
+        """Renders a high-resolution dark-navy candlestick + volume chart PNG."""
+        if not candles:
+            return False
         try:
-            subprocess.run([
-                "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-                "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--window-size=1600,1000",
-                "--virtual-time-budget=8000",
-                "--run-all-compositor-stages-before-draw",
-                f"--screenshot={chart_path}",
-                f"{DASH}/#tab-charts",
-            ], timeout=15, capture_output=True)
-            logger.info(f"📸 Chart screenshot saved: {chart_path}")
-        except Exception as e:
-            logger.warning(f"Screenshot error: {e}")
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            import matplotlib.patches as patches
 
-        # High-fidelity candlestick chart fallback if screenshot missing
-        if not os.path.exists(chart_path):
-            try:
-                import matplotlib
-                matplotlib.use("Agg")
-                import matplotlib.pyplot as plt
-                import matplotlib.patches as patches
-                from nifty_trader.market_data.report_service import _fetch_intraday_candles, _filter_session_candles
-                candles = _fetch_intraday_candles(self.symbol, "15m")
-                session_candles, _ = _filter_session_candles(candles, now.strftime("%Y-%m-%d"))
-                if session_candles:
-                    fig, (ax, ax_vol) = plt.subplots(2, 1, figsize=(10, 5), gridspec_kw={"height_ratios": [3.5, 1]}, sharex=True)
-                    fig.patch.set_facecolor("#0f172a")
-                    ax.set_facecolor("#0f172a")
-                    ax_vol.set_facecolor("#0f172a")
-                    xs = list(range(len(session_candles)))
-                    labels = [c["label"] for c in session_candles]
-                    for i, c in enumerate(session_candles):
-                        o, h, l, cl = float(c["open"]), float(c["high"]), float(c["low"]), float(c["close"])
-                        vol = float(c.get("volume", 0))
-                        col = "#22c55e" if cl >= o else "#ef4444"
-                        ax.plot([i, i], [l, h], color=col, linewidth=1.3)
-                        ax.add_patch(patches.Rectangle((i - 0.32, min(o, cl)), 0.64, max(abs(cl - o), 1.5), facecolor=col, edgecolor=col))
-                        ax_vol.bar(i, vol, width=0.6, color=col, alpha=0.65)
-                    if strike:
-                        ax.axhline(strike, color="#f59e0b", linestyle=":", linewidth=1.5)
-                    if decision.get("spot"):
-                        ax.axhline(decision["spot"], color="#38bdf8", linestyle="--", linewidth=1.3)
-                    ax.set_title(f"{inst_short} Intraday 15M Chart at Execution — {strike} {opt} ({now.strftime('%Y-%m-%d %H:%M IST')})", color="#f8fafc", fontsize=10, fontweight="bold")
-                    ax.grid(True, color="#1e293b", linewidth=0.6)
-                    ax_vol.grid(True, color="#1e293b", linewidth=0.6)
-                    ax.tick_params(colors="#94a3b8", labelsize=8)
-                    ax_vol.tick_params(colors="#94a3b8", labelsize=8)
-                    step = max(1, len(xs) // 15)
-                    ax_vol.set_xticks(xs[::step])
-                    ax_vol.set_xticklabels(labels[::step], rotation=45, ha="right", fontsize=7.5)
-                    plt.tight_layout()
-                    plt.savefig(chart_path, dpi=160, facecolor="#0f172a")
-                    plt.close(fig)
-                    logger.info(f"📊 Rendered matplotlib candle chart fallback: {chart_path}")
-            except Exception as e_plot:
-                logger.warning(f"Matplotlib chart fallback error: {e_plot}")
+            fig, (ax, ax_vol) = plt.subplots(
+                2, 1, figsize=(10.5, 4.6), gridspec_kw={"height_ratios": [3.5, 1]}, sharex=True
+            )
+            fig.patch.set_facecolor("#0f172a")
+            ax.set_facecolor("#0f172a")
+            ax_vol.set_facecolor("#0f172a")
 
-        # PDF Report
-        pdf_name = f"TRADE_{inst_short}_{strike}{opt}_{date_str}_{trade_id}.pdf"
-        target_dir = Path("d:/AI_Trading/reports") / now.strftime("%Y-%m-%d") / "trade_reports"
-        target_dir.mkdir(parents=True, exist_ok=True)
+            xs = list(range(len(candles)))
+            labels = []
+            entry_idx = None
+            exit_idx = None
+            for i, c in enumerate(candles):
+                ts_val = int(c.get("time", 0))
+                dt_ist = datetime.fromtimestamp(ts_val, tz=IST) if ts_val else datetime.now(IST)
+                lbl = c.get("label") or dt_ist.strftime("%H:%M")
+                labels.append(lbl)
+                o, h, l, cl = float(c["open"]), float(c["high"]), float(c["low"]), float(c["close"])
+                vol = float(c.get("volume", 0) or 0)
+                col = "#22c55e" if cl >= o else "#ef4444"
+                ax.plot([i, i], [l, h], color=col, linewidth=1.2, zorder=2)
+                min_body = max(0.25, (max(h - l, 1.0)) * 0.03)
+                ax.add_patch(patches.Rectangle((i - 0.32, min(o, cl)), 0.64, max(abs(cl - o), min_body), facecolor=col, edgecolor=col, zorder=3))
+                ax_vol.bar(i, vol, width=0.6, color=col, alpha=0.65)
+                if entry_hhmm and lbl <= entry_hhmm:
+                    entry_idx = i
+                if exit_hhmm and lbl <= exit_hhmm:
+                    exit_idx = i
+
+            if ref_lines:
+                for val, label_txt, line_col, ls in ref_lines:
+                    if val and float(val) > 0:
+                        ax.axhline(float(val), color=line_col, linestyle=ls, linewidth=1.25, alpha=0.85, zorder=4)
+                        ax.text(
+                            0.2, float(val), f" {label_txt}: {float(val):,.2f}",
+                            color=line_col, fontsize=7.5, fontweight="bold", va="bottom",
+                            bbox=dict(boxstyle="round,pad=0.15", facecolor="#0f172a", edgecolor=line_col, alpha=0.85),
+                        )
+
+            if entry_price and entry_price > 0:
+                ex = entry_idx if entry_idx is not None else max(0, len(candles) - 2)
+                ax.axhline(entry_price, color="#38bdf8", linestyle="--", linewidth=1.2, alpha=0.8)
+                ax.scatter([ex], [entry_price], color="#38bdf8", s=80, zorder=6, edgecolors="white", linewidths=1.1)
+                ax.annotate(
+                    f"ENTRY {entry_price:,.2f}\n({entry_hhmm or ''} IST)",
+                    xy=(ex, entry_price),
+                    xytext=(max(0, ex - 4), entry_price),
+                    color="#e0f2fe", fontsize=7.5, fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.22", facecolor="#0369a1", edgecolor="#38bdf8"),
+                    arrowprops=dict(arrowstyle="->", color="#38bdf8", lw=1.2),
+                    zorder=7,
+                )
+
+            if exit_price and exit_price > 0:
+                ex2 = exit_idx if exit_idx is not None else (len(candles) - 1)
+                ax.axhline(exit_price, color="#4ade80", linestyle="--", linewidth=1.2, alpha=0.8)
+                ax.scatter([ex2], [exit_price], color="#4ade80", s=80, marker="D", zorder=6, edgecolors="white", linewidths=1.1)
+                ax.annotate(
+                    f"EXIT {exit_price:,.2f}\n({exit_hhmm or ''} IST)",
+                    xy=(ex2, exit_price),
+                    xytext=(max(0, ex2 - 5), exit_price),
+                    color="#dcfce7", fontsize=7.5, fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.22", facecolor="#15803d", edgecolor="#4ade80"),
+                    arrowprops=dict(arrowstyle="->", color="#4ade80", lw=1.2),
+                    zorder=7,
+                )
+
+            ax.set_title(title, color="#f8fafc", fontsize=10, fontweight="bold")
+            ax.grid(True, color="#1e293b", linewidth=0.6)
+            ax_vol.grid(True, color="#1e293b", linewidth=0.6)
+            ax.tick_params(colors="#94a3b8", labelsize=8)
+            ax_vol.tick_params(colors="#94a3b8", labelsize=8)
+            step = max(1, len(xs) // 14)
+            ax_vol.set_xticks(xs[::step])
+            ax_vol.set_xticklabels(labels[::step], rotation=45, ha="right", fontsize=7.5)
+            plt.tight_layout()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            plt.savefig(str(out_path), dpi=160, facecolor="#0f172a")
+            plt.close(fig)
+            return out_path.exists()
+        except Exception as e_plot:
+            logger.warning(f"Chart render error ({out_path.name}): {e_plot}")
+            return False
+
+    # ── STEP 7 — Report Generation ────────────────────────────────────────────
+    def _generate_report(
+        self,
+        trade_id: str,
+        decision: Dict,
+        analysis: Dict,
+        exec_res: Dict,
+        exit_res: Optional[Any] = None,
+    ):
+        """STEP 7: Dual Charts (Futures Chart + Executed CE/PE Strike Chart) + Comprehensive PDF."""
+        now = datetime.now(IST)
+        entry_ist_str = str(decision.get("entry_time_ist") or exec_res.get("timestamp") or now.strftime("%Y-%m-%d %H:%M:%S IST"))
+        date_folder = entry_ist_str[:10] if len(entry_ist_str) >= 10 and entry_ist_str[4] == "-" else now.strftime("%Y-%m-%d")
+        entry_hhmm = entry_ist_str[11:16] if len(entry_ist_str) >= 16 else now.strftime("%H:%M")
+        date_tag = f"{date_folder.replace('-', '')}_{entry_hhmm.replace(':', '')}"
+
+        strike = int(decision["strike"])
+        opt = str(decision["option_type"]).upper()
+        inst_short = "BANKNIFTY" if "BANK" in self.symbol else "NIFTY50"
+        expiry_str = str(decision.get("expiry", "Next Expiry"))
+        sec_id = str(decision.get("security_id") or "")
+
+        charts_dir = get_date_reports_dir(date_folder, "charts")
+        fut_chart_path = charts_dir / f"CHART_FUTURES_{self.futures_symbol}_{date_tag}_{trade_id}.png"
+        opt_chart_path = charts_dir / f"CHART_OPTION_{inst_short}_{strike}{opt}_{date_tag}_{trade_id}.png"
+
+        bias = analysis.get("bias", {})
+        news_d = analysis.get("news", {})
+        sr = analysis.get("sr", {})
+        m5 = analysis.get("m5", {})
+        vp = analysis.get("vol_profile", {})
+        contrib = analysis.get("contributors", {})
+        nbn = analysis.get("nifty_bn", {})
+
+        fut_entry = float(decision.get("futures_price") or sr.get("futures_price") or decision.get("spot") or 0.0)
+        exit_time_ist = str(getattr(exit_res, "exit_time", "") or "") if exit_res else ""
+        exit_hhmm = exit_time_ist[11:16] if len(exit_time_ist) >= 16 else None
+        exit_prem = float(getattr(exit_res, "exit_premium", 0.0) or 0.0) if exit_res else None
+        exit_spot = float(getattr(exit_res, "exit_spot", 0.0) or 0.0) if exit_res else None
+        exit_fut = None
+        if exit_res and exit_spot:
+            exit_fut = round(exit_spot + float(sr.get("basis") or 0.0), 2)
+
+        # 1. Fetch & Render Futures 5M Chart (Today's Session)
+        fut_raw = fetch_candles(self.futures_symbol, "5m", 120)
+        fut_session = [
+            c for c in fut_raw
+            if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == date_folder
+        ] or fut_raw[-50:]
+        if exit_res and fut_session and exit_hhmm:
+            matched_exit_bars = [c for c in fut_session if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%H:%M") <= exit_hhmm]
+            if matched_exit_bars:
+                exit_fut = float(matched_exit_bars[-1]["close"])
+
+        fut_refs = [
+            (sr.get("pp"), "Futures PP", "#f59e0b", ":"),
+            (decision.get("poc") or vp.get("poc"), "Futures POC", "#c084fc", "-."),
+        ]
+        self._render_candlestick_png(
+            candles=fut_session,
+            out_path=fut_chart_path,
+            title=f"{self.futures_symbol} (Futures 5M Chart) — Entry & Levels ({date_folder})",
+            entry_price=fut_entry,
+            entry_hhmm=entry_hhmm,
+            exit_price=exit_fut,
+            exit_hhmm=exit_hhmm,
+            ref_lines=fut_refs,
+        )
+
+        # 2. Fetch & Render Executed Option Strike (CE or PE) 5M Chart
+        opt_raw = self.ocs.fetch_option_intraday_candles(
+            self.symbol, strike, opt, expiry=expiry_str, interval="5m", days=2, security_id=sec_id or None
+        )
+        opt_session = [
+            c for c in opt_raw
+            if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == date_folder
+        ] or opt_raw[-50:]
+        sl_p = float(exec_res.get("sl_price", 0))
+        tgt_p = float(exec_res.get("target_price", 0))
+        opt_refs = [
+            (sl_p, "SL", "#ef4444", ":"),
+            (tgt_p, "Target", "#22c55e", ":"),
+        ]
+        self._render_candlestick_png(
+            candles=opt_session,
+            out_path=opt_chart_path,
+            title=f"{inst_short} {strike} {opt} ({expiry_str} Option 5M Chart) — {trade_id}",
+            entry_price=float(decision["premium"]),
+            entry_hhmm=entry_hhmm,
+            exit_price=exit_prem,
+            exit_hhmm=exit_hhmm,
+            ref_lines=opt_refs,
+        )
+
+        # 3. Generate Comprehensive PDF exclusively in d:/AI_Trading/reports/<YYYY-MM-DD>/trade_reports/
+        target_dir = get_date_reports_dir(date_folder, "trade_reports")
+        pdf_name = f"TRADE_{inst_short}_{strike}{opt}_{date_tag}_{trade_id}.pdf"
         pdf_path = str(target_dir / pdf_name)
         try:
             from reportlab.lib.pagesizes import A4
@@ -1340,245 +1673,238 @@ class HermesTraderV2:
             from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
             from reportlab.platypus import Image as RLImage
             from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from PIL import Image as PILImage
 
-            doc = SimpleDocTemplate(pdf_path, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36)
+            doc = SimpleDocTemplate(pdf_path, pagesize=A4, leftMargin=32, rightMargin=32, topMargin=28, bottomMargin=28)
             styles = getSampleStyleSheet()
-            st_title = ParagraphStyle("T", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=16, leading=20, textColor=colors.HexColor("#0f172a"), spaceAfter=4)
-            st_h2 = ParagraphStyle("H2", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=colors.HexColor("#1e3a8a"), spaceBefore=8, spaceAfter=4)
-            st_body = ParagraphStyle("B", parent=styles["Normal"], fontName="Helvetica", fontSize=9, leading=12, textColor=colors.HexColor("#1e293b"))
+            st_title = ParagraphStyle("T", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=15, leading=19, textColor=colors.HexColor("#0f172a"), spaceAfter=4)
+            st_h2 = ParagraphStyle("H2", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=14, textColor=colors.HexColor("#1e3a8a"), spaceBefore=7, spaceAfter=4)
+            st_body = ParagraphStyle("B", parent=styles["Normal"], fontName="Helvetica", fontSize=8.8, leading=12, textColor=colors.HexColor("#1e293b"))
             st_small = ParagraphStyle("SM", parent=styles["Normal"], fontName="Helvetica-Oblique", fontSize=8, leading=11, textColor=colors.HexColor("#475569"))
             els = []
 
-            expiry_str = decision.get("expiry", "Next Expiry")
             moneyness_str = decision.get("moneyness", "ITM")
             rr_label = decision.get("risk_reward", "1:3.0")
             setup_type = decision.get("setup_type", "TREND_CONTINUATION")
             sl_points = float(decision.get("sl_points", self.sl))
             tgt_points = float(decision.get("tgt_points", self.tgt))
+            trade_status = f"CLOSED ({exit_res.exit_reason.value})" if exit_res else "OPEN (ACTIVE)"
 
-            els.append(Paragraph(f"Trade Execution Intelligence Report: {inst_short} {strike} {opt} ({moneyness_str})", st_title))
-            els.append(Paragraph(f"Trade ID: <b>{trade_id}</b> | Setup: <b>{setup_type} ({rr_label} R:R)</b> | Expiry: <b>{expiry_str} (Next Expiry)</b> | Date: {now.strftime('%Y-%m-%d %H:%M IST')}", st_small))
-            els.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#0284c7"), spaceAfter=8))
+            els.append(Paragraph(f"Trade Execution Report ({self.futures_symbol} -> {strike} {opt} {moneyness_str})", st_title))
+            els.append(Paragraph(
+                f"Trade ID: <b>{trade_id}</b> | Setup: <b>{setup_type} ({rr_label} R:R)</b> | "
+                f"Expiry: <b>{expiry_str}</b> | Status: <b>{trade_status}</b>",
+                st_small,
+            ))
+            els.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#0284c7"), spaceAfter=7))
 
-            # Executive Summary Box
-            els.append(Paragraph("1. Trade Executive Summary &amp; Strategy Thesis:", st_h2))
-            if setup_type == "WALL_REVERSAL_FADE":
-                thesis_text = (
-                    f"<b>Setup: Institutional Wall Reversal Fade ({rr_label} Risk-to-Reward)</b>. "
-                    f"Spot price tested extreme boundary at <b>{decision.get('spot', 0):,.1f}</b> near institutional wall. "
-                    f"Option chain confirms heavy institutional defense with PCR at {sr.get('pcr', 0.59):.2f}. "
-                    f"A confirmed 5-minute rejection candle triggered immediate entry into <b>1 Lot ITM {strike} {opt}</b> on next weekly expiry <b>{expiry_str}</b>. "
-                    f"Risk is strictly controlled with a 15-pt SL behind the wall targeting a wholesale return to session POC (<b>{decision.get('poc', 0):,.1f}</b>) for a +{tgt_points:.0f} pts gain."
-                )
-            else:
-                thesis_text = (
-                    f"<b>Setup: Trend Continuation ({rr_label} Risk-to-Reward)</b>. "
-                    f"Spot price at <b>{decision.get('spot', 0):,.1f}</b> aligned with higher-timeframe 1H trend, holding above wholesale Central Pivot ({sr.get('pp', 0):,.1f}) and session POC ({decision.get('poc', 0):,.1f}). "
-                    f"A confirmed 5-minute trend candle with volume expansion triggered immediate entry into <b>1 Lot ITM {strike} {opt}</b> on next weekly expiry <b>{expiry_str}</b>. "
-                    f"Risk is defined at -{sl_points:.0f} pts SL targeting a +{tgt_points:.0f} pts expansion with 15-pt trailing SL."
-                )
-            els.append(Paragraph(thesis_text, st_body))
-            els.append(Spacer(1, 6))
+            # 1. Executive Summary
+            els.append(Paragraph("1. Trade Executive Summary &amp; Futures Chart Confirmation:", st_h2))
+            els.append(Paragraph(
+                f"<b>Primary Chart Signal ({self.futures_symbol}):</b> Futures traded at <b>Rs. {fut_entry:,.2f}</b> (Spot: Rs. {decision.get('spot', 0):,.2f}, Basis: {sr.get('basis', 0):+.2f}), "
+                f"aligned with 1H <b>{bias.get('timeframes',{}).get('1H',{}).get('bias','NEUTRAL')}</b> trend, Futures Central Pivot (<b>{sr.get('pp', 0):,.2f}</b>), and Futures POC (<b>{decision.get('poc', 0):,.2f}</b>). "
+                f"5M Futures candle confirmed <b>{m5.get('pattern','CANDLE')}</b> with <b>{m5.get('vol_ratio', 1.0)}x</b> volume ratio and Option Chain PCR <b>{sr.get('pcr', 1.0):.2f}</b>, "
+                f"triggering <b>1 Lot ITM {strike} {opt}</b> (Expiry {expiry_str}) at <b>{entry_ist_str}</b>.",
+                st_body,
+            ))
+            els.append(Spacer(1, 5))
 
-            # Execution table
-            sl_p = exec_res.get("sl_price", 0)
-            tgt_p = exec_res.get("target_price", 0)
+            # 2. Execution Timing, Prices, Spot & Futures Levels Table
+            exit_prem_txt = f"Rs. {exit_prem:.2f} ({exit_res.exit_reason.value})" if exit_res else "OPEN (Live Tracking)"
+            exit_fut_txt = f"Rs. {exit_fut:,.2f}" if exit_fut else "--"
+            exit_spot_txt = f"Rs. {exit_spot:,.2f}" if exit_spot else "--"
             tbl = [
-                ["Instrument", f"{inst_short} {strike} {opt} ({moneyness_str})", "Lots/Qty", f"{self.lots} ({self.lots*65})"],
-                ["Expiry", f"{expiry_str} (Next Expiry)", "Moneyness", f"{moneyness_str} (Delta: {decision.get('delta', 0.62):.2f})"],
-                ["Entry Premium", f"Rs. {decision['premium']:.2f}", "Spot at Entry", f"Rs. {decision['spot']:,.2f}"],
-                ["Stop Loss", f"Rs. {sl_p:.2f} (-{sl_points:.0f} pts)", "Target", f"Rs. {tgt_p:.2f} (+{tgt_points:.0f} pts)"],
-                ["Risk:Reward", f"{rr_label}", "Trailing SL", "15-point trail step"],
+                ["Option Contract", f"{inst_short} {strike} {opt} ({moneyness_str})", "Futures Chart", f"{self.futures_symbol} (Basis {sr.get('basis',0):+.2f})"],
+                ["Expiry / Qty", f"{expiry_str} | {self.lots} Lot ({self.lots*65} Qty)", "Moneyness / Delta", f"{moneyness_str} (Delta ~{decision.get('delta', 0.62):.2f})"],
+                ["Entry Time (IST)", entry_ist_str, "Exit Time (IST)", exit_time_ist or "OPEN"],
+                ["Entry Option Price", f"Rs. {decision['premium']:.2f}", "Exit Option Price", exit_prem_txt],
+                ["Entry Spot Price", f"Rs. {decision.get('spot', 0):,.2f}", "Exit Spot Price", exit_spot_txt],
+                ["Entry Futures Price", f"Rs. {fut_entry:,.2f}", "Exit Futures Price", exit_fut_txt],
+                ["Stop Loss / Target", f"Rs. {sl_p:.2f} (-{sl_points:.0f}) / Rs. {tgt_p:.2f} (+{tgt_points:.0f})", "Net P&L / Status", pnl_txt],
+                ["Futures Pivots", f"S1: {sr.get('s1',0):,.1f} | PP: {sr.get('pp',0):,.1f} | R1: {sr.get('r1',0):,.1f}", "Futures VP (POC/VA)", f"POC: {decision.get('poc',0):,.1f} | {vp.get('val',0):,.1f}-{vp.get('vah',0):,.1f}"],
             ]
-            t = Table(tbl, colWidths=[120, 140, 120, 140])
+            t = Table(tbl, colWidths=[105, 160, 105, 160])
             t.setStyle(TableStyle([
-                ("GRID", (0,0), (-1,-1), 0.5, colors.HexColor("#e2e8f0")),
-                ("BACKGROUND", (0,0), (0,-1), colors.HexColor("#f1f5f9")),
-                ("BACKGROUND", (2,0), (2,-1), colors.HexColor("#f1f5f9")),
-                ("FONTNAME", (0,0), (0,-1), "Helvetica-Bold"),
-                ("FONTNAME", (2,0), (2,-1), "Helvetica-Bold"),
-                ("FONTSIZE", (0,0), (-1,-1), 8.5),
-                ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
-                ("PADDING", (0,0), (-1,-1), 4.5),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f1f5f9")),
+                ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+                ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("PADDING", (0, 0), (-1, -1), 4),
             ]))
             els.append(t)
-            els.append(Spacer(1, 8))
+            els.append(Spacer(1, 6))
 
-            # Chart image
-            if os.path.exists(chart_path):
-                from PIL import Image as PILImage
-                img = PILImage.open(chart_path)
-                aspect = img.height / img.width
-                els.append(Paragraph("2. Intraday Candlestick Chart at Execution (15M Dark Theme):", st_h2))
-                els.append(RLImage(chart_path, width=520, height=520*aspect))
-                els.append(Spacer(1, 6))
+            # 3. Chart 1: Futures Chart
+            if fut_chart_path.exists():
+                img_f = PILImage.open(fut_chart_path)
+                asp_f = img_f.height / img_f.width
+                els.append(Paragraph(f"2. Futures Chart ({self.futures_symbol} — Entry, Exit, PP &amp; POC Levels):", st_h2))
+                els.append(RLImage(str(fut_chart_path), width=525, height=min(220, 525 * asp_f)))
+                els.append(Spacer(1, 5))
 
-            # Analysis Summary
-            bias = analysis["bias"]
-            news_d = analysis["news"]
-            sr = analysis["sr"]
-            m5 = analysis["m5"]
-            gates = decision["gates"]
+            # 4. Chart 2: Executed Option Strike Chart (CE or PE)
+            if opt_chart_path.exists():
+                img_o = PILImage.open(opt_chart_path)
+                asp_o = img_o.height / img_o.width
+                els.append(Paragraph(f"3. Executed Option Strike Chart ({inst_short} {strike} {opt} — Entry, SL, Target &amp; Exit):", st_h2))
+                els.append(RLImage(str(opt_chart_path), width=525, height=min(220, 525 * asp_o)))
+                els.append(Spacer(1, 5))
 
-            # 3-Pillar Summary
-            pillars = decision.get("pillars", {})
-            els.append(Paragraph("3. 3-Pillar Institutional Checklist (Decision Engine):", st_h2))
-            pil_rows = [
-                ["Pillar", "Criteria", "Status", "Institutional Reason"],
-                ["1. Direction", "1H Trend + Option Chain PCR + Heavyweights", "PASS", pillars.get("Pillar_1_Direction", "Aligned higher-timeframe structure")],
-                ["2. Location", "Key Pivot / S/R Boundaries + Session POC", "PASS", pillars.get("Pillar_2_Location", "High-value wholesale boundary entry")],
-                ["3. Trigger", "5M Volume Candle + 1 Lot ITM Next Expiry", "PASS", pillars.get("Pillar_3_Trigger", "Volume confirmation with protected contract")],
-            ]
-            pt = Table(pil_rows, colWidths=[75, 155, 60, 230])
-            pt.setStyle(TableStyle([
-                ("GRID", (0,0), (-1,-1), 0.5, colors.HexColor("#e2e8f0")),
-                ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#065f46")),
-                ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-                ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-                ("FONTSIZE", (0,0), (-1,-1), 8),
-                ("PADDING", (0,0), (-1,-1), 4.5),
-            ]))
-            els.append(pt)
-            els.append(Spacer(1, 8))
-
-            # Multi-Dimensional Detailed Analysis Matrix Table
-            els.append(Paragraph("4. Detailed Multi-Factor Analysis Matrix (Status &amp; Reason):", st_h2))
+            # 5. Confirmation Matrix (All Factors that Confirmed This Trade)
+            els.append(Paragraph("4. Complete Trade Confirmation Matrix (3-Pillar Institutional Checklist):", st_h2))
             det_rows = [
-                ["Factor Analyzed", "Observed Value", "Status", "Reason & Institutional Significance"],
-                ["Higher-TF Trend", f"1H: {bias.get('timeframes',{}).get('1H',{}).get('bias','NEUTRAL')}", "PASS", "Strict rule: Trades strictly aligned with 1H order flow momentum."],
-                ["Option Chain PCR", f"PCR {sr.get('pcr',0):.2f} (MaxPain {sr.get('max_pain',0)})", "PASS", "Option writers positioning confirms directional bias and ceiling/floor."],
-                ["Institutional Walls", f"Call Wall: {sr.get('max_ce_strike',0)} | Put Floor: {sr.get('max_pe_strike',0)}", "PASS", "Heavy open interest strikes acting as institutional bounce/reversal anchors."],
-                ["Pivots & POC", f"PP: {sr.get('pp',0):.1f} | POC: {decision.get('poc',0):.1f}", "PASS", "Entering at wholesale value boundary rather than chasing extended moves."],
-                ["5M Trigger Candle", f"{m5.get('pattern','CANDLE')} (Vol: {m5.get('vol_ratio',1.0)}x)", "PASS", "Volume expansion confirms institutional participation on trigger bar."],
-                ["Contract Moneyness", f"ITM (Strike {strike} | Delta ~{decision.get('delta',0.62):.2f})", "PASS", "High intrinsic value ensures immediate delta response and reduced theta risk."],
-                ["Expiry Cycle", f"{expiry_str} (Next Weekly Expiry)", "PASS", "Completely eliminates same-week 0-DTE theta crush traps."],
-                ["Risk Guardrails", f"1 Lot | SL: {sl_points:.0f} pts | Daily Cap: Rs. 2,000", "PASS", "Hard stop loss and trailing step enforce institutional capital survival."],
+                ["Confirmation Factor", "Observed Value", "Status", "Confirmation Reason"],
+                ["1H / 15M Futures Trend", f"1H: {bias.get('timeframes',{}).get('1H',{}).get('bias','--')} | 15M: {bias.get('timeframes',{}).get('15M',{}).get('bias','--')}", "PASS", "Higher-TF Futures order flow aligned with trade direction."],
+                ["Futures 5M Trigger", f"{m5.get('pattern','--')} | Vol {m5.get('vol_ratio',1.0)}x | RSI {m5.get('rsi','--')}", "PASS", f"EMA9 ({m5.get('ema9',0):,.1f}) vs EMA20 ({m5.get('ema20',0):,.1f}) = {m5.get('ema_cross','--')}."],
+                ["Futures POC & Wall Clearance", f"Fut {fut_entry:,.1f} | POC {decision.get('poc',0):,.1f} | Wall {sr.get('max_ce_strike',0)} / Floor {sr.get('max_pe_strike',0)}", "PASS", "Futures aligned with session POC with OI wall clearance."],
+                ["Option Chain PCR & OI", f"PCR {sr.get('pcr',0):.2f} | Wall {sr.get('max_ce_strike',0)} / Floor {sr.get('max_pe_strike',0)}", "PASS", f"Max Pain {sr.get('max_pain',0)} | {sr.get('sentiment','CONFIRMED')}."],
+                ["Heavyweights & Sister", f"{contrib.get('advances',0)}G/{contrib.get('declines',0)}R | {nbn.get('alignment','ALIGNED')}", "PASS", f"Leaders: {', '.join(contrib.get('top_gainers', [])[:2]) or 'Aligned'}."],
+                ["Contract & Risk Cap", f"1 Lot ITM {strike} {opt} ({expiry_str}) | {rr_label}", "PASS", "Next weekly expiry + 15-pt trailing SL + Rs. 2,000 daily loss cap."],
             ]
-            dt_table = Table(det_rows, colWidths=[95, 135, 55, 235])
+            dt_table = Table(det_rows, colWidths=[105, 160, 45, 220])
             dt_table.setStyle(TableStyle([
-                ("GRID", (0,0), (-1,-1), 0.5, colors.HexColor("#e2e8f0")),
-                ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#1e3a8a")),
-                ("TEXTCOLOR", (0,0), (-1,0), colors.white),
-                ("FONTNAME", (0,0), (-1,0), "Helvetica-Bold"),
-                ("FONTSIZE", (0,0), (-1,-1), 7.5),
-                ("PADDING", (0,0), (-1,-1), 4),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a8a")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+                ("PADDING", (0, 0), (-1, -1), 3.8),
             ]))
             els.append(dt_table)
-            els.append(Spacer(1, 8))
-
-            # Strategic Trade Conclusion
-            els.append(Paragraph("5. Strategic Conclusion &amp; Trajectory Plan:", st_h2))
-            conclusion_text = (
-                f"<b>Trade Execution Verdict:</b> Position entered cleanly with <b>1 Lot ITM {strike} {opt}</b> at premium ₹{decision['premium']:.2f}. "
-                f"Stop loss is anchored at ₹{sl_p:.2f} (-{sl_points:.0f} pts index equivalent) and target is pegged at ₹{tgt_p:.2f} (+{tgt_points:.0f} pts index equivalent, <b>{rr_label} R:R</b>). "
-                f"<b>Trailing Management:</b> Stop loss auto-trails by 15-point increments as price moves favorably, locking in breakeven and advancing profits toward target. "
-                f"Daily loss remains strictly safeguarded under the ₹2,000 account cap."
-            )
-            els.append(Paragraph(conclusion_text, st_body))
             els.append(Spacer(1, 6))
 
             els.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#cbd5e1"), spaceAfter=4))
-            els.append(Paragraph("Generated by <b>Hermes Autonomous Trader v2.0</b> | 3-Pillar Institutional Decision Architecture", st_small))
+            els.append(Paragraph(
+                f"Generated by <b>Hermes Autonomous Trader v2.0</b> | Futures Engine ({self.futures_symbol}) | Archived in reports/{date_folder}/trade_reports/",
+                st_small,
+            ))
             doc.build(els)
-            logger.info(f"📄 PDF report saved: {pdf_path}")
-            # Also copy to root reports/trade_reports/
-            root_tr = Path("d:/AI_Trading/reports/trade_reports")
-            root_tr.mkdir(parents=True, exist_ok=True)
-            shutil.copy(pdf_path, root_tr / pdf_name)
+            logger.info(f"📄 Dual-Chart PDF report saved: {pdf_path}")
 
-            # Send photo to Telegram
-            if os.path.exists(chart_path) and self.tele.is_configured:
+            # Send Futures chart to Telegram
+            if not exit_res and fut_chart_path.exists() and self.tele.is_configured:
                 self.tele.send_photo(
-                    chart_path,
-                    caption=f"📸 <b>[TRADE EXECUTION REPORT]</b>\n"
+                    str(fut_chart_path),
+                    caption=f"📸 <b>[TRADE EXECUTION REPORT — {self.futures_symbol}]</b>\n"
                             f"🎯 <b>{inst_short} {strike} {opt}</b> | ID: <code>{trade_id}</code>\n"
-                            f"💵 Entry: ₹{decision['premium']:.2f} | SL: ₹{sl_p:.2f} | Tgt: ₹{tgt_p:.2f}\n"
-                            f"📄 PDF archived: <code>{pdf_name}</code>"
+                            f"📈 Futures: ₹{fut_entry:,.2f} | Option Entry: ₹{decision['premium']:.2f}\n"
+                            f"🛡 SL: ₹{sl_p:.2f} | 🚀 Tgt: ₹{tgt_p:.2f}\n"
+                            f"📄 PDF: <code>{pdf_name}</code>",
                 )
         except Exception as e:
             logger.warning(f"PDF generation error: {e}")
 
     # ── Live Session Loop ─────────────────────────────────────────────────────
     def run_live(self, scan_interval: int = 15):
-        """Full autonomous live session: market open → scan → execute → monitor → repeat."""
+        """Full autonomous live session: market open → scan Futures chart → execute → monitor → repeat."""
         logger.info("🚀" * 20)
-        logger.info(f"  HERMES AUTONOMOUS TRADER v2.0 — LIVE SESSION STARTED")
-        logger.info(f"  Symbol: {self.symbol} | SL: {self.sl} pts | Target: {self.tgt} pts | R:R = 1:3")
-        logger.info(f"  Strategy: Price Action + Multi-TF S/R + Volume + Options + News")
+        logger.info("  HERMES AUTONOMOUS TRADER v2.0 — LIVE SESSION STARTED")
+        logger.info(f"  Futures Chart: {self.futures_symbol} | Option Index: {self.symbol} | SL: {self.sl} pts | Target: {self.tgt} pts")
+        logger.info("  Strategy: Futures Price Action + Multi-TF S/R + Futures Volume + Option Chain + News")
         logger.info("🚀" * 20)
 
         last_standby_log = 0.0
 
         try:
             while True:
-                now = datetime.now(IST)
-                schedule = get_trading_session_phase(now)
+                try:
+                    now = datetime.now(IST)
+                    schedule = get_trading_session_phase(now)
 
-                # Check if position is already active (even after market close, track exit or square-off)
-                if self.sim.active_position is not None:
-                    pos = self.sim.active_position
-                    # Update live MTM and evaluate SL / Target using latest 5m spot candle
-                    c_5m = fetch_candles(self.symbol, "5m")
-                    if c_5m:
-                        latest_c = c_5m[-1]
+                    # Always sync active position with SQLite across processes
+                    self.sim._sync_active_pos_from_db()
+
+                    # Check if position is already active (even after market close, track exit or square-off)
+                    if self.sim.active_position is not None:
+                        pos = self.sim.active_position
+                        live_spot = self.ocs.get_current_spot(self.symbol)
                         res = self.sim.update_active_position_with_spot(
                             pos.symbol,
-                            latest_c["close"],
-                            latest_c.get("high"),
-                            latest_c.get("low"),
+                            live_spot,
                         )
                         if res is not None or self.sim.active_position is None:
-                            logger.info(f"🎯 Position closed ({getattr(res, 'exit_reason', 'EXIT')}) at premium ₹{getattr(res, 'exit_price', 0):.2f}! Resuming market scan.")
+                            logger.info(f"🎯 Position closed ({getattr(res, 'exit_reason', 'EXIT')}) at premium ₹{getattr(res, 'exit_premium', 0):.2f}! Resuming market scan.")
+                            if res is not None:
+                                ctx = self._active_trade_context or self._load_trade_context()
+                                if ctx and ctx.get("trade_id") == getattr(res, "trade_id", None):
+                                    self._generate_report(
+                                        ctx["trade_id"],
+                                        ctx["decision"],
+                                        ctx["analysis"],
+                                        ctx["exec_res"],
+                                        exit_res=res,
+                                    )
+                            self._active_trade_context = None
+                            self._save_trade_context(None)
                             pnl = getattr(res, 'net_pnl', 1.0)
                             play_beep_chime("EXIT_WIN" if pnl >= 0 else "EXIT_LOSS")
                             time.sleep(scan_interval)
                             continue
 
-                    logger.info(
-                        f"📊 Active: {pos.symbol} {pos.strike} {pos.option_type} | "
-                        f"Entry: ₹{pos.entry_premium:.2f} | Current: ₹{pos.current_premium:.2f} | "
-                        f"MTM: ₹{pos.mtm_pnl:+.2f} | Trailing SL: ₹{pos.sl_price:.2f}"
-                    )
-                    time.sleep(scan_interval)
-                    continue
+                        logger.info(
+                            f"📊 Active: {pos.symbol} {pos.strike} {pos.option_type} | "
+                            f"Entry: ₹{pos.entry_premium:.2f} | Current: ₹{pos.current_premium:.2f} | "
+                            f"MTM: ₹{pos.mtm_pnl:+.2f} | Trailing SL: ₹{pos.sl_price:.2f}"
+                        )
+                        time.sleep(scan_interval)
+                        continue
 
-                # ── Market Hours & Schedule Gate ──────────────────────────────
-                # If market is NOT open for active monitoring (e.g. before 09:00 AM, weekend, holiday, after 15:30 PM):
-                if not schedule["is_monitoring_active"]:
-                    if time.time() - last_standby_log >= 30.0:
-                        logger.info(f"⏳ [STANDBY] {schedule['message']} (Current: {schedule['ist_time']} IST)")
-                        last_standby_log = time.time()
-                    time.sleep(min(scan_interval, 15))
-                    continue
+                    # ── Market Hours & Schedule Gate ──────────────────────────────
+                    # If market is NOT open for active monitoring (e.g. before 09:00 AM, weekend, holiday, after 15:30 PM):
+                    if not schedule["is_monitoring_active"]:
+                        if time.time() - last_standby_log >= 30.0:
+                            logger.info(f"⏳ [STANDBY] {schedule['message']} (Current: {schedule['ist_time']} IST)")
+                            last_standby_log = time.time()
+                        time.sleep(min(scan_interval, 15))
+                        continue
 
-                # If in pre-market window (09:00 AM to 09:15 AM IST):
-                # Agent monitors order flow & news sentiment, but regular market orders unlock at 09:15 AM IST.
-                if schedule["phase"] == "PRE_MARKET_MONITORING":
-                    if time.time() - last_standby_log >= 60.0:
-                        logger.info(f"📡 [PRE-MARKET 09:00–09:15] Monitoring pre-market order flow and S/R levels. Regular confluence orders unlock at 09:15 AM IST.")
-                        last_standby_log = time.time()
-                    time.sleep(min(scan_interval, 15))
-                    continue
+                    # If in pre-market window (09:00 AM to 09:15 AM IST):
+                    if schedule["phase"] == "PRE_MARKET_MONITORING":
+                        if time.time() - last_standby_log >= 60.0:
+                            logger.info("📡 [PRE-MARKET 09:00–09:15] Monitoring pre-market order flow and S/R levels. Regular confluence orders unlock at 09:15 AM IST.")
+                            last_standby_log = time.time()
+                        time.sleep(min(scan_interval, 15))
+                        continue
 
-                # ── Regular Live Trading Session (09:15 to 15:30 IST) ────────
-                # No position → Run full analysis
-                analysis = self.run_full_analysis()
+                    # ── Regular Live Trading Session (09:15 to 15:30 IST) ────────
+                    cap_hit, today_pnl = self._is_daily_loss_cap_hit(2000.0)
+                    if cap_hit:
+                        if time.time() - last_standby_log >= 60.0:
+                            logger.warning(f"🛑 [DAILY LOSS CAP HIT] Realized P&L ₹{today_pnl:+,.2f} <= -₹2,000. Day trading halted for today.")
+                            last_standby_log = time.time()
+                        time.sleep(scan_interval)
+                        continue
 
-                # Decision
-                logger.info("━" * 60)
-                logger.info("STEP 5+6 ► DECISION ENGINE")
-                decision = self.decide_trade(analysis)
+                    # No position → Run full Futures + Option Chain analysis
+                    analysis = self.run_full_analysis()
+                    cur_bar_ts = int((analysis.get("m5", {}).get("last_candle") or {}).get("time") or 0)
 
-                if decision:
-                    logger.info(f"✅ TRADE SIGNAL: {decision['direction']} → {self.chart_symbol} {decision['strike']} {decision['option_type']}")
-                    for gname, gval in decision["gates"].items():
-                        logger.info(f"   ✓ {gname}: {gval}")
-                    self.execute(decision, analysis)
-                else:
-                    logger.info("⏳ No confluence. All 5 gates did not align. Waiting...")
+                    # Decision
                     logger.info("━" * 60)
+                    logger.info("STEP 5+6 ► DECISION ENGINE")
+                    decision = self.decide_trade(analysis)
 
-                time.sleep(scan_interval)
+                    if decision:
+                        if cur_bar_ts and cur_bar_ts == self._last_entry_bar_ts:
+                            logger.info(f"⏳ Same 5M Futures candle ({cur_bar_ts}) already traded; awaiting next bar.")
+                        else:
+                            logger.info(f"✅ TRADE SIGNAL: {decision['direction']} → {self.chart_symbol} {decision['strike']} {decision['option_type']}")
+                            for gname, gval in decision["gates"].items():
+                                logger.info(f"   ✓ {gname}: {gval}")
+                            self.execute(decision, analysis)
+                    else:
+                        logger.info("⏳ No confluence. All 5 gates did not align. Waiting...")
+                        logger.info("━" * 60)
+
+                    time.sleep(scan_interval)
+                except KeyboardInterrupt:
+                    raise
+                except Exception as loop_err:
+                    logger.exception(f"⚠ Scan loop recovered from error: {loop_err}")
+                    time.sleep(min(scan_interval, 15))
 
         except KeyboardInterrupt:
             logger.info("\n🛑 Live session stopped by user. Positions preserved in simulator.")
@@ -1589,10 +1915,10 @@ class HermesTraderV2:
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 def print_premarket(symbol: str = "NIFTY"):
-    chart_sym = "BANKNIFTY" if "BANK" in symbol.upper() else "NIFTY 50"
+    chart_sym = "BANKNIFTY_FUT" if "BANK" in symbol.upper() else "NIFTY_FUT"
     bias = multi_tf_bias(chart_sym)
     news = news_sentiment()
-    sr = compute_sr_matrix(symbol)
+    sr = compute_sr_matrix(symbol, chart_sym)
     p = sr
 
     print("\n" + "=" * 70)

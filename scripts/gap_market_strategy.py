@@ -56,8 +56,8 @@ from nifty_trader.market_data.option_chain_service import get_option_chain_servi
 from nifty_trader.notifications.telegram_service import get_telegram_service
 from nifty_trader.simulator.service import get_simulator_service
 
-REPORTS_DIR = PROJECT_ROOT / "research_reports_pdf"
-REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+from nifty_trader.core.paths import get_reports_root
+REPORTS_DIR = get_reports_root()
 LOG_FILE = PROJECT_ROOT / "data" / "paper_trading" / "GAP_STRATEGY.log"
 LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
 

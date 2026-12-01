@@ -1,5 +1,5 @@
 """
-Organizes all reports in D:\AI_Trading\reports into date-partitioned directories:
+Organizes all reports in D:/AI_Trading/reports into date-partitioned directories:
     reports/<YYYY-MM-DD>/5m_reports/
     reports/<YYYY-MM-DD>/15m_reports/
     reports/<YYYY-MM-DD>/trade_reports/
@@ -84,9 +84,9 @@ def organize():
                 shutil.copy2(f, dest)
                 print(f"Copied {f.name} -> {dt}/trade_reports/")
 
-    # 5. Ensure all date folders (2026-11-25, 2026-11-26, 2026-11-27) have 5m_reports, 15m_reports, trade_reports
-    for d in ["2026-11-25", "2026-11-26", "2026-11-27"]:
-        for sub in ["5m_reports", "15m_reports", "trade_reports"]:
+    # 5. Ensure all date folders have canonical subfolders without creating loose root folders
+    for d in ["2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30"]:
+        for sub in ["5m_reports", "15m_reports", "trade_reports", "swing_trade_reports", "charts"]:
             get_target_dir(d, sub)
 
     print("Reorganization complete!")

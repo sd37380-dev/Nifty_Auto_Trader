@@ -15,11 +15,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 
+import tempfile
 IST = timezone(timedelta(hours=5, minutes=30))
 EDGE_EXE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 ROOT_DIR = Path(r"d:\AI_Trading")
-TMP_DIR = ROOT_DIR / "reports" / "_tmp_charts"
+TMP_DIR = Path(tempfile.gettempdir()) / "nifty_trader_tmp_charts"
 TMP_DIR.mkdir(parents=True, exist_ok=True)
 
 

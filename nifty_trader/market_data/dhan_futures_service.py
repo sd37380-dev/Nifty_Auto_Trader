@@ -308,8 +308,8 @@ class DhanFuturesService:
 
         sec_id, exchange_seg, instrument = config
 
-        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "30m": "30", "60m": "60", "1h": "60"}
-        days_map = {"1d": 1, "2d": 2, "5d": 5, "1mo": 30, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60"}
+        days_map = {"1d": 1, "2d": 2, "5d": 5, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
 
         is_daily_or_longer = interval.lower() in ("1d", "1w", "1wk")
         now = datetime.now()
@@ -430,10 +430,10 @@ class DhanFuturesService:
 
         future_key, spot_symbol = res
 
-        intv_map = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "60m": "60", "1h": "60"}
+        intv_map = {"1m": "1", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60"}
         dhan_intv = intv_map.get(interval.lower(), "5")
 
-        days_map = {"1d": 1, "5d": 5, "1mo": 30, "3mo": 90}
+        days_map = {"1d": 1, "2d": 2, "5d": 5, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90}
         days = days_map.get(range_str.lower(), 5)
 
         candles: Optional[List[Dict[str, Any]]] = None

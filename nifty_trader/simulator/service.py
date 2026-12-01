@@ -12,7 +12,8 @@ CRITICAL INVARIANTS:
 4. Continuously maintains persistent trade audit logs in SIMULATOR_REPORT.md, SIMULATOR_LOG.txt, and SQLite.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+IST = timezone(timedelta(hours=5, minutes=30))
 import asyncio
 import json
 import logging
@@ -275,13 +276,7 @@ class SimulatorBackgroundService:
             self.current_capital = round(self.initial_capital + net_total, 2)
 
             # 3. Load Open Active Position
-            try:
-                pos_row = conn.execute("SELECT data FROM sim_active_position WHERE id = 1").fetchone()
-                if pos_row and pos_row["data"]:
-                    pos_data = json.loads(pos_row["data"])
-                    self.active_position = OptionPosition(**pos_data)
-            except Exception as pos_err:
-                logger.debug("Active position load fallback: %s", pos_err)
+            self._sync_active_pos_from_db()
         finally:
             conn.close()
 
@@ -852,6 +847,28 @@ class SimulatorBackgroundService:
 
         self.update_report_files()
 
+    def _sync_active_pos_from_db(self) -> Optional[OptionPosition]:
+        """Synchronizes active_position from SQLite so multiple processes never diverge."""
+        if not self.db_path or not self.db_path.exists():
+            return self.active_position
+        try:
+            conn = sqlite3.connect(str(self.db_path), timeout=3.0)
+            conn.row_factory = sqlite3.Row
+            try:
+                pos_row = conn.execute("SELECT data FROM sim_active_position WHERE id = 1").fetchone()
+                if pos_row and pos_row["data"]:
+                    pos_data = json.loads(pos_row["data"])
+                    valid_fields = set(OptionPosition.__dataclass_fields__.keys())
+                    filtered = {k: v for k, v in pos_data.items() if k in valid_fields}
+                    self.active_position = OptionPosition(**filtered)
+                else:
+                    self.active_position = None
+            finally:
+                conn.close()
+        except Exception as e:
+            logger.debug("Active position DB sync notice: %s", e)
+        return self.active_position
+
     def update_active_position_with_spot(
         self,
         symbol: str,
@@ -861,56 +878,156 @@ class SimulatorBackgroundService:
     ) -> Optional[TradeResult]:
         """
         Updates live MTM P&L, current premium, and evaluates Stop Loss / Target
-        for the currently open option position using latest spot market data.
+        for the currently open option position using REAL Option Chain LTP
+        (with delta fallback only if live option chain is unavailable).
         """
+        self._sync_active_pos_from_db()
         if self.active_position is None:
             return None
 
-        # Check symbol match (e.g. NIFTY 50 vs NIFTY)
+        # Check symbol match (e.g. NIFTY 50 vs NIFTY / NIFTY_FUT)
         pos_sym = self.active_position.symbol.strip().upper()
         upd_sym = symbol.strip().upper()
         if pos_sym != upd_sym and not (("NIFTY" in pos_sym and "BANK" not in pos_sym) and ("NIFTY" in upd_sym and "BANK" not in upd_sym)):
             if not ("BANK" in pos_sym and "BANK" in upd_sym):
                 return None
 
-        is_ce = (self.active_position.option_type == "CE")
-        delta = 0.50 if is_ce else -0.50
-        spot_move = (spot_price - self.active_position.entry_spot) * delta
-        current_prem = max(1.0, round(self.active_position.entry_premium + spot_move, 2))
+        # 1. Prefer REAL live Option LTP from Dhan Option Chain + post-entry 5M option wick protection
+        current_prem = None
+        opt_high = None
+        opt_low = None
+        live_spot = float(spot_price or 0.0)
+        try:
+            from nifty_trader.market_data.option_chain_service import get_option_chain_service
+            ocs = get_option_chain_service(self.root_dir)
+            snap = ocs.get_option_strike_snapshot(
+                self.active_position.symbol,
+                int(self.active_position.strike),
+                self.active_position.option_type,
+                expiry=self.active_position.expiry or None,
+            )
+            if snap and float(snap.get("ltp") or 0) > 0:
+                current_prem = round(float(snap["ltp"]), 2)
+                opt_high = current_prem
+                opt_low = current_prem
+                if float(snap.get("spot_price") or 0) > 0:
+                    live_spot = float(snap["spot_price"])
+
+            # Check post-entry 5M OPTIDX candle highs/lows (throttled every 10s) so fast wicks cannot be missed
+            now_mono = time.time()
+            last_wick_chk = getattr(self, "_last_opt_wick_check", 0.0)
+            if (now_mono - last_wick_chk) >= 10.0 and getattr(self.active_position, "entry_time", ""):
+                self._last_opt_wick_check = now_mono
+                entry_str = str(self.active_position.entry_time).strip()
+                clean_e = entry_str.replace(" IST", "").replace(" UTC", "").strip()
+                entry_dt = None
+                for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+                    try:
+                        naive_dt = datetime.strptime(clean_e, fmt)
+                        tz_use = timezone.utc if "UTC" in entry_str else IST
+                        entry_dt = naive_dt.replace(tzinfo=tz_use)
+                        break
+                    except ValueError:
+                        continue
+                if entry_dt is not None:
+                    entry_epoch = entry_dt.timestamp()
+                    # Next 5M bar boundary strictly after the entry candle
+                    entry_bar_start = int(entry_epoch // 300) * 300
+                    opt_candles = ocs.fetch_option_intraday_candles(
+                        self.active_position.symbol,
+                        int(self.active_position.strike),
+                        self.active_position.option_type,
+                        expiry=self.active_position.expiry or None,
+                        interval="5m",
+                        days=1,
+                        security_id=getattr(self.active_position, "security_id", "") or None,
+                    )
+                    post_bars = [c for c in opt_candles if int(c.get("time", 0)) > entry_bar_start]
+                    if post_bars:
+                        bars_high = max(float(c["high"]) for c in post_bars)
+                        bars_low = min(float(c["low"]) for c in post_bars)
+                        opt_high = max(opt_high or bars_high, bars_high)
+                        opt_low = min(opt_low or bars_low, bars_low)
+        except Exception as oc_err:
+            logger.debug("Live option LTP lookup fallback: %s", oc_err)
+
+        # 2. Delta fallback only if live option LTP is unavailable
+        if current_prem is None:
+            is_ce = (self.active_position.option_type == "CE")
+            delta = 0.50 if is_ce else -0.50
+            spot_move = (live_spot - self.active_position.entry_spot) * delta
+            current_prem = max(1.0, round(self.active_position.entry_premium + spot_move, 2))
+            opt_high = current_prem
+            opt_low = current_prem
+
+        if opt_high is None:
+            opt_high = current_prem
+        if opt_low is None:
+            opt_low = current_prem
 
         self.active_position.current_premium = current_prem
         self.active_position.mtm_pnl = round(
             (current_prem - self.active_position.entry_premium) * self.active_position.qty, 2
         )
 
-        # Check trailing SL
-        if self.active_position.trailing_sl and current_prem > self.active_position.highest_premium:
-            gain = current_prem - self.active_position.highest_premium
+        # Check trailing SL using observed option high
+        if self.active_position.trailing_sl and opt_high > self.active_position.highest_premium:
+            gain = opt_high - self.active_position.highest_premium
             if gain >= self.active_position.trail_step:
-                self.active_position.highest_premium = current_prem
+                self.active_position.highest_premium = opt_high
                 self.active_position.sl_price = max(
                     self.active_position.sl_price,
-                    round(current_prem - self.active_position.trail_step, 2)
+                    round(opt_high - self.active_position.trail_step, 2)
                 )
 
-        self._save_active_pos(self.active_position)
-
-        # Evaluate Exit: Check SL and Target
+        # Evaluate Exit: Conservative SL-first check against option low/high
         exit_reason = None
         exit_price = current_prem
-        if current_prem <= self.active_position.sl_price:
+        if opt_low <= self.active_position.sl_price:
             exit_reason = ExitReason.STOP_LOSS
             exit_price = self.active_position.sl_price
-        elif current_prem >= self.active_position.target_price:
+        elif opt_high >= self.active_position.target_price:
             exit_reason = ExitReason.TARGET
             exit_price = self.active_position.target_price
 
         if exit_reason:
+            # Atomic claim in SQLite so two processes never double-close the same trade
+            claimed = False
+            try:
+                conn = sqlite3.connect(str(self.db_path), timeout=5.0)
+                try:
+                    with conn:
+                        already = conn.execute(
+                            "SELECT 1 FROM sim_trades WHERE trade_id = ?",
+                            (str(self.active_position.trade_id),),
+                        ).fetchone()
+                        if already:
+                            conn.execute(
+                                "UPDATE sim_active_position SET data = NULL, updated_at = ? WHERE id = 1",
+                                (datetime.now(timezone.utc).isoformat(),),
+                            )
+                            self.active_position = None
+                            return None
+                        cur = conn.execute(
+                            "UPDATE sim_active_position SET data = NULL, updated_at = ? WHERE id = 1 AND data IS NOT NULL",
+                            (datetime.now(timezone.utc).isoformat(),),
+                        )
+                        claimed = cur.rowcount > 0
+                finally:
+                    conn.close()
+            except Exception as claim_err:
+                logger.debug("Atomic close claim notice: %s", claim_err)
+
+            if not claimed:
+                self.active_position = None
+                return None
+
+            ist_now = datetime.now(IST)
             sim = NiftyOptionSimulator(lot_size=self.lot_size, default_lots=self.lots)
             candle_series = pd.Series({
-                "time_str": datetime.now(timezone.utc).strftime("%H:%M"),
-                "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                "spot_close": spot_price,
+                "time_str": ist_now.strftime("%H:%M:%S IST"),
+                "date": ist_now.strftime("%Y-%m-%d"),
+                "spot_close": live_spot,
             })
             exit_res = sim._execute_exit(
                 self.active_position,
@@ -931,17 +1048,17 @@ class SimulatorBackgroundService:
 
     def _save_trade(self, t: TradeResult):
         """Persists completed trade to SQLite, appends to log, and updates markdown report."""
-        self.recent_trades.insert(0, t)
-        if len(self.recent_trades) > 50:
-            self.recent_trades.pop()
-
-        self.current_capital = round(self.current_capital + t.net_pnl, 2)
-
-        conn = sqlite3.connect(str(self.db_path))
+        # Guard against duplicate persistence/logging of same trade_id
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         try:
+            existing = conn.execute(
+                "SELECT 1 FROM sim_trades WHERE trade_id = ?", (str(t.trade_id),)
+            ).fetchone()
+            if existing:
+                return
             with conn:
                 conn.execute("""
-                    INSERT OR REPLACE INTO sim_trades VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    INSERT INTO sim_trades VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (
                     t.trade_id, t.symbol, t.option_type, t.strike, t.lots, t.qty,
                     t.entry_time, t.exit_time, t.entry_spot, t.exit_spot,
@@ -952,6 +1069,12 @@ class SimulatorBackgroundService:
                 ))
         finally:
             conn.close()
+
+        self.recent_trades.insert(0, t)
+        if len(self.recent_trades) > 50:
+            self.recent_trades.pop()
+
+        self.current_capital = round(self.current_capital + t.net_pnl, 2)
 
         self._append_log(
             f"[{t.exit_time}] 🏁 EXIT {t.exit_reason.value} | NIFTY {t.strike} {t.option_type} | Buy: Rs. {t.entry_premium:.2f} | Exit: Rs. {t.exit_premium:.2f} | Gross: Rs. {t.gross_pnl:+,.2f} | Charges: Rs. {t.total_charges:.2f} | Net: Rs. {t.net_pnl:+,.2f} ({t.pnl_pct:+.1f}%) | Rule: {t.rule_name}"
@@ -1144,12 +1267,7 @@ class SimulatorBackgroundService:
             try:
                 conn = sqlite3.connect(str(self.db_path), timeout=3.0)
                 conn.row_factory = sqlite3.Row
-                pos_row = conn.execute("SELECT data FROM sim_active_position WHERE id = 1").fetchone()
-                if pos_row and pos_row["data"]:
-                    pos_data = json.loads(pos_row["data"])
-                    self.active_position = OptionPosition(**pos_data)
-                else:
-                    self.active_position = None
+                self._sync_active_pos_from_db()
 
                 # Deduplicate and sync recent trades from SQLite
                 rows = conn.execute("SELECT * FROM sim_trades ORDER BY exit_time DESC LIMIT 50").fetchall()

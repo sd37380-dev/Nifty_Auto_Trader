@@ -38,11 +38,9 @@ class SwingReportService:
         self.root_dir = root_dir or Path(__file__).resolve().parent.parent.parent
 
     def get_reports_dir(self, date_str: Optional[str] = None) -> Path:
-        """Returns reports/<YYYY-MM-DD>/swing_trade_reports/."""
-        d_str = date_str or datetime.now(IST).strftime("%Y-%m-%d")
-        primary = self.root_dir / "reports" / d_str / "swing_trade_reports"
-        primary.mkdir(parents=True, exist_ok=True)
-        return primary
+        """Returns canonical reports/<YYYY-MM-DD>/swing_trade_reports/."""
+        from nifty_trader.core.paths import get_date_reports_dir
+        return get_date_reports_dir(date_str, "swing_trade_reports")
 
     def _html_to_pdf(self, html_path: Path, pdf_path: Path) -> bool:
         """Converts HTML report to PDF using headless Microsoft Edge."""
@@ -80,6 +78,16 @@ class SwingReportService:
         mtfa = rz.get_multi_timeframe_state("NIFTY")
         zones = rz.scan_reaction_zones("NIFTY")
         setups = rz.get_active_swing_setups("NIFTY")
+        fut_price = float(mtfa.get("spot") or 0.0)
+        try:
+            from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+            _dfs = get_dhan_futures_service()
+            if _dfs.is_configured:
+                _nf = _dfs.fetch_dhan_candles("NIFTY_FUT", interval="5m", range_str="1d")
+                if _nf and _nf.get("candles"):
+                    fut_price = float(_nf["candles"][-1]["close"])
+        except Exception:
+            pass
 
         target_dir = self.get_reports_dir(d_str)
         pdf_name = f"Daily_Swing_Summary_{d_str}.pdf"
@@ -133,7 +141,7 @@ class SwingReportService:
         <tr><th>Timeframe</th><th>Institutional Role</th><th>Trend &amp; Key Levels</th><th>Status &amp; Rule</th></tr>
       </thead>
       <tbody>
-        <tr><td><b>Weekly (W1)</b></td><td>THE COMPASS (Macro)</td><td>Spot ₹{mtfa['spot']:,.1f} vs 30-W EMA ₹{mtfa['w1_compass']['30_week_ema']:,.1f}</td><td><span class="pass">{mtfa['w1_compass']['permission']}</span></td></tr>
+        <tr><td><b>Weekly (W1)</b></td><td>THE COMPASS (Macro)</td><td>Spot ₹{mtfa['spot']:,.1f} | Futures ₹{fut_price:,.1f} vs 30-W EMA ₹{mtfa['w1_compass']['30_week_ema']:,.1f}</td><td><span class="pass">{mtfa['w1_compass']['permission']}</span></td></tr>
         <tr><td><b>Daily (D1)</b></td><td>THE ROADMAP (Swing Phase)</td><td>20 EMA: ₹{mtfa['d1_roadmap']['20_day_ema']:,.0f} | 50 EMA: ₹{mtfa['d1_roadmap']['50_day_ema']:,.0f}</td><td><span class="wait">{mtfa['d1_roadmap']['phase']}</span></td></tr>
         <tr><td><b>4-Hour (4H)</b></td><td>THE BATTLEGROUND (Reaction)</td><td>Monthly POC: ₹{mtfa['four_h_battleground']['monthly_poc']:,.0f} | VAL: ₹{mtfa['four_h_battleground']['monthly_val']:,.0f}</td><td><span class="pass">CONFLUENCE READY</span></td></tr>
         <tr><td><b>1-Hour (1H)</b></td><td>THE TRIGGER (Absorption)</td><td>Wick ≥ 50% + Volume ≥ 1.5x 20-SMA</td><td><span class="wait">WATCHING TRIGGER</span></td></tr>
@@ -187,10 +195,6 @@ class SwingReportService:
             if self._html_to_pdf(tmp_html, tmp_pdf):
                 pdf_bytes = tmp_pdf.read_bytes()
                 pdf_path.write_bytes(pdf_bytes)
-                # Also mirror into root reports/swing_trade_reports/
-                root_swing = self.root_dir / "reports" / "swing_trade_reports"
-                root_swing.mkdir(parents=True, exist_ok=True)
-                (root_swing / pdf_name).write_bytes(pdf_bytes)
                 logger.info("Daily Swing Summary PDF generated: %s", pdf_path)
 
         return {
@@ -277,9 +281,6 @@ class SwingReportService:
             if self._html_to_pdf(tmp_html, tmp_pdf):
                 pdf_bytes = tmp_pdf.read_bytes()
                 pdf_path.write_bytes(pdf_bytes)
-                root_swing = self.root_dir / "reports" / "swing_trade_reports"
-                root_swing.mkdir(parents=True, exist_ok=True)
-                (root_swing / pdf_name).write_bytes(pdf_bytes)
                 logger.info("Weekly Swing Summary PDF generated: %s", pdf_path)
 
         return {
@@ -299,23 +300,40 @@ class SwingReportService:
         d_str = trade_data.get("date") or now.strftime("%Y-%m-%d")
         trade_id = trade_data.get("trade_id", f"SWING_{int(now.timestamp())}")
         symbol = trade_data.get("symbol", "NIFTY")
-        contract = trade_data.get("contract", "NIFTY 31-Dec-2026 25500 CE / 25800 CE Spread")
+        contract = trade_data.get("contract", "NIFTY Monthly ITM Option")
         direction = trade_data.get("direction", "BULLISH")
         setup_name = trade_data.get("setup_name", "Liquidity Sweep & FII Squeeze")
         entry_price = float(trade_data.get("entry_spot") or 25515.0)
+        entry_futures = float(trade_data.get("entry_futures") or 0.0)
+        if not entry_futures:
+            try:
+                from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+                _dfs = get_dhan_futures_service()
+                if _dfs.is_configured:
+                    _nf = _dfs.fetch_dhan_candles("NIFTY_FUT", interval="5m", range_str="1d")
+                    if _nf and _nf.get("candles"):
+                        entry_futures = float(_nf["candles"][-1]["close"])
+            except Exception:
+                pass
+        if not entry_futures:
+            entry_futures = entry_price
         sl_price = float(trade_data.get("sl_price") or entry_price - 50.0)
         tgt_price = float(trade_data.get("tgt_price") or entry_price + 300.0)
+        expiry_label = trade_data.get("expiry") or trade_data.get("monthly_expiry") or "Monthly Expiry"
+        moneyness_label = trade_data.get("moneyness", "ITM")
         sl_pts = abs(entry_price - sl_price)
         tgt_pts = abs(tgt_price - entry_price)
         rr_ratio = trade_data.get("risk_reward", "1 : 6.0")
-        why_selected = trade_data.get("why_selected", "Price tested confluence reaction floor at 25,500; 1H rejection candle confirmed smart money absorption.")
+        why_selected = trade_data.get("why_selected", "Price tested confluence reaction zone; 1H rejection candle confirmed smart money absorption.")
 
+        from nifty_trader.core.paths import get_date_reports_dir
         target_dir = self.get_reports_dir(d_str)
+        charts_dir = get_date_reports_dir(d_str, "charts")
         pdf_name = f"SWING_TRADE_{symbol}_{trade_id}_{d_str}.pdf"
         pdf_path = target_dir / pdf_name
 
-        # Render dark candlestick chart
-        chart_png = target_dir / f"{trade_id}_chart.png"
+        # Render dark candlestick chart centered on actual entry/SL/target
+        chart_png = charts_dir / f"{trade_id}_chart.png"
         try:
             import matplotlib
             matplotlib.use("Agg")
@@ -326,14 +344,22 @@ class SwingReportService:
             fig.patch.set_facecolor("#0f172a")
             ax.set_facecolor("#0f172a")
 
-            # Draw representative candles around entry zone
-            candles = [
-                (0, 25540, 25560, 25510, 25525),
-                (1, 25525, 25535, 25480, 25490),  # Sweep candle
-                (2, 25490, 25520, 25475, 25515),  # 1H Rejection pin bar trigger
-                (3, 25515, 25570, 25510, 25565),
-                (4, 25565, 25620, 25555, 25610),
-            ]
+            if direction.upper() == "BULLISH":
+                candles = [
+                    (0, entry_price + 25, entry_price + 45, entry_price - 5, entry_price + 10),
+                    (1, entry_price + 10, entry_price + 20, entry_price - 35, entry_price - 25),
+                    (2, entry_price - 25, entry_price + 5, entry_price - 40, entry_price),
+                    (3, entry_price, entry_price + 55, entry_price - 5, entry_price + 50),
+                    (4, entry_price + 50, entry_price + 105, entry_price + 40, entry_price + 95),
+                ]
+            else:
+                candles = [
+                    (0, entry_price - 25, entry_price + 5, entry_price - 45, entry_price - 10),
+                    (1, entry_price - 10, entry_price + 35, entry_price - 20, entry_price + 25),
+                    (2, entry_price + 25, entry_price + 40, entry_price - 5, entry_price),
+                    (3, entry_price, entry_price + 5, entry_price - 55, entry_price - 50),
+                    (4, entry_price - 50, entry_price - 40, entry_price - 105, entry_price - 95),
+                ]
             for i, o, h, l, cl in candles:
                 col = "#22c55e" if cl >= o else "#ef4444"
                 ax.plot([i, i], [l, h], color=col, linewidth=1.5)
@@ -342,7 +368,7 @@ class SwingReportService:
             ax.axhline(entry_price, color="#38bdf8", linestyle="-", linewidth=1.4, label=f"Entry Spot: ₹{entry_price:,.0f}")
             ax.axhline(sl_price, color="#ef4444", linestyle="--", linewidth=1.4, label=f"Stop Loss (-{sl_pts:.0f} pts): ₹{sl_price:,.0f}")
             ax.axhline(tgt_price, color="#22c55e", linestyle="--", linewidth=1.4, label=f"Target (+{tgt_pts:.0f} pts): ₹{tgt_price:,.0f}")
-            ax.axhspan(25480, 25520, color="#3b82f6", alpha=0.18, label="4H Confluence Reaction Floor (25,480 - 25,520)")
+            ax.axhspan(entry_price - 20, entry_price + 20, color="#3b82f6", alpha=0.18, label=f"4H Confluence Reaction Zone ({moneyness_label} | {expiry_label})")
 
             ax.set_title(f"Swing Trade Execution Chart — {symbol} ({direction}) | ID: {trade_id}", color="#f8fafc", fontsize=11, fontweight="bold")
             ax.grid(True, color="#1e293b", linewidth=0.6)
@@ -392,7 +418,8 @@ class SwingReportService:
     <h3>1. Execution &amp; Risk Parameters (1:6.0 Asymmetric Engine)</h3>
     <table>
       <tr><th>Instrument / Setup</th><td><b>{symbol} — {setup_name}</b></td><th>Recommended Contract</th><td><b>{contract}</b></td></tr>
-      <tr><th>Entry Spot Price</th><td><b>₹{entry_price:,.2f}</b></td><th>Risk:Reward Ratio</th><td><b style="color:#16a34a;">{rr_ratio}</b></td></tr>
+      <tr><th>Entry Spot Price</th><td><b>₹{entry_price:,.2f}</b></td><th>Entry Futures Price</th><td><b>₹{entry_futures:,.2f}</b></td></tr>
+      <tr><th>Risk:Reward Ratio</th><td><b style="color:#16a34a;">{rr_ratio}</b></td><th>Contract</th><td><b>{contract}</b></td></tr>
       <tr><th>Stop Loss Price</th><td><b style="color:#dc2626;">₹{sl_price:,.2f} (-{sl_pts:.0f} index pts)</b></td><th>Target Price</th><td><b style="color:#16a34a;">₹{tgt_price:,.2f} (+{tgt_pts:.0f} index pts)</b></td></tr>
       <tr><th>Trailing Stop Plan</th><td colspan="3">Move SL to Breakeven at +100 pts | Lock +100 at +180 pts | Trail Daily lows to +300 pts</td></tr>
     </table>
@@ -427,9 +454,6 @@ class SwingReportService:
             if self._html_to_pdf(tmp_html, tmp_pdf):
                 pdf_bytes = tmp_pdf.read_bytes()
                 pdf_path.write_bytes(pdf_bytes)
-                root_swing = self.root_dir / "reports" / "swing_trade_reports"
-                root_swing.mkdir(parents=True, exist_ok=True)
-                (root_swing / pdf_name).write_bytes(pdf_bytes)
                 logger.info("Executed Swing Trade PDF generated: %s", pdf_path)
 
         return {
@@ -441,26 +465,29 @@ class SwingReportService:
         }
 
     def list_swing_reports(self, date_str: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Lists all generated Daily, Weekly, and Executed Trade reports."""
-        target_dir = self.get_reports_dir(date_str)
+        """Lists all generated Daily, Weekly, and Executed Trade reports across date folders."""
+        from nifty_trader.core.paths import get_reports_root
         reports = []
-        if target_dir.exists():
-            for f in target_dir.glob("*.pdf"):
-                stat = f.stat()
-                mtime_dt = datetime.fromtimestamp(stat.st_mtime, tz=IST)
-                rep_type = "TRADE EXECUTION INTELLIGENCE" if "TRADE" in f.name else ("DAILY SWING SUMMARY" if "Daily" in f.name else "WEEKLY SWING SUMMARY")
-                date_part = f.parent.parent.name if f.parent.name == "swing_trade_reports" and f.parent.parent.name != "reports" else ""
-                url = f"/reports/{date_part}/swing_trade_reports/{f.name}" if date_part else f"/reports/swing_trade_reports/{f.name}"
-                reports.append({
-                    "filename": f.name,
-                    "report_type": rep_type,
-                    "category": rep_type,
-                    "path": str(f.resolve()),
-                    "url": url,
-                    "size_kb": round(stat.st_size / 1024.0, 1),
-                    "modified": mtime_dt.strftime("%Y-%m-%d %H:%M:%S IST"),
-                    "created_at": mtime_dt.strftime("%Y-%m-%d %H:%M:%S IST"),
-                })
+        if date_str:
+            pdf_files = list(self.get_reports_dir(date_str).glob("*.pdf"))
+        else:
+            pdf_files = list(get_reports_root().glob("*/swing_trade_reports/*.pdf"))
+        for f in pdf_files:
+            stat = f.stat()
+            mtime_dt = datetime.fromtimestamp(stat.st_mtime, tz=IST)
+            rep_type = "TRADE EXECUTION INTELLIGENCE" if "TRADE" in f.name else ("DAILY SWING SUMMARY" if "Daily" in f.name else "WEEKLY SWING SUMMARY")
+            date_part = f.parent.parent.name if f.parent.name == "swing_trade_reports" and f.parent.parent.name != "reports" else ""
+            url = f"/reports/{date_part}/swing_trade_reports/{f.name}" if date_part else f"/reports/swing_trade_reports/{f.name}"
+            reports.append({
+                "filename": f.name,
+                "report_type": rep_type,
+                "category": rep_type,
+                "path": str(f.resolve()),
+                "url": url,
+                "size_kb": round(stat.st_size / 1024.0, 1),
+                "modified": mtime_dt.strftime("%Y-%m-%d %H:%M:%S IST"),
+                "created_at": mtime_dt.strftime("%Y-%m-%d %H:%M:%S IST"),
+            })
         reports.sort(key=lambda x: x["created_at"], reverse=True)
         return reports
 

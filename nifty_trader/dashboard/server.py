@@ -1923,13 +1923,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div id="single-chart-tabs-bar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; border-bottom: 2px solid rgba(255,255,255,0.08); padding-bottom: 8px;">
       <!-- The Tabs -->
       <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-        <button type="button" id="tab-btn-nifty" class="btn nc-main-tab-btn" onclick="selectSingleTab('NIFTY', this)" style="background: var(--accent); color: white; padding: 5px 12px; font-size: 0.78rem; font-weight: 800; border-radius: 6px; border: 1px solid var(--accent); cursor: pointer;">
+        <button type="button" id="tab-btn-nifty" class="btn nc-main-tab-btn" onclick="selectSingleTab('NIFTY', this)" style="background: #1e293b; color: var(--text-secondary); padding: 5px 12px; font-size: 0.78rem; font-weight: 700; border-radius: 6px; border: 1px solid var(--border); cursor: pointer;">
           📊 NIFTY 50
         </button>
         <button type="button" id="tab-btn-banknifty" class="btn nc-main-tab-btn" onclick="selectSingleTab('BANKNIFTY', this)" style="background: #1e293b; color: var(--text-secondary); padding: 5px 12px; font-size: 0.78rem; font-weight: 700; border-radius: 6px; border: 1px solid var(--border); cursor: pointer;">
           🏦 BANKNIFTY
         </button>
-        <button type="button" id="tab-btn-niftyfut" class="btn nc-main-tab-btn" onclick="selectSingleTab('NIFTY_FUT', this)" style="background: #1e293b; color: #f59e0b; padding: 5px 12px; font-size: 0.78rem; font-weight: 800; border-radius: 6px; border: 1px solid rgba(245, 158, 11, 0.4); cursor: pointer;" title="NIFTY Futures with live Volume Profile & Basis">
+        <button type="button" id="tab-btn-niftyfut" class="btn nc-main-tab-btn" onclick="selectSingleTab('NIFTY_FUT', this)" style="background: var(--accent); color: white; padding: 5px 12px; font-size: 0.78rem; font-weight: 800; border-radius: 6px; border: 1px solid var(--accent); cursor: pointer;" title="NIFTY Futures with live Volume Profile & Basis">
           ⚡ NIFTY FUT
         </button>
         <button type="button" id="tab-btn-bankniftyfut" class="btn nc-main-tab-btn" onclick="selectSingleTab('BANKNIFTY_FUT', this)" style="background: #1e293b; color: #f59e0b; padding: 5px 12px; font-size: 0.78rem; font-weight: 800; border-radius: 6px; border: 1px solid rgba(245, 158, 11, 0.4); cursor: pointer;" title="BANKNIFTY Futures with live Volume Profile & Basis">
@@ -1948,12 +1948,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span style="font-size: 0.74rem; color: var(--text-secondary); font-weight: 700;">Select:</span>
         <select id="single-chart-symbol-dropdown" onchange="onSymbolDropdownChange(this.value)" style="background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; padding: 3px 8px; font-size: 0.76rem; font-weight: 700; cursor: pointer; max-width: 175px;">
           <optgroup label="⚡ Dhan Live Futures (NSE F&O)" style="background: #0f172a; color: #f59e0b; font-weight: 700;">
-            <option value="NIFTY_FUT">⚡ NIFTY Current Fut</option>
+            <option value="NIFTY_FUT" selected>⚡ NIFTY Current Fut</option>
             <option value="BANKNIFTY_FUT">⚡ BANKNIFTY Current Fut</option>
             <option value="FINNIFTY_FUT">⚡ FINNIFTY Current Fut</option>
           </optgroup>
           <optgroup label="📊 Major Indices" style="background: #0f172a; color: #94a3b8; font-weight: 700;">
-            <option value="NIFTY" selected>📊 NIFTY 50</option>
+            <option value="NIFTY">📊 NIFTY 50</option>
             <option value="BANKNIFTY">🏦 BANKNIFTY</option>
             <option value="GIFT NIFTY">🌐 GIFT NIFTY</option>
             <option value="SENSEX">📈 BSE SENSEX</option>
@@ -2106,8 +2106,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn nc-style-btn" id="btn-style-area" onclick="setChartType('area', this)" style="background: #1e293b; color: var(--text-secondary); padding: 3px 8px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">📊 Area</button>
       </div>
 
-      <!-- Technical Indicators Dropdown with Tick Selection -->
-      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+      <!-- Technical Indicators Dropdown with Tick Selection & Quick EMA Controls -->
+      <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
         <span style="font-size: 0.72rem; color: var(--text-secondary); font-weight: 700;">INDICATORS:</span>
         <div style="position: relative; display: inline-block;">
           <button type="button" id="btn-indicators-dropdown" onclick="toggleIndicatorsDropdownMenu(event)" class="btn" style="background: #1e293b; color: #38bdf8; padding: 4px 11px; font-size: 0.74rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;" title="Technical Indicators (Click to open dropdown &amp; tick indicators)">
@@ -2116,7 +2116,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </button>
 
           <!-- Dropdown Popup Card -->
-          <div id="indicators-dropdown-menu" style="display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 1000; min-width: 320px; background: #0f172a; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 14px 35px rgba(0,0,0,0.85); padding: 10px; backdrop-filter: blur(10px);">
+          <div id="indicators-dropdown-menu" style="display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 1000; min-width: 345px; background: #0f172a; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 14px 35px rgba(0,0,0,0.85); padding: 10px; backdrop-filter: blur(10px);">
             <!-- Header with Quick Action Buttons -->
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 6px;">
               <span style="font-size: 0.74rem; font-weight: 800; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.5px;">📈 Indicators Suite</span>
@@ -2127,100 +2127,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </div>
             </div>
 
-            <!-- List of Indicators with Checkboxes / Tick Selection -->
-            <div style="max-height: 380px; overflow-y: auto; padding-right: 2px; display: flex; flex-direction: column; gap: 2px;">
-              
-              <!-- Section: Pivots & Key Levels -->
-              <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 4px 0 2px 2px;">📍 Key S/R &amp; Pivots</div>
-              
-              <!-- Standard Pivot Points -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-pivot" onchange="toggleIndicator('pivot')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #facc15;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #facc15;">Standard Pivot Points</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">PP, R1, S1, R2, S2</span>
-              </label>
+            <!-- List of Indicators (Moving Averages first, tall enough to view without scrolling) -->
+            <div style="max-height: 75vh; overflow-y: auto; padding-right: 2px; display: flex; flex-direction: column; gap: 2px;">
 
-              <!-- CPR (Central Pivot Range) -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-cpr" onchange="toggleIndicator('cpr')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">CPR (Central Pivot Range)</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">TC, Pivot, BC</span>
-              </label>
-
-              <!-- Section: Trend & Volatility -->
-              <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 6px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">⚡ Trend &amp; Volatility</div>
-
-              <!-- Supertrend (ST Point) -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-supertrend" onchange="toggleIndicator('supertrend')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #10b981;">Supertrend ST (10, 3)</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">ATR Trend Bands</span>
-              </label>
-
-              <!-- ATR (Average True Range) -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-atr" onchange="toggleIndicator('atr')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f43f5e;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #f43f5e;">ATR (Average True Range)</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">14-Period Sub-Pane</span>
-              </label>
-
-              <!-- VWAP -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-vwap" onchange="toggleIndicator('vwap')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f43f5e;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #f43f5e;">VWAP (Intraday Institutional)</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">Volume Weighted</span>
-              </label>
-
-              <!-- Bollinger Bands -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-bb" onchange="toggleIndicator('bb')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #60a5fa;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #60a5fa;">Bollinger Bands (20, 2)</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">Volatility Envelope</span>
-              </label>
-
-              <!-- Section: Moving Averages & Momentum -->
-              <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 6px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">📈 Moving Averages &amp; Momentum</div>
-
-              <!-- Volume -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-vol" checked onchange="toggleIndicator('vol')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">Volume Bars</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">Histogram</span>
-              </label>
-
-              <!-- Volume Signals (VPA Breakout & Absorption) -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-volsignals" checked onchange="toggleIndicator('volsignals')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #eab308;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #eab308;">⚡ Volume Signals (VPA)</span>
-                </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">Breakout &amp; Absorption</span>
-              </label>
+              <!-- Section: Moving Averages (EMA / SMA) -->
+              <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 2px 0 2px 2px;">📈 Moving Averages (EMA / SMA)</div>
 
               <!-- EMA 9 -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-ema9" checked onchange="toggleIndicator('ema9')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #facc15;"></span>
@@ -2230,7 +2144,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </label>
 
               <!-- EMA 20 -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-ema20" checked onchange="toggleIndicator('ema20')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
@@ -2240,7 +2154,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </label>
 
               <!-- EMA 50 -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-ema50" onchange="toggleIndicator('ema50')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #fb923c;"></span>
@@ -2249,8 +2163,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Exponential MA</span>
               </label>
 
+              <!-- EMA 200 -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-ema200" onchange="toggleIndicator('ema200')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ec4899;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #ec4899;">EMA 200 (Major Trend)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Exponential MA</span>
+              </label>
+
+              <!-- Custom EMA -->
+              <div class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; gap: 8px;">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1;">
+                  <input type="checkbox" id="nc-toggle-emacustom" onchange="toggleIndicator('emacustom')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #2dd4bf;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #2dd4bf;">Custom EMA</span>
+                </label>
+                <div style="display: flex; align-items: center; gap: 4px;" onclick="event.stopPropagation();">
+                  <span style="font-size: 0.64rem; color: var(--text-secondary);">Len:</span>
+                  <input type="number" id="nc-ema-custom-period-menu" value="100" min="2" max="500" step="1" onchange="setCustomEmaPeriod(this.value)" oninput="setCustomEmaPeriod(this.value)" style="width: 52px; background: #0b1220; border: 1px solid rgba(45, 212, 191, 0.5); color: #2dd4bf; font-size: 0.7rem; font-weight: 700; padding: 1px 4px; border-radius: 3px; text-align: center;" title="Custom EMA Period (2-500)">
+                </div>
+              </div>
+
               <!-- SMA 200 -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-sma200" onchange="toggleIndicator('sma200')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #c084fc;"></span>
@@ -2259,8 +2196,94 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Simple MA</span>
               </label>
 
+              <!-- Section: Pivots & Key Levels -->
+              <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 5px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">📍 Key S/R &amp; Pivots</div>
+
+              <!-- Standard Pivot Points -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-pivot" onchange="toggleIndicator('pivot')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #facc15;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #facc15;">Standard Pivot Points</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">PP, R1, S1, R2, S2</span>
+              </label>
+
+              <!-- CPR (Central Pivot Range) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-cpr" onchange="toggleIndicator('cpr')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">CPR (Central Pivot Range)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">TC, Pivot, BC</span>
+              </label>
+
+              <!-- Section: Trend, Volume & Momentum -->
+              <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 5px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">⚡ Trend, Volume &amp; Momentum</div>
+
+              <!-- Supertrend (ST Point) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-supertrend" onchange="toggleIndicator('supertrend')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #10b981;">Supertrend ST (10, 3)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">ATR Trend Bands</span>
+              </label>
+
+              <!-- ATR (Average True Range) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-atr" onchange="toggleIndicator('atr')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f43f5e;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #f43f5e;">ATR (Average True Range)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">14-Period Sub-Pane</span>
+              </label>
+
+              <!-- VWAP -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-vwap" onchange="toggleIndicator('vwap')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f43f5e;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #f43f5e;">VWAP (Intraday Institutional)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Volume Weighted</span>
+              </label>
+
+              <!-- Bollinger Bands -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-bb" onchange="toggleIndicator('bb')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #60a5fa;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #60a5fa;">Bollinger Bands (20, 2)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Volatility Envelope</span>
+              </label>
+
+              <!-- Volume -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-vol" checked onchange="toggleIndicator('vol')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">Volume Bars</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Histogram</span>
+              </label>
+
+              <!-- Volume Signals (VPA Breakout & Absorption) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-volsignals" checked onchange="toggleIndicator('volsignals')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #eab308;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #eab308;">⚡ Volume Signals (VPA)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Breakout &amp; Absorption</span>
+              </label>
+
               <!-- RSI (14) -->
-              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px; cursor: pointer;">
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-rsi" onchange="toggleIndicator('rsi')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #a855f7;"></span>
@@ -2270,6 +2293,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </label>
             </div>
           </div>
+        </div>
+
+        <!-- Quick 1-Click EMA Strip (Always Visible on Toolbar) -->
+        <div id="quick-ema-strip" style="display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; background: rgba(30, 41, 59, 0.55); padding: 2px 6px; border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.2);">
+          <button type="button" id="btn-quick-ema9" onclick="toggleQuickEma('ema9')" class="btn" style="padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Toggle EMA 9">EMA 9</button>
+          <button type="button" id="btn-quick-ema20" onclick="toggleQuickEma('ema20')" class="btn" style="padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Toggle EMA 20">EMA 20</button>
+          <button type="button" id="btn-quick-ema50" onclick="toggleQuickEma('ema50')" class="btn" style="padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Toggle EMA 50">EMA 50</button>
+          <button type="button" id="btn-quick-ema200" onclick="toggleQuickEma('ema200')" class="btn" style="padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Toggle EMA 200">EMA 200</button>
+          <span style="display: inline-flex; align-items: center; gap: 3px;">
+            <button type="button" id="btn-quick-emacustom" onclick="toggleQuickEma('emacustom')" class="btn" style="padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Toggle Custom EMA">EMA <span id="quick-ema-custom-lbl">100</span></button>
+            <input type="number" id="nc-ema-custom-period" value="100" min="2" max="500" step="1" onchange="setCustomEmaPeriod(this.value)" oninput="setCustomEmaPeriod(this.value)" style="width: 46px; background: #0f172a; border: 1px solid rgba(45, 212, 191, 0.45); color: #2dd4bf; font-size: 0.68rem; font-weight: 700; padding: 1px 3px; border-radius: 3px; text-align: center;" title="Custom EMA Length (2-500)">
+          </span>
         </div>
 
         <!-- Active Indicators Pills Bar -->
@@ -5358,8 +5393,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const formatSimTimeIST = (ts) => {
         if (!ts || typeof ts !== 'string') return ts || '-';
         if (ts.includes('IST')) return ts;
-        let clean = ts.trim().replace(/\s*UTC$/i, 'Z').replace(' ', 'T');
-        if (!clean.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(clean)) clean += 'Z';
+        let clean = ts.trim().replace(/\\s*UTC$/i, 'Z').replace(' ', 'T');
+        if (!clean.endsWith('Z') && !/[+-]\\d{2}:?\\d{2}$/.test(clean)) clean += 'Z';
         const d = new Date(clean);
         if (isNaN(d.getTime())) return ts;
         const ist = new Date(d.getTime() + 5.5 * 3600 * 1000);
@@ -6803,26 +6838,6 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
       const data = await res.json();
       if (data.status === 'ok') {
-        try {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (AudioCtx) {
-            const ctx = new AudioCtx();
-            const playTone = (freq, start, dur) => {
-              const osc = ctx.createOscillator();
-              const gain = ctx.createGain();
-              osc.type = 'sine';
-              osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-              gain.gain.setValueAtTime(0.25, ctx.currentTime + start);
-              gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
-              osc.connect(gain);
-              gain.connect(ctx.destination);
-              osc.start(ctx.currentTime + start);
-              osc.stop(ctx.currentTime + start + dur);
-            };
-            playTone(880, 0, 0.14);
-            playTone(1320, 0.14, 0.22);
-          }
-        } catch (e) { console.warn('Audio beep skipped:', e); }
         closeOptionTradeModal();
         alert(`⚡ Paper Trade Executed Successfully!\n\nContract: ${data.symbol} ${data.strike} ${data.option_type}\nLots: ${data.lots} (${data.qty} Qty)\nEntry Premium: ₹${data.entry_premium.toFixed(2)}\nStop Loss: ₹${data.sl_price.toFixed(2)}\nTarget: ₹${data.target_price.toFixed(2)}\n\nPosition is now ACTIVE with live real-time MTM P&L tracking.`);
         // Switch to Simulator tab to watch live position
@@ -6858,6 +6873,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lwEma9Series = null;
   let _lwEma20Series = null;
   let _lwEma50Series = null;
+  let _lwEma200Series = null;
+  let _lwEmaCustomSeries = null;
   let _lwSma200Series = null;
   let _lwVwapSeries = null;
   let _lwBbUpperSeries = null;
@@ -6897,7 +6914,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _cachedVolumeProfile = null;
   let _srPriceLines = [];
 
-  let _lwSymbol = 'NIFTY';
+  let _lwSymbol = 'NIFTY_FUT';
   let _lwInterval = '5m';
   let _lwRefreshTimer = null;
 
@@ -8020,11 +8037,80 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
+  const QUICK_EMA_META = {
+    ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
+    ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
+    ema50: { color: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)' },
+    ema200: { color: '#ec4899', bg: 'rgba(236, 72, 153, 0.16)' },
+    emacustom: { color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.16)' },
+  };
+
+  function getCustomEmaPeriod() {
+    const el = document.getElementById('nc-ema-custom-period') || document.getElementById('nc-ema-custom-period-menu');
+    const raw = el ? parseInt(el.value, 10) : 100;
+    if (!Number.isFinite(raw) || raw < 2) return 2;
+    if (raw > 500) return 500;
+    return raw;
+  }
+
+  function syncCustomEmaInputs(period) {
+    ['nc-ema-custom-period', 'nc-ema-custom-period-menu'].forEach(id => {
+      const inp = document.getElementById(id);
+      if (inp && parseInt(inp.value, 10) !== period) inp.value = period;
+    });
+    const lbl = document.getElementById('quick-ema-custom-lbl');
+    if (lbl) lbl.innerText = period;
+  }
+
+  function setCustomEmaPeriod(val) {
+    const parsed = parseInt(val, 10);
+    if (!Number.isFinite(parsed) || parsed < 2) return;
+    const period = Math.min(500, parsed);
+    syncCustomEmaInputs(period);
+    if (_lwEmaCustomSeries) {
+      _lwEmaCustomSeries.applyOptions({ title: `EMA ${period}` });
+      if (_cachedCandles && _cachedCandles.length > 0) {
+        const standardCandles = _cachedCandles.map(c => ({
+          time: c.time,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close
+        }));
+        _lwEmaCustomSeries.setData(calculateEMA(standardCandles, period));
+      }
+    }
+    updateActiveIndicatorCount();
+    saveIndicatorPreferences();
+  }
+
+  function toggleQuickEma(id) {
+    const el = document.getElementById('nc-toggle-' + id);
+    if (!el) return;
+    el.checked = !el.checked;
+    toggleIndicator(id);
+  }
+
+  function syncQuickEmaButtons() {
+    Object.keys(QUICK_EMA_META).forEach(id => {
+      const btn = document.getElementById('btn-quick-' + id);
+      const chk = document.getElementById('nc-toggle-' + id);
+      if (!btn || !chk) return;
+      const meta = QUICK_EMA_META[id];
+      const active = !!chk.checked;
+      btn.style.background = active ? meta.bg : '#0f172a';
+      btn.style.color = active ? meta.color : '#64748b';
+      btn.style.border = `1px solid ${active ? meta.color : 'rgba(148, 163, 184, 0.25)'}`;
+    });
+  }
+
   function updateActiveIndicatorCount() {
-    const ids = ['vol', 'ema9', 'ema20', 'ema50', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
     let count = 0;
     const activePills = [];
-    ids.forEach(id => {
+    const customPeriod = getCustomEmaPeriod();
+    INDICATOR_PILL_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el && el.checked) {
         count++;
@@ -8037,6 +8123,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'ema9') label = 'EMA9';
         else if (id === 'ema20') label = 'EMA20';
         else if (id === 'ema50') label = 'EMA50';
+        else if (id === 'ema200') label = 'EMA200';
+        else if (id === 'emacustom') label = `EMA${customPeriod}`;
         else if (id === 'sma200') label = 'SMA200';
         else if (id === 'vwap') label = 'VWAP';
         else if (id === 'bb') label = 'BB';
@@ -8044,6 +8132,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         activePills.push({ id: id, label: label });
       }
     });
+
+    syncQuickEmaButtons();
 
     const countEl = document.getElementById('indicator-active-count');
     if (countEl) countEl.innerText = count;
@@ -8057,6 +8147,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           let col = '#38bdf8';
           if (item.id === 'ema9' || item.id === 'pivot') col = '#facc15';
           else if (item.id === 'ema50') col = '#fb923c';
+          else if (item.id === 'ema200') col = '#ec4899';
+          else if (item.id === 'emacustom') col = '#2dd4bf';
           else if (item.id === 'sma200') col = '#c084fc';
           else if (item.id === 'vwap' || item.id === 'atr') col = '#f43f5e';
           else if (item.id === 'bb') col = '#60a5fa';
@@ -8080,8 +8172,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function setAllIndicators(enable) {
-    const ids = ['vol', 'ema9', 'ema20', 'ema50', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
-    ids.forEach(id => {
+    INDICATOR_PILL_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) {
         el.checked = enable;
@@ -8092,8 +8183,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   function resetDefaultIndicators() {
     const defaults = { vol: true, volsignals: true, ema9: true, ema20: true, cpr: true, supertrend: true };
-    const ids = ['vol', 'volsignals', 'ema9', 'ema20', 'ema50', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
-    ids.forEach(id => {
+    ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) {
         el.checked = !!defaults[id];
@@ -8103,9 +8193,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function saveIndicatorPreferences() {
-    const ids = ['vol', 'volsignals', 'ema9', 'ema20', 'ema50', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
-    const prefs = {};
-    ids.forEach(id => {
+    const prefs = { custom_ema_period: getCustomEmaPeriod() };
+    ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) prefs[id] = el.checked;
     });
@@ -8119,6 +8208,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const saved = localStorage.getItem('nifty_trader_indicator_prefs');
       if (saved) {
         const prefs = JSON.parse(saved);
+        if (prefs.custom_ema_period && Number.isFinite(Number(prefs.custom_ema_period))) {
+          const p = Math.min(500, Math.max(2, parseInt(prefs.custom_ema_period, 10)));
+          syncCustomEmaInputs(p);
+          if (_lwEmaCustomSeries) _lwEmaCustomSeries.applyOptions({ title: `EMA ${p}` });
+        }
         Object.keys(prefs).forEach(id => {
           const el = document.getElementById('nc-toggle-' + id);
           if (el && typeof prefs[id] === 'boolean') {
@@ -8402,6 +8496,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (ind === 'ema9' && _lwEma9Series) _lwEma9Series.applyOptions({ visible: show });
     if (ind === 'ema20' && _lwEma20Series) _lwEma20Series.applyOptions({ visible: show });
     if (ind === 'ema50' && _lwEma50Series) _lwEma50Series.applyOptions({ visible: show });
+    if (ind === 'ema200' && _lwEma200Series) _lwEma200Series.applyOptions({ visible: show });
+    if (ind === 'emacustom' && _lwEmaCustomSeries) _lwEmaCustomSeries.applyOptions({ visible: show });
     if (ind === 'sma200' && _lwSma200Series) _lwSma200Series.applyOptions({ visible: show });
     if (ind === 'vwap' && _lwVwapSeries) _lwVwapSeries.applyOptions({ visible: show });
 
@@ -9556,25 +9652,45 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: isVolVisible,
       });
 
+      const isEma9Visible = document.getElementById('nc-toggle-ema9') ? document.getElementById('nc-toggle-ema9').checked : true;
       _lwEma9Series = _lwChart.addLineSeries({
         color: '#facc15',
         lineWidth: 2,
         title: 'EMA 9',
-        visible: true,
+        visible: isEma9Visible,
       });
 
+      const isEma20Visible = document.getElementById('nc-toggle-ema20') ? document.getElementById('nc-toggle-ema20').checked : true;
       _lwEma20Series = _lwChart.addLineSeries({
         color: '#38bdf8',
         lineWidth: 2,
         title: 'EMA 20',
-        visible: true,
+        visible: isEma20Visible,
       });
 
+      const isEma50Visible = document.getElementById('nc-toggle-ema50') ? document.getElementById('nc-toggle-ema50').checked : false;
       _lwEma50Series = _lwChart.addLineSeries({
         color: '#fb923c',
         lineWidth: 2,
         title: 'EMA 50',
-        visible: false,
+        visible: isEma50Visible,
+      });
+
+      const isEma200Visible = document.getElementById('nc-toggle-ema200') ? document.getElementById('nc-toggle-ema200').checked : false;
+      _lwEma200Series = _lwChart.addLineSeries({
+        color: '#ec4899',
+        lineWidth: 2,
+        title: 'EMA 200',
+        visible: isEma200Visible,
+      });
+
+      const customPeriod = getCustomEmaPeriod();
+      const isEmaCustomVisible = document.getElementById('nc-toggle-emacustom') ? document.getElementById('nc-toggle-emacustom').checked : false;
+      _lwEmaCustomSeries = _lwChart.addLineSeries({
+        color: '#2dd4bf',
+        lineWidth: 2,
+        title: `EMA ${customPeriod}`,
+        visible: isEmaCustomVisible,
       });
 
       _lwSma200Series = _lwChart.addLineSeries({
@@ -9833,6 +9949,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_lwEma9Series) _lwEma9Series.setData(calculateEMA(standardCandles, 9));
     if (_lwEma20Series) _lwEma20Series.setData(calculateEMA(standardCandles, 20));
     if (_lwEma50Series) _lwEma50Series.setData(calculateEMA(standardCandles, 50));
+    if (_lwEma200Series) _lwEma200Series.setData(calculateEMA(standardCandles, 200));
+    if (_lwEmaCustomSeries) _lwEmaCustomSeries.setData(calculateEMA(standardCandles, getCustomEmaPeriod()));
     if (_lwSma200Series) _lwSma200Series.setData(calculateSMA(standardCandles, 200));
     if (_lwVwapSeries) _lwVwapSeries.setData(calculateVWAP(_cachedCandles));
 
@@ -13439,7 +13557,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function updateNearLevelBlinks() {
     const parsePrice = (el) => {
       if (!el) return NaN;
-      const num = parseFloat(String(el.innerText || '').replace(/[₹,\s]/g, ''));
+      const num = parseFloat(String(el.innerText || '').replace(/[₹,\\s]/g, ''));
       return isFinite(num) && num > 0 ? num : NaN;
     };
 
@@ -13479,7 +13597,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     ['top-vix-supertrend', 'top-vix-ema20', 'top-vix-ema200', 'top-vix-vwap'].forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
-      const dist = parseFloat(String(el.innerText || '').replace(/[^\d.+-]/g, ''));
+      const dist = parseFloat(String(el.innerText || '').replace(/[^\\d.+-]/g, ''));
       toggleBlink(el, isFinite(dist) && Math.abs(dist) <= 20);
     });
 
@@ -13657,7 +13775,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const parsePrice = (id) => {
       const el = document.getElementById(id);
       if (!el) return NaN;
-      const num = parseFloat(String(el.innerText || '').replace(/[₹,\s]/g, ''));
+      const num = parseFloat(String(el.innerText || '').replace(/[₹,\\s]/g, ''));
       return isFinite(num) && num > 0 ? num : NaN;
     };
 
@@ -13878,21 +13996,18 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 sub_folder = "5m_reports" if is_5m else "15m_reports"
                 today_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
 
+                from nifty_trader.core.paths import get_reports_root
+                reports_root = get_reports_root()
                 report_path = None
-                for base in (self.aggregator.root_dir.parent / "reports", self.aggregator.root_dir / "reports"):
-                    today_dir = base / today_ist / sub_folder
-                    if today_dir.exists():
-                        pdfs = sorted(today_dir.glob("Market_Bulletin_*.pdf"), reverse=True)
-                        if pdfs:
-                            report_path = pdfs[0]
-                            break
-                if report_path is None:
-                    for base in (self.aggregator.root_dir.parent / "reports", self.aggregator.root_dir / "reports"):
-                        if base.exists():
-                            pdfs = sorted(base.glob(f"*/{sub_folder}/Market_Bulletin_*.pdf"), reverse=True)
-                            if pdfs:
-                                report_path = pdfs[0]
-                                break
+                today_dir = reports_root / today_ist / sub_folder
+                if today_dir.exists():
+                    pdfs = sorted(today_dir.glob("Market_Bulletin_*.pdf"), reverse=True)
+                    if pdfs:
+                        report_path = pdfs[0]
+                if report_path is None and reports_root.exists():
+                    pdfs = sorted(reports_root.glob(f"*/{sub_folder}/Market_Bulletin_*.pdf"), reverse=True)
+                    if pdfs:
+                        report_path = pdfs[0]
 
                 if report_path and report_path.exists():
                     with open(report_path, "rb") as rf:
@@ -14038,21 +14153,14 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
         elif self.path.startswith("/reports/"):
             try:
                 from urllib.parse import unquote, urlparse
+                from nifty_trader.core.paths import get_reports_root
+                reports_root = get_reports_root()
                 clean_path = unquote(urlparse(self.path).path.lstrip("/"))
+                rel_sub = clean_path[len("reports/"):] if clean_path.startswith("reports/") else clean_path
                 target_file = None
-                for base in (
-                    self.aggregator.root_dir / "nifty-autonomous-trader",
-                    self.aggregator.root_dir,
-                    self.aggregator.root_dir.parent / "nifty-autonomous-trader",
-                    self.aggregator.root_dir.parent,
-                    Path(__file__).resolve().parent.parent.parent,
-                    Path("d:/AI_Trading/nifty-autonomous-trader"),
-                    Path("d:/AI_Trading"),
-                ):
-                    candidate = (base / clean_path).resolve()
-                    if candidate.exists() and candidate.is_file():
-                        target_file = candidate
-                        break
+                candidate = (reports_root / rel_sub).resolve()
+                if str(candidate).startswith(str(reports_root.resolve())) and candidate.exists() and candidate.is_file():
+                    target_file = candidate
                 if target_file:
                     content_type = "application/pdf" if target_file.suffix.lower() == ".pdf" else "application/octet-stream"
                     with open(target_file, "rb") as f:
@@ -15236,15 +15344,6 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     trail_step=float(data.get("trail_step", 15.0)),
                     action=data.get("action", "BUY"),
                 )
-                if res.get("status") == "ok":
-                    def _play_trade_beep():
-                        try:
-                            import winsound
-                            winsound.Beep(880, 150)
-                            winsound.Beep(1320, 220)
-                        except Exception:
-                            pass
-                    threading.Thread(target=_play_trade_beep, daemon=True).start()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()

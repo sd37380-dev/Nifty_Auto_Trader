@@ -63,6 +63,9 @@ class OptionPosition:
     status: str = "OPEN"
     expiry: str = ""             # Expiry date string (e.g. "08-Dec-2026")
     moneyness: str = "ITM"       # Moneyness tier (e.g. "ITM")
+    security_id: str = ""        # Dhan Option securityId for live LTP & OPTIDX candles
+    entry_futures: float = 0.0   # Futures price at entry
+    futures_symbol: str = ""     # e.g. "NIFTY_FUT"
 
 
 @dataclass
