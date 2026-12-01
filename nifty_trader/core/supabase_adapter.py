@@ -470,14 +470,22 @@ class SupabaseAdapter:
 
         counts = {"news": 0, "trades": 0, "triggers": 0, "option_chains": 0, "broker_credentials": 0}
         try:
-            # 0. Hydrate Dhan Broker Credentials from Cloud (critical on Render deploys)
+            # 0. Sync Dhan Broker Credentials via Cloud (Render pulls; localhost pushes if valid)
             try:
                 from nifty_trader.execution.broker_service import get_broker_service
                 bs = get_broker_service(self.root_dir)
-                if bs.hydrate_from_cloud(force=bool(os.environ.get("RENDER"))):
+                if os.environ.get("RENDER"):
+                    if bs.hydrate_from_cloud(force=True):
+                        counts["broker_credentials"] = 1
+                elif bs.is_configured and bs.verify_credentials().get("authenticated"):
+                    cloud_creds = self.fetch_broker_credentials()
+                    if not cloud_creds or cloud_creds.get("access_token") != bs.dhan_access_token:
+                        if self.sync_broker_credentials(bs.dhan_client_id, bs.dhan_access_token, bs.trading_mode):
+                            counts["broker_credentials"] = 1
+                elif bs.hydrate_from_cloud(force=False):
                     counts["broker_credentials"] = 1
             except Exception as cred_err:
-                logger.debug("Broker credential cloud hydration skipped: %s", cred_err)
+                logger.debug("Broker credential cloud sync skipped: %s", cred_err)
             # 1. Hydrate Market News
             news_items = self.fetch_news_from_cloud(limit=60)
             if news_items:
