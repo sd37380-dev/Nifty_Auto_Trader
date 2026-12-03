@@ -86,20 +86,10 @@ if __name__ == "__main__":
         res = rep_svc.generate_weekly_swing_summary_pdf()
         print(f"✅ Weekly Swing PDF generated: {res.get('pdf_path')}")
     elif args.report == "test-trade":
-        rz = get_reaction_zone_service(ROOT_DIR)
-        setups = rz.get_active_swing_setups("NIFTY")
-        agent = get_swing_agent(ROOT_DIR)
-        trade = agent.execute_swing_paper_trade(setups[0])
-        print(f"✅ Executed Trade PDF generated: {trade.get('pdf_report')}")
+        print("⛔ Swing trading is disabled (Day-Trade-Only Mode).")
+        sys.exit(0)
     elif args.mode == "scan-once":
         print_swing_briefing()
     elif args.mode == "live":
-        agent = get_swing_agent(ROOT_DIR, scan_interval_seconds=args.interval)
-        agent.start_background_monitoring()
-        logger.info("Hermes Swing Agent running in live loop. Press Ctrl+C to terminate.")
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
-            agent.stop_background_monitoring()
-            logger.info("Hermes Swing Agent stopped.")
+        print("⛔ Swing trading live agent is disabled (Day-Trade-Only Mode).")
+        sys.exit(0)

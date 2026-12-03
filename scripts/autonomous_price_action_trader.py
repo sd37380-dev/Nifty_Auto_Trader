@@ -65,6 +65,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from nifty_trader.core.paths import get_date_reports_dir
+from nifty_trader.market_data.bias_helpers import assess_pdh_pdl_bias, assess_tf_bias
 from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
 from nifty_trader.market_data.option_chain_service import get_option_chain_service
 from nifty_trader.market_data.contributors_service import get_contributors_service
@@ -296,43 +297,6 @@ def fetch_candles(symbol: str, interval: str, limit: int = 50) -> List[Dict]:
     return []
 
 
-def assess_tf_bias(candles: List[Dict]) -> Dict[str, Any]:
-    """
-    Assess bias on a single timeframe using EMA 9/20 position and last candle structure.
-    Returns: { bias: BULLISH|BEARISH|NEUTRAL, ema9, ema20, last_close, candle_type }
-    """
-    if len(candles) < 5:
-        return {"bias": "NEUTRAL", "ema9": 0, "ema20": 0, "last_close": 0, "candle_type": "unknown"}
-
-    closes = [c["close"] for c in candles]
-    ema9 = ema(closes, 9)
-    ema20 = ema(closes, 20)
-    last = candles[-1]
-    body = last["close"] - last["open"]
-    spread = last["high"] - last["low"]
-    candle_type = "BULLISH" if body > 0 else "BEARISH" if body < 0 else "DOJI"
-
-    e9 = ema9[-1]
-    e20 = ema20[-1]
-    close = closes[-1]
-
-    # Bias logic: EMA 9 above EMA 20 + price above EMA 9 → BULLISH
-    if e9 > e20 and close > e9:
-        bias = "BULLISH"
-    elif e9 < e20 and close < e9:
-        bias = "BEARISH"
-    else:
-        bias = "NEUTRAL"
-
-    return {
-        "bias": bias,
-        "ema9": round(e9, 2),
-        "ema20": round(e20, 2),
-        "last_close": round(close, 2),
-        "candle_type": candle_type,
-    }
-
-
 def multi_tf_bias(symbol: str) -> Dict[str, Any]:
     """
     STEP 1: Check Weekly → Daily → 4H → 1H.
@@ -466,15 +430,20 @@ def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict
     piv_l = pdl if pdl > 0 else low
     piv_c = pdc if pdc > 0 else (close or futures_price or spot)
     if piv_h > 0 and piv_l > 0 and piv_c > 0:
+        rng = piv_h - piv_l
         pp = round((piv_h + piv_l + piv_c) / 3, 2)
         bc = round((piv_h + piv_l) / 2, 2)
         tc = round((pp - bc) + pp, 2)
         r1 = round(2 * pp - piv_l, 2)
-        r2 = round(pp + (piv_h - piv_l), 2)
+        r2 = round(pp + rng, 2)
+        r3 = round(piv_h + 2 * (pp - piv_l), 2)
+        r4 = round(r2 + rng, 2)
         s1 = round(2 * pp - piv_h, 2)
-        s2 = round(pp - (piv_h - piv_l), 2)
+        s2 = round(pp - rng, 2)
+        s3 = round(piv_l - 2 * (piv_h - pp), 2)
+        s4 = round(s2 - rng, 2)
     else:
-        pp = bc = tc = r1 = r2 = s1 = s2 = 0.0
+        pp = bc = tc = r1 = r2 = r3 = r4 = s1 = s2 = s3 = s4 = 0.0
 
     if futures_price <= 0:
         futures_price = spot
@@ -487,10 +456,16 @@ def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict
         basis = round(futures_price - spot, 2)
     max_ce_oi, max_pe_oi = 0, 0
     max_ce_strike, max_pe_strike = 0, 0
+    step = 100 if "BANK" in symbol.upper() else 50
+    atm_ref = int(chain.get("atm_strike") or (round(spot / step) * step if spot > 0 else 0))
+    min_stk = (atm_ref - 5 * step) if atm_ref > 0 else 0
+    max_stk = (atm_ref + 5 * step) if atm_ref > 0 else 10**9
     for s in chain.get("strikes", []):
-        stk = s.get("strike", 0)
-        ce_oi = s.get("ce", {}).get("oi", 0)
-        pe_oi = s.get("pe", {}).get("oi", 0)
+        stk = int(float(s.get("strike") or 0))
+        if atm_ref > 0 and not (min_stk <= stk <= max_stk):
+            continue
+        ce_oi = int(s.get("ce", {}).get("oi", 0) or 0)
+        pe_oi = int(s.get("pe", {}).get("oi", 0) or 0)
         if ce_oi > max_ce_oi:
             max_ce_oi = ce_oi
             max_ce_strike = stk
@@ -505,7 +480,7 @@ def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict
         "basis": basis,
         "open": open_p, "high": high, "low": low, "close": close or futures_price,
         "pdh": pdh, "pdl": pdl,
-        "pp": pp, "tc": tc, "bc": bc, "r1": r1, "r2": r2, "s1": s1, "s2": s2,
+        "pp": pp, "tc": tc, "bc": bc, "r1": r1, "r2": r2, "r3": r3, "r4": r4, "s1": s1, "s2": s2, "s3": s3, "s4": s4,
         "max_ce_strike": max_ce_strike, "max_ce_oi": max_ce_oi,
         "max_pe_strike": max_pe_strike, "max_pe_oi": max_pe_oi,
         "pcr": chain.get("pcr", 1.0),
@@ -537,6 +512,10 @@ def analyze_5m_candles(symbol: str) -> Dict[str, Any]:
     e20 = ema(closes, 20)
     ema9_val = round(e9[-1], 2)
     ema20_val = round(e20[-1], 2)
+    ema20_prev = round(e20[-2], 2) if len(e20) >= 2 else ema20_val
+    ema20_slope = round(e20[-1] - e20[-2], 4) if len(e20) >= 2 else 0.0
+    ema20_d3 = round(e20[-1] - e20[-4], 2) if len(e20) >= 4 else (round(e20[-1] - e20[0], 2) if len(e20) >= 2 else 0.0)
+    ema20_trend = "RISING" if (len(e20) >= 2 and e20[-1] > e20[-2]) else ("FALLING" if (len(e20) >= 2 and e20[-1] < e20[-2]) else "FLAT")
     ema_bullish = ema9_val > ema20_val
     ema_cross = "BULLISH_CROSS" if (e9[-2] <= e20[-2] and e9[-1] > e20[-1]) else \
                 "BEARISH_CROSS" if (e9[-2] >= e20[-2] and e9[-1] < e20[-1]) else \
@@ -580,6 +559,10 @@ def analyze_5m_candles(symbol: str) -> Dict[str, Any]:
         "valid": True,
         "ema9": ema9_val,
         "ema20": ema20_val,
+        "ema20_prev": ema20_prev,
+        "ema20_slope": ema20_slope,
+        "ema20_d3": ema20_d3,
+        "ema20_trend": ema20_trend,
         "ema_cross": ema_cross,
         "rsi": rsi_val,
         "vol_ratio": vol_ratio,
@@ -589,6 +572,48 @@ def analyze_5m_candles(symbol: str) -> Dict[str, Any]:
         "body_pct": body_pct,
         "last_close": closes[-1],
         "last_candle": last,
+    }
+
+
+def compute_session_vwap(candles: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Computes intraday cumulative session VWAP and its 3-bar slope (vwap_d3)."""
+    if not candles:
+        return {"valid": False, "vwap": 0.0, "vwap_prev": 0.0, "vwap_d3": 0.0, "vwap_trend": "FLAT", "bars_count": 0}
+
+    cum_pv = 0.0
+    cum_v = 0.0
+    vwap_series: List[float] = []
+    for c in candles:
+        vol = float(c.get("volume") or 0.0)
+        if vol <= 0:
+            continue
+        high = float(c.get("high") or c.get("close") or 0.0)
+        low = float(c.get("low") or c.get("close") or 0.0)
+        close = float(c.get("close") or 0.0)
+        tp = (high + low + close) / 3.0 if (high > 0 and low > 0 and close > 0) else close
+        cum_pv += tp * vol
+        cum_v += vol
+        if cum_v > 0:
+            vwap_series.append(cum_pv / cum_v)
+
+    if not vwap_series:
+        return {"valid": False, "vwap": 0.0, "vwap_prev": 0.0, "vwap_d3": 0.0, "vwap_trend": "FLAT", "bars_count": len(candles)}
+
+    vwap = round(vwap_series[-1], 2)
+    vwap_prev = round(vwap_series[-2], 2) if len(vwap_series) >= 2 else vwap
+    vwap_d3 = round(vwap_series[-1] - vwap_series[-4], 2) if len(vwap_series) >= 4 else round(vwap_series[-1] - vwap_series[0], 2)
+    vwap_trend = (
+        "RISING"
+        if (len(vwap_series) >= 2 and vwap_series[-1] > vwap_series[-2])
+        else ("FALLING" if (len(vwap_series) >= 2 and vwap_series[-1] < vwap_series[-2]) else "FLAT")
+    )
+    return {
+        "valid": True,
+        "vwap": vwap,
+        "vwap_prev": vwap_prev,
+        "vwap_d3": vwap_d3,
+        "vwap_trend": vwap_trend,
+        "bars_count": len(vwap_series),
     }
 
 
@@ -720,12 +745,29 @@ def get_contributors_position() -> Dict[str, Any]:
         declines = data.get("declines", 0)
         n50_pts = data.get("n50_total_pts", 0.0)
         bn_pts = data.get("bn_total_pts", 0.0)
-        
+        items = data.get("contributors", []) or []
+
+        n50_top = sorted(
+            [x for x in items if x.get("group") == "n50"],
+            key=lambda x: float(x.get("n50_weight") or 0.0),
+            reverse=True,
+        )[:6]
+        bn_top = sorted(
+            [x for x in items if x.get("group") == "bn"],
+            key=lambda x: float(x.get("bn_weight") or 0.0),
+            reverse=True,
+        )[:6]
+
+        n50_pos_syms = [x["symbol"] for x in n50_top if float(x.get("change_pct") or 0.0) > 0]
+        n50_neg_syms = [x["symbol"] for x in n50_top if float(x.get("change_pct") or 0.0) < 0]
+        bn_pos_syms = [x["symbol"] for x in bn_top if float(x.get("change_pct") or 0.0) > 0]
+        bn_neg_syms = [x["symbol"] for x in bn_top if float(x.get("change_pct") or 0.0) < 0]
+
         top_gainers = [f"{g['symbol']} ({g['primary_pts']:+.1f} pts)" for g in data.get("top_gainers", [])[:2]]
         top_draggers = [f"{d['symbol']} ({d['primary_pts']:+.1f} pts)" for d in data.get("top_draggers", [])[:2]]
-        
+
         sentiment = "BEARISH_BREADTH" if declines > advances else ("BULLISH_BREADTH" if advances > declines else "NEUTRAL")
-        
+
         return {
             "advances": advances,
             "declines": declines,
@@ -734,12 +776,22 @@ def get_contributors_position() -> Dict[str, Any]:
             "sentiment": sentiment,
             "top_gainers": top_gainers,
             "top_draggers": top_draggers,
+            "n50_major_pos": len(n50_pos_syms),
+            "n50_major_neg": len(n50_neg_syms),
+            "bn_major_pos": len(bn_pos_syms),
+            "bn_major_neg": len(bn_neg_syms),
+            "n50_pos_symbols": n50_pos_syms,
+            "n50_neg_symbols": n50_neg_syms,
+            "bn_pos_symbols": bn_pos_syms,
+            "bn_neg_symbols": bn_neg_syms,
         }
     except Exception as e:
         logger.debug("Contributors service error: %s", e)
         return {
             "advances": 0, "declines": 0, "n50_pts": 0.0, "bn_pts": 0.0,
             "sentiment": "UNKNOWN", "top_gainers": [], "top_draggers": [],
+            "n50_major_pos": 0, "n50_major_neg": 0, "bn_major_pos": 0, "bn_major_neg": 0,
+            "n50_pos_symbols": [], "n50_neg_symbols": [], "bn_pos_symbols": [], "bn_neg_symbols": [],
         }
 
 
@@ -775,18 +827,30 @@ def get_deep_option_chain_analysis(symbol: str) -> Dict[str, Any]:
     atm_ce_oi, atm_pe_oi = 0, 0
     atm_ce_vol, atm_pe_vol = 0, 0
     atm_ce_buildup, atm_pe_buildup = "--", "--"
-    
+    strike_buildups: Dict[int, Dict[str, Any]] = {}
+
     for s in chain.get("strikes", []):
-        if s.get("strike") == atm:
-            ce = s.get("ce", {}) if isinstance(s.get("ce"), dict) else {}
-            pe = s.get("pe", {}) if isinstance(s.get("pe"), dict) else {}
+        stk = s.get("strike")
+        ce = s.get("ce", {}) if isinstance(s.get("ce"), dict) else {}
+        pe = s.get("pe", {}) if isinstance(s.get("pe"), dict) else {}
+        ce_b = ce.get("buildup") or ce.get("builtup", "--")
+        pe_b = pe.get("buildup") or pe.get("builtup", "--")
+        if stk is not None:
+            strike_buildups[int(stk)] = {
+                "ce_buildup": str(ce_b),
+                "pe_buildup": str(pe_b),
+                "ce_oi": int(ce.get("oi") or 0),
+                "pe_oi": int(pe.get("oi") or 0),
+                "ce_oi_chg": float(ce.get("change_in_oi") or ce.get("change_oi") or 0.0),
+                "pe_oi_chg": float(pe.get("change_in_oi") or pe.get("change_oi") or 0.0),
+            }
+        if stk == atm:
             atm_ce_oi = ce.get("oi", 0)
             atm_pe_oi = pe.get("oi", 0)
             atm_ce_vol = ce.get("volume", 0)
             atm_pe_vol = pe.get("volume", 0)
-            atm_ce_buildup = ce.get("buildup") or ce.get("builtup", "--")
-            atm_pe_buildup = pe.get("buildup") or pe.get("builtup", "--")
-            break
+            atm_ce_buildup = ce_b
+            atm_pe_buildup = pe_b
             
     next_exp_pcrs = {}
     try:
@@ -809,6 +873,7 @@ def get_deep_option_chain_analysis(symbol: str) -> Dict[str, Any]:
         "atm_pe_vol": atm_pe_vol,
         "atm_ce_buildup": atm_ce_buildup,
         "atm_pe_buildup": atm_pe_buildup,
+        "strike_buildups": strike_buildups,
         "next_expiries": next_exp_pcrs,
     }
 
@@ -820,13 +885,14 @@ def get_deep_option_chain_analysis(symbol: str) -> Dict[str, Any]:
 class HermesTraderV2:
     """Full autonomous trading engine combining all 7 steps."""
 
-    def __init__(self, symbol: str = "NIFTY", sl: float = 20.0, tgt: float = 60.0, lots: int = 1):
+    def __init__(self, symbol: str = "NIFTY", sl: float = 20.0, tgt: float = 60.0, lots: int = 1, enable_reversal: bool = False):
         self.symbol = symbol.upper()
         self.futures_symbol = "BANKNIFTY_FUT" if "BANK" in self.symbol else "NIFTY_FUT"
         self.chart_symbol = self.futures_symbol  # Trade exclusively on Futures Chart
         self.sl = sl
         self.tgt = tgt
         self.lots = lots
+        self.enable_reversal = enable_reversal
         self.ocs = get_option_chain_service(PROJECT_ROOT)
         self.sim = get_simulator_service()
         self.tele = get_telegram_service(PROJECT_ROOT)
@@ -882,7 +948,7 @@ class HermesTraderV2:
         logger.info(f"STEP 4 ► 5-Min Futures Candle Analysis ({self.chart_symbol}: PA + EMA + RSI + Volume)")
         m5 = analyze_5m_candles(self.chart_symbol)
         if m5["valid"]:
-            logger.info(f"   EMA9: {m5['ema9']} | EMA20: {m5['ema20']} | Cross: {m5['ema_cross']}")
+            logger.info(f"   EMA9: {m5['ema9']} | EMA20: {m5['ema20']} ({m5.get('ema20_trend', 'FLAT')}) | Cross: {m5['ema_cross']}")
             logger.info(f"   RSI(14): {m5['rsi']} | Futures Volume Ratio: {m5['vol_ratio']}x of 20-SMA")
             logger.info(f"   Candle Pattern: {m5['pattern']} | Body%: {m5['body_pct']}%")
         else:
@@ -892,11 +958,33 @@ class HermesTraderV2:
         logger.info("STEP 5 ► Option Chain Derivatives Confirmation")
         logger.info(f"   PCR: {sr['pcr']} | Sentiment: {sr['sentiment']}")
 
-        # Step 6: Futures Volume Profile (POC, VAH, VAL)
+        # Step 6: Futures Volume Profile (POC, VAH, VAL) + Pillar 1 PDH/PDL Bias
         logger.info("━" * 60)
         logger.info(f"STEP 6 ► Futures Volume Profile ({self.chart_symbol}: POC, VAH, VAL)")
-        m5_candles = fetch_candles(self.chart_symbol, "5m", 75)
-        vp = compute_volume_profile(m5_candles)
+        m5_candles = fetch_candles(self.chart_symbol, "5m", 120)
+        today_str = datetime.now(IST).strftime("%Y-%m-%d")
+        today_5m = [
+            c for c in m5_candles
+            if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == today_str
+        ]
+        pdh_pdl = assess_pdh_pdl_bias(float(sr.get("pdh") or 0.0), float(sr.get("pdl") or 0.0), today_5m)
+        logger.info(f"   Pillar 1 PDH/PDL Bias: {pdh_pdl['bias']} ({pdh_pdl['rule']}) — {pdh_pdl['reason']}")
+        vwap_info = compute_session_vwap(today_5m)
+        if vwap_info.get("valid"):
+            logger.info(f"   Pillar 5 Session VWAP: ₹{vwap_info['vwap']:,.2f} (d3: {vwap_info['vwap_d3']:+.2f}, {vwap_info.get('vwap_trend', 'FLAT')})")
+        else:
+            logger.info("   Pillar 5 Session VWAP: unavailable (insufficient volume bars)")
+        prior_today = today_5m[-13:-1] if len(today_5m) > 1 else []
+        prior_session = today_5m[:-1] if len(today_5m) > 1 else []
+        if prior_today:
+            sr["intraday_res"] = round(max(float(c["high"]) for c in prior_today), 2)
+            sr["intraday_sup"] = round(min(float(c["low"]) for c in prior_today), 2)
+            logger.info(f"   Intraday 1H Swing S/R: Sup ₹{sr['intraday_sup']:,.2f} | Res ₹{sr['intraday_res']:,.2f}")
+        if prior_session:
+            sr["session_high"] = round(max(float(c["high"]) for c in prior_session), 2)
+            sr["session_low"] = round(min(float(c["low"]) for c in prior_session), 2)
+            logger.info(f"   Session Reaction Range: Low ₹{sr['session_low']:,.2f} | High ₹{sr['session_high']:,.2f}")
+        vp = compute_volume_profile(m5_candles[-75:])
         poc = vp["poc"]
         vah = vp["vah"]
         val = vp["val"]
@@ -915,6 +1003,10 @@ class HermesTraderV2:
         logger.info("STEP 8 ► Heavyweight Contributor Position & Market Breadth")
         contrib = get_contributors_position()
         logger.info(f"   Breadth: {contrib['advances']} Green / {contrib['declines']} Red ({contrib['sentiment']})")
+        logger.info(
+            f"   Major Drivers (Top 6): NIFTY +{contrib.get('n50_major_pos', 0)}/-{contrib.get('n50_major_neg', 0)} | "
+            f"BANKNIFTY +{contrib.get('bn_major_pos', 0)}/-{contrib.get('bn_major_neg', 0)}"
+        )
         logger.info(f"   Point Impact: N50: {contrib['n50_pts']:+.1f} pts | BN: {contrib['bn_pts']:+.1f} pts")
         logger.info(f"   Leaders: {', '.join(contrib['top_gainers'])} | Draggers: {', '.join(contrib['top_draggers'])}")
 
@@ -928,9 +1020,12 @@ class HermesTraderV2:
 
         return {
             "bias": bias,
+            "pdh_pdl": pdh_pdl,
+            "vwap": vwap_info,
             "news": news,
             "sr": sr,
             "m5": m5,
+            "today_5m": today_5m,
             "vol_profile": vp,
             "nifty_bn": nbn,
             "contributors": contrib,
@@ -971,94 +1066,235 @@ class HermesTraderV2:
         atm = int(round(spot / step) * step)
 
         # ══════════════════════════════════════════════════════════════════════
-        # 👑 STRATEGY SETUP 1: WALL REVERSAL (FADE THE WALL — 1:7.0 RATIO)
+        # 👑 STRATEGY SETUP 1: WALL REVERSAL (DISABLED IN DAY-TRADE-ONLY MODE)
         # ══════════════════════════════════════════════════════════════════════
         call_wall = sr.get("max_ce_strike", 0)
         put_floor = sr.get("max_pe_strike", 0)
+        strike_map = deep_oc.get("strike_buildups") or {}
+        if strike_map and atm > 0:
+            win_lo, win_hi = atm - 5 * step, atm + 5 * step
+            best_ce_oi, best_pe_oi = 0, 0
+            best_ce_stk, best_pe_stk = 0, 0
+            for raw_stk, info in strike_map.items():
+                stk_i = int(float(raw_stk))
+                if not (win_lo <= stk_i <= win_hi) or not isinstance(info, dict):
+                    continue
+                c_oi = int(info.get("ce_oi") or 0)
+                p_oi = int(info.get("pe_oi") or 0)
+                if c_oi > best_ce_oi:
+                    best_ce_oi, best_ce_stk = c_oi, stk_i
+                if p_oi > best_pe_oi:
+                    best_pe_oi, best_pe_stk = p_oi, stk_i
+            if best_ce_stk > 0:
+                call_wall = best_ce_stk
+            if best_pe_stk > 0:
+                put_floor = best_pe_stk
 
-        # ── 1. BEARISH REVERSAL (FADE CALL OI WALL ➔ BUY PUT with 1:7 R:R) ────
-        at_call_wall = (call_wall > 0) and (0 <= (call_wall - spot) <= 25 or abs(spot - call_wall) <= 20)
-        wall_defended_ce = (pcr <= 1.25) and (news != "STRONG_BULLISH")
-        rejection_at_call_wall = (
-            spot <= call_wall
-            and (
-                m5["pattern"] in ("BEARISH_PIN_BAR", "STRONG_BEAR_CANDLE", "BEARISH_ENGULFING", "DOJI")
-                or m5["rsi"] >= 60
-                or m5["ema_cross"] in ("BEARISH_CROSS", "BELOW")
+        if getattr(self, "enable_reversal", False):
+            # ── 1. BEARISH REVERSAL (FADE CALL OI WALL ➔ BUY PUT with 1:7 R:R) ────
+            at_call_wall = (call_wall > 0) and (0 <= (call_wall - spot) <= 25 or abs(spot - call_wall) <= 20)
+            wall_defended_ce = (pcr <= 1.25) and (news != "STRONG_BULLISH")
+            rejection_at_call_wall = (
+                spot <= call_wall
+                and (
+                    m5["pattern"] in ("BEARISH_PIN_BAR", "STRONG_BEAR_CANDLE", "BEARISH_ENGULFING", "DOJI")
+                    or m5["rsi"] >= 60
+                    or m5["ema_cross"] in ("BEARISH_CROSS", "BELOW")
+                )
+                and m5.get("vol_ratio", 1.0) >= 0.95
             )
-            and m5.get("vol_ratio", 1.0) >= 0.95
-        )
 
-        if at_call_wall and wall_defended_ce and rejection_at_call_wall:
-            itm_strike = atm + step  # 1-strike ITM for PE (Strike > Spot)
-            next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium, sec_id = self._lookup_contract_details(itm_strike, "PE", strikes)
-            delta = compute_option_delta(spot, itm_strike, "PE", dte_days=10.0)
-            sl_pts = 15.0
-            tgt_pts = 105.0  # 1:7.0 Asymmetric Risk:Reward
-            return {
-                "direction": "BEARISH",
-                "option_type": "PE",
-                "strike": itm_strike,
-                "security_id": sec_id,
-                "moneyness": "ITM",
-                "expiry": next_expiry,
-                "atm_reference": atm,
-                "premium": premium,
-                "spot": spot,
-                "futures_price": fut_px,
-                "futures_symbol": self.futures_symbol,
-                "basis": basis,
-                "delta": delta,
-                "poc": poc,
-                "setup_type": "WALL_REVERSAL_FADE",
-                "risk_reward": "1:7.0",
-                "sl_points": sl_pts,
-                "tgt_points": tgt_pts,
-                "pillars": {
-                    "Pillar_1_Direction": f"PASS (Futures 1H {h1_bias} | Reversal Fade at Call Wall {call_wall} | PCR {pcr:.2f})",
-                    "Pillar_2_Location": f"PASS (Call Wall {call_wall} | POC ₹{poc:,.1f} retained as target/reference)",
-                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1:7.0 R:R | 1 Lot ITM {itm_strike} PE | Expiry {next_expiry})",
-                },
-                "gates": {
-                    "Strategy": "WALL REVERSAL (FADE CALL WALL — FUTURES CHART)",
-                    "Pillar 1 - Direction": f"Bearish Reversal at Call Wall {call_wall} (PCR {pcr:.2f})",
-                    "Pillar 2 - Location": f"Futures ₹{fut_px:,.1f} at Call Wall {call_wall} -> Target Futures POC ₹{poc:,.1f}",
-                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
-                    "TF_Bias": "REVERSAL_EXTREME", "H1_Bias": h1_bias, "News": news, "SR": f"Call Wall {call_wall}",
-                    "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "At Call Wall; POC retained as target/reference", "NIFTY_BN": nbn.get("alignment"),
-                    "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
-                    "Delta": delta,
-                    "Contract": f"ITM ({itm_strike} PE)",
-                    "Expiry": f"Next Expiry ({next_expiry})",
-                    "Risk_Reward": f"1:7.0 (SL {sl_pts} pts / Target {tgt_pts} pts)",
-                },
-            }
+            if at_call_wall and wall_defended_ce and rejection_at_call_wall:
+                itm_strike = atm + step  # 1-strike ITM for PE (Strike > Spot)
+                next_expiry, strikes = self._get_target_expiry_and_chain()
+                premium, sec_id = self._lookup_contract_details(itm_strike, "PE", strikes)
+                delta = compute_option_delta(spot, itm_strike, "PE", dte_days=10.0)
+                sl_pts = 15.0
+                tgt_pts = 105.0  # 1:7.0 Asymmetric Risk:Reward
+                return {
+                    "direction": "BEARISH",
+                    "option_type": "PE",
+                    "strike": itm_strike,
+                    "security_id": sec_id,
+                    "moneyness": "ITM",
+                    "expiry": next_expiry,
+                    "atm_reference": atm,
+                    "premium": premium,
+                    "spot": spot,
+                    "futures_price": fut_px,
+                    "futures_symbol": self.futures_symbol,
+                    "basis": basis,
+                    "delta": delta,
+                    "poc": poc,
+                    "setup_type": "WALL_REVERSAL_FADE",
+                    "risk_reward": "1:7.0",
+                    "sl_points": sl_pts,
+                    "tgt_points": tgt_pts,
+                    "pillars": {
+                        "Pillar_1_Direction": f"PASS (Futures 1H {h1_bias} | Reversal Fade at Call Wall {call_wall} | PCR {pcr:.2f})",
+                        "Pillar_2_Location": f"PASS (Call Wall {call_wall} | POC ₹{poc:,.1f} retained as target/reference)",
+                        "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1:7.0 R:R | 1 Lot ITM {itm_strike} PE | Expiry {next_expiry})",
+                    },
+                    "gates": {
+                        "Strategy": "WALL REVERSAL (FADE CALL WALL — FUTURES CHART)",
+                        "Pillar 1 - Direction": f"Bearish Reversal at Call Wall {call_wall} (PCR {pcr:.2f})",
+                        "Pillar 2 - Location": f"Futures ₹{fut_px:,.1f} at Call Wall {call_wall} -> Target Futures POC ₹{poc:,.1f}",
+                        "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
+                        "TF_Bias": "REVERSAL_EXTREME", "H1_Bias": h1_bias, "News": news, "SR": f"Call Wall {call_wall}",
+                        "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
+                        "PCR": pcr, "POC_Loc": "At Call Wall; POC retained as target/reference", "NIFTY_BN": nbn.get("alignment"),
+                        "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
+                        "Delta": delta,
+                        "Contract": f"ITM ({itm_strike} PE)",
+                        "Expiry": f"Next Expiry ({next_expiry})",
+                        "Risk_Reward": f"1:7.0 (SL {sl_pts} pts / Target {tgt_pts} pts)",
+                    },
+                }
 
-        # ── 2. BULLISH REVERSAL (FADE PUT OI FLOOR ➔ BUY CALL with 1:7 R:R) ───
-        at_put_floor = (put_floor > 0) and (0 <= (spot - put_floor) <= 25 or abs(spot - put_floor) <= 20)
-        floor_defended_pe = (pcr >= 0.75) and (news != "STRONG_BEARISH")
-        rejection_at_put_floor = (
-            spot >= put_floor
-            and (
-                m5["pattern"] in ("BULLISH_PIN_BAR", "STRONG_BULL_CANDLE", "BULLISH_ENGULFING", "DOJI")
-                or m5["rsi"] <= 40
-                or m5["ema_cross"] in ("BULLISH_CROSS", "ABOVE")
+            # ── 2. BULLISH REVERSAL (FADE PUT OI FLOOR ➔ BUY CALL with 1:7 R:R) ───
+            at_put_floor = (put_floor > 0) and (0 <= (spot - put_floor) <= 25 or abs(spot - put_floor) <= 20)
+            floor_defended_pe = (pcr >= 0.75) and (news != "STRONG_BEARISH")
+            rejection_at_put_floor = (
+                spot >= put_floor
+                and (
+                    m5["pattern"] in ("BULLISH_PIN_BAR", "STRONG_BULL_CANDLE", "BULLISH_ENGULFING", "DOJI")
+                    or m5["rsi"] <= 40
+                    or m5["ema_cross"] in ("BULLISH_CROSS", "ABOVE")
+                )
+                and m5.get("vol_ratio", 1.0) >= 0.95
             )
-            and m5.get("vol_ratio", 1.0) >= 0.95
-        )
 
-        if at_put_floor and floor_defended_pe and rejection_at_put_floor:
-            itm_strike = atm - step  # 1-strike ITM for CE (Strike < Spot)
+            if at_put_floor and floor_defended_pe and rejection_at_put_floor:
+                itm_strike = atm - step  # 1-strike ITM for CE (Strike < Spot)
+                next_expiry, strikes = self._get_target_expiry_and_chain()
+                premium, sec_id = self._lookup_contract_details(itm_strike, "CE", strikes)
+                delta = compute_option_delta(spot, itm_strike, "CE", dte_days=10.0)
+                sl_pts = 15.0
+                tgt_pts = 105.0  # 1:7.0 Asymmetric Risk:Reward
+                return {
+                    "direction": "BULLISH",
+                    "option_type": "CE",
+                    "strike": itm_strike,
+                    "security_id": sec_id,
+                    "moneyness": "ITM",
+                    "expiry": next_expiry,
+                    "atm_reference": atm,
+                    "premium": premium,
+                    "spot": spot,
+                    "futures_price": fut_px,
+                    "futures_symbol": self.futures_symbol,
+                    "basis": basis,
+                    "delta": delta,
+                    "poc": poc,
+                    "setup_type": "WALL_REVERSAL_FADE",
+                    "risk_reward": "1:7.0",
+                    "sl_points": sl_pts,
+                    "tgt_points": tgt_pts,
+                    "pillars": {
+                        "Pillar_1_Direction": f"PASS (Futures 1H {h1_bias} | Reversal Fade at Put Floor {put_floor} | PCR {pcr:.2f})",
+                        "Pillar_2_Location": f"PASS (Put Floor {put_floor} | POC ₹{poc:,.1f} retained as target/reference)",
+                        "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1:7.0 R:R | 1 Lot ITM {itm_strike} CE | Expiry {next_expiry})",
+                    },
+                    "gates": {
+                        "Strategy": "WALL REVERSAL (FADE PUT FLOOR — FUTURES CHART)",
+                        "Pillar 1 - Direction": f"Bullish Reversal at Put Floor {put_floor} (PCR {pcr:.2f})",
+                        "Pillar 2 - Location": f"Futures ₹{fut_px:,.1f} at Put Floor {put_floor} -> Target Futures POC ₹{poc:,.1f}",
+                        "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
+                        "TF_Bias": "REVERSAL_EXTREME", "H1_Bias": h1_bias, "News": news, "SR": f"Put Floor {put_floor}",
+                        "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
+                        "PCR": pcr, "POC_Loc": "At Put Floor; POC retained as target/reference", "NIFTY_BN": nbn.get("alignment"),
+                        "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
+                        "Delta": delta,
+                        "Contract": f"ITM ({itm_strike} CE)",
+                        "Expiry": f"Next Expiry ({next_expiry})",
+                        "Risk_Reward": f"1:7.0 (SL {sl_pts} pts / Target {tgt_pts} pts)",
+                    },
+                }
+
+        # ══════════════════════════════════════════════════════════════════════
+        # 🚀 DAY TRADE 5-PILLAR STRATEGY ROUTER (5 piller / any4 piller — 1:3 R:R)
+        # ══════════════════════════════════════════════════════════════════════
+        pdh_pdl = analysis.get("pdh_pdl")
+        vwap_info = analysis.get("vwap") or {}
+        today_5m = analysis.get("today_5m")
+        parallel_flat, slope_desc = self._is_parallel_vwap_ema20(vwap_info, m5)
+        if parallel_flat:
+            logger.info(f"⛔ Sideways Chop Guard: 20 EMA running flat/parallel ({slope_desc}) — no trade.")
+            return None
+
+        candidates: List[Tuple[int, Dict[str, Any]]] = []
+
+        for direction in ("BULLISH", "BEARISH"):
+            # Mandatory 20 EMA + VWAP filter, Candle Flow filter, Pivot Break & Retest, & Pivot-Ladder Location/Room:
+            # Buy CE only above rising 20 EMA & above VWAP on GREEN candle after Pivot break/retest bounce;
+            # Buy PE only below falling 20 EMA & below VWAP on RED candle after Pivot break/retest rejection.
+            if not self._check_ema20_gate(direction, fut_px, m5, vwap_info=vwap_info):
+                continue
+            flow_ok, flow_reason = self._check_flow_gate(direction, m5)
+            if not flow_ok:
+                logger.info(f"⛔ Flow Guard ({direction}): {flow_reason} — do not swim opposite of flow.")
+                continue
+            br = self._assess_pivot_break_retest(direction, fut_px, sr, today_5m=today_5m)
+            if not br.get("confirmed"):
+                logger.info(f"⛔ Pivot Break/Retest Guard ({direction}): {br['reason']}")
+                continue
+            binfo = self._resolve_pillar2_barriers(
+                direction, fut_px, sr, m5, vwap_info=vwap_info,
+                key_level_val=float(br.get("key_level_val") or 0.0),
+            )
+            if not binfo.get("precise_ok"):
+                continue
+
+            p1_ok, p1_reason = self._check_pillar1_direction(
+                direction, h1_bias, m15_bias, pcr, news, contrib, nbn, pdh_pdl=pdh_pdl
+            )
+            p2_ok, p2_reason = self._check_pillar2_location(
+                direction, fut_px, spot, poc, call_wall, put_floor, sr=sr, m5=m5, vwap_info=vwap_info, today_5m=today_5m
+            )
+            p3_ok, p3_reason = self._check_pillar3_alignment_and_trigger(
+                direction, nbn, contrib, m5
+            )
+            p4_ok, p4_reason = self._check_pillar4_option_chain(
+                direction, pcr, deep_oc, atm=atm
+            )
+            p5_ok, p5_reason = self._check_pillar5_vwap(
+                direction, fut_px, vwap_info, m5
+            )
+
+            passed_count = int(p1_ok) + int(p2_ok) + int(p3_ok) + int(p4_ok) + int(p5_ok)
+
+            # Precedence: 5 piller (all 5 pass) > any4 piller (any 4 of 5 pass); all other strategies deleted.
+            if p1_ok and p2_ok and p3_ok and p4_ok and p5_ok:
+                strat_code, strat_name, tier_rank = "5_PILLER", "5 piller", 2
+            elif passed_count >= 4:
+                strat_code, strat_name, tier_rank = "ANY4_PILLER", "any4 piller", 1
+            else:
+                continue
+
+            opt_type = "CE" if direction == "BULLISH" else "PE"
+            itm_strike = (atm - step) if direction == "BULLISH" else (atm + step)
             next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium, sec_id = self._lookup_contract_details(itm_strike, "CE", strikes)
-            delta = compute_option_delta(spot, itm_strike, "CE", dte_days=10.0)
-            sl_pts = 15.0
-            tgt_pts = 105.0  # 1:7.0 Asymmetric Risk:Reward
-            return {
-                "direction": "BULLISH",
-                "option_type": "CE",
+            premium, sec_id = self._lookup_contract_details(itm_strike, opt_type, strikes)
+            delta = compute_option_delta(spot, itm_strike, opt_type, dte_days=10.0)
+            abs_delta = max(0.50, min(0.75, abs(float(delta or 0.60))))
+            sl_fut_dist = abs(float(binfo["sl_futures_level"]) - fut_px)
+            is_bank = "BANK" in self.symbol.upper()
+            min_opt_sl = 20.0 if is_bank else 10.0
+            max_opt_sl = 60.0 if is_bank else 28.0
+            dyn_sl_pts = round(min(max_opt_sl, max(min_opt_sl, sl_fut_dist * abs_delta)), 2)
+            tgt_pts_focus = float(self.tgt or 60.0)
+            rr_focus_label = f"Dynamic SL (-{dyn_sl_pts:.1f} pts @ {binfo['sl_barrier_name']} ₹{binfo['sl_futures_level']:,.1f}) | +{tgt_pts_focus:.0f} pt Target Focus"
+
+            def _st(ok: bool, txt: str) -> str:
+                return f"{'PASS' if ok else 'SKIP'} ({txt})"
+
+            p3_display = _st(p3_ok, p3_reason)
+            sr_desc = f"Call Wall {call_wall} clear" if direction == "BULLISH" else f"Put Floor {put_floor} clear"
+            loc_desc = f"{br['mode']} @ {br['key_level_name']} ₹{br['key_level_val']:,.1f}"
+
+            candidates.append((tier_rank, {
+                "direction": direction,
+                "option_type": opt_type,
                 "strike": itm_strike,
                 "security_id": sec_id,
                 "moneyness": "ITM",
@@ -1070,163 +1306,54 @@ class HermesTraderV2:
                 "futures_symbol": self.futures_symbol,
                 "basis": basis,
                 "delta": delta,
-                "poc": poc,
-                "setup_type": "WALL_REVERSAL_FADE",
-                "risk_reward": "1:7.0",
-                "sl_points": sl_pts,
-                "tgt_points": tgt_pts,
+                "setup_type": strat_code,
+                "strategy_name": strat_name,
+                "risk_reward": rr_focus_label,
+                "sl_points": dyn_sl_pts,
+                "tgt_points": tgt_pts_focus,
+                "trigger_barrier_name": binfo["trigger_barrier_name"],
+                "trigger_barrier_level": binfo["trigger_barrier_level"],
+                "sl_barrier_name": binfo["sl_barrier_name"],
+                "sl_futures_level": binfo["sl_futures_level"],
+                "barrier_chain": binfo["barrier_chain"],
+                "target_room_pts": binfo["target_room_pts"],
+                "next_obstacle": f"{binfo['next_obstacle_name']} @ {binfo['next_obstacle_level']:,.1f}",
+                "pivot_key_level": f"{br['key_level_name']} @ {br['key_level_val']:,.1f}",
+                "break_retest_mode": br["mode"],
                 "pillars": {
-                    "Pillar_1_Direction": f"PASS (Futures 1H {h1_bias} | Reversal Fade at Put Floor {put_floor} | PCR {pcr:.2f})",
-                    "Pillar_2_Location": f"PASS (Put Floor {put_floor} | POC ₹{poc:,.1f} retained as target/reference)",
-                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1:7.0 R:R | 1 Lot ITM {itm_strike} CE | Expiry {next_expiry})",
+                    "Pillar_1_Direction": _st(p1_ok, p1_reason),
+                    "Pillar_2_Location": _st(p2_ok, p2_reason),
+                    "Pillar_3_Trigger": f"{p3_display} | 1 Lot ITM {itm_strike} {opt_type} | Expiry {next_expiry}",
+                    "Pillar_4_OptionChain": _st(p4_ok, p4_reason),
+                    "Pillar_5_VWAP": _st(p5_ok, p5_reason),
                 },
                 "gates": {
-                    "Strategy": "WALL REVERSAL (FADE PUT FLOOR — FUTURES CHART)",
-                    "Pillar 1 - Direction": f"Bullish Reversal at Put Floor {put_floor} (PCR {pcr:.2f})",
-                    "Pillar 2 - Location": f"Futures ₹{fut_px:,.1f} at Put Floor {put_floor} -> Target Futures POC ₹{poc:,.1f}",
-                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE (SL: {sl_pts} / Tgt: {tgt_pts} -> 1:7 R:R)",
-                    "TF_Bias": "REVERSAL_EXTREME", "H1_Bias": h1_bias, "News": news, "SR": f"Put Floor {put_floor}",
+                    "Strategy": strat_name,
+                    "Strategy_Code": strat_code,
+                    "Pillar 1 - Direction": _st(p1_ok, p1_reason),
+                    "Pillar 2 - Location": _st(p2_ok, p2_reason),
+                    "Pillar 3 - Alignment & Trigger": p3_display,
+                    "Pillar 4 - Option Chain": _st(p4_ok, p4_reason),
+                    "Pillar 5 - 20 EMA Chop Guard": _st(p5_ok, p5_reason),
+                    "Target_Room": f"{binfo['target_room_pts']:.1f} pts (>= {binfo['min_runway']:.0f} Pivot req) before {binfo['next_obstacle_name']}",
+                    "Trigger_Barrier": f"{binfo['trigger_barrier_name']} @ {binfo['trigger_barrier_level']:,.1f}",
+                    "SL_Barrier": f"{binfo['sl_barrier_name']} @ {binfo['sl_futures_level']:,.1f} (Dyn -{dyn_sl_pts:.1f} opt pts)",
+                    "Key_Level": f"{br['key_level_name']} @ ₹{br['key_level_val']:,.1f}",
+                    "Break_Retest": br["reason"],
+                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": sr_desc,
                     "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "At Put Floor; POC retained as target/reference", "NIFTY_BN": nbn.get("alignment"),
+                    "PCR": pcr, "Pivot_Loc": loc_desc, "VWAP": float(vwap_info.get("vwap") or 0.0),
+                    "NIFTY_BN": nbn.get("alignment"),
                     "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
                     "Delta": delta,
-                    "Contract": f"ITM ({itm_strike} CE)",
-                    "Expiry": f"Next Expiry ({next_expiry})",
-                    "Risk_Reward": f"1:7.0 (SL {sl_pts} pts / Target {tgt_pts} pts)",
-                },
-            }
-
-        # ══════════════════════════════════════════════════════════════════════
-        # 🚀 STRATEGY SETUP 2: TREND CONTINUATION ON FUTURES CHART (1:3.0 RATIO)
-        # ══════════════════════════════════════════════════════════════════════
-        # PILLAR 1: Direction (1H/15M Futures Trend + Option Chain PCR + Heavyweights + Sister Index)
-        pillar1_bull, p1_bull_reason = self._check_pillar1_direction(
-            "BULLISH", h1_bias, m15_bias, pcr, news, contrib, nbn
-        )
-
-        # PILLAR 2: Location (Option 1: 1 Value Line [POC] + Wall Clearance)
-        pillar2_bull, p2_bull_reason = self._check_pillar2_location(
-            "BULLISH", fut_px, spot, poc, call_wall, put_floor
-        )
-
-        # PILLAR 3: Trigger & Risk (5M Futures Volume Candle + 1 Lot ITM Next Expiry)
-        p3_candle_bull = (
-            m5["ema_cross"] in ("BULLISH_CROSS", "ABOVE")
-            and (45 <= m5["rsi"] <= 80)
-            and m5["pattern"] in ("STRONG_BULL_CANDLE", "BULLISH_PIN_BAR", "BULLISH_ENGULFING", "NEUTRAL", "DOJI")
-        )
-        p3_vol_bull = m5.get("vol_ratio", 1.0) >= 1.0
-        pillar3_bull = p3_candle_bull and p3_vol_bull
-
-        if pillar1_bull and pillar2_bull and pillar3_bull:
-            itm_strike = atm - step  # 1-strike ITM for CE (Strike < Spot)
-            next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium, sec_id = self._lookup_contract_details(itm_strike, "CE", strikes)
-            delta = compute_option_delta(spot, itm_strike, "CE", dte_days=10.0)
-            return {
-                "direction": "BULLISH",
-                "option_type": "CE",
-                "strike": itm_strike,
-                "security_id": sec_id,
-                "moneyness": "ITM",
-                "expiry": next_expiry,
-                "atm_reference": atm,
-                "premium": premium,
-                "spot": spot,
-                "futures_price": fut_px,
-                "futures_symbol": self.futures_symbol,
-                "basis": basis,
-                "delta": delta,
-                "poc": poc,
-                "setup_type": "TREND_CONTINUATION",
-                "risk_reward": "1:3.0",
-                "sl_points": self.sl,
-                "tgt_points": self.tgt,
-                "pillars": {
-                    "Pillar_1_Direction": f"PASS ({p1_bull_reason})",
-                    "Pillar_2_Location": f"PASS ({p2_bull_reason})",
-                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1 Lot ITM {itm_strike} CE | Expiry {next_expiry})",
-                },
-                "gates": {
-                    "Strategy": "TREND CONTINUATION (FUTURES CHART)",
-                    "Pillar 1 - Direction": p1_bull_reason,
-                    "Pillar 2 - Location": p2_bull_reason,
-                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} CE ({next_expiry})",
-                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": f"Call Wall {call_wall} clear",
-                    "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "Above/At Futures POC", "NIFTY_BN": nbn.get("alignment"),
-                    "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
-                    "Delta": delta,
-                    "Contract": f"ITM ({itm_strike} CE)",
+                    "Contract": f"ITM ({itm_strike} {opt_type})",
                     "Expiry": f"Next Expiry ({next_expiry})",
                 },
-            }
+            }))
 
-        # ══════════════════════════════════════════════════════════════════════
-        # 🔴 BEARISH SETUP ON FUTURES CHART (PUT / PE — 1:3.0 RATIO)
-        # ══════════════════════════════════════════════════════════════════════
-        # PILLAR 1: Direction (1H/15M Futures Trend + Option Chain PCR + Heavyweights + Sister Index)
-        pillar1_bear, p1_bear_reason = self._check_pillar1_direction(
-            "BEARISH", h1_bias, m15_bias, pcr, news, contrib, nbn
-        )
-
-        # PILLAR 2: Location (Option 1: 1 Value Line [POC] + Wall Clearance)
-        pillar2_bear, p2_bear_reason = self._check_pillar2_location(
-            "BEARISH", fut_px, spot, poc, call_wall, put_floor
-        )
-
-        # PILLAR 3: Trigger & Risk (5M Futures Volume Candle + 1 Lot ITM Next Expiry)
-        p3_candle_bear = (
-            m5["ema_cross"] in ("BEARISH_CROSS", "BELOW")
-            and (20 <= m5["rsi"] <= 55)
-            and m5["pattern"] in ("STRONG_BEAR_CANDLE", "BEARISH_PIN_BAR", "BEARISH_ENGULFING", "NEUTRAL", "DOJI")
-        )
-        p3_vol_bear = m5.get("vol_ratio", 1.0) >= 1.0
-        pillar3_bear = p3_candle_bear and p3_vol_bear
-
-        if pillar1_bear and pillar2_bear and pillar3_bear:
-            itm_strike = atm + step  # 1-strike ITM for PE (Strike > Spot)
-            next_expiry, strikes = self._get_target_expiry_and_chain()
-            premium, sec_id = self._lookup_contract_details(itm_strike, "PE", strikes)
-            delta = compute_option_delta(spot, itm_strike, "PE", dte_days=10.0)
-            return {
-                "direction": "BEARISH",
-                "option_type": "PE",
-                "strike": itm_strike,
-                "security_id": sec_id,
-                "moneyness": "ITM",
-                "expiry": next_expiry,
-                "atm_reference": atm,
-                "premium": premium,
-                "spot": spot,
-                "futures_price": fut_px,
-                "futures_symbol": self.futures_symbol,
-                "basis": basis,
-                "delta": delta,
-                "poc": poc,
-                "setup_type": "TREND_CONTINUATION",
-                "risk_reward": "1:3.0",
-                "sl_points": self.sl,
-                "tgt_points": self.tgt,
-                "pillars": {
-                    "Pillar_1_Direction": f"PASS ({p1_bear_reason})",
-                    "Pillar_2_Location": f"PASS ({p2_bear_reason})",
-                    "Pillar_3_Trigger": f"PASS (5M Futures {m5['pattern']} | Vol {m5['vol_ratio']}x | 1 Lot ITM {itm_strike} PE | Expiry {next_expiry})",
-                },
-                "gates": {
-                    "Strategy": "TREND CONTINUATION (FUTURES CHART)",
-                    "Pillar 1 - Direction": p1_bear_reason,
-                    "Pillar 2 - Location": p2_bear_reason,
-                    "Pillar 3 - Trigger": f"5M Futures {m5['pattern']} (Vol: {m5['vol_ratio']}x) -> 1 Lot ITM {itm_strike} PE ({next_expiry})",
-                    "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": f"Put Floor {put_floor} clear",
-                    "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
-                    "PCR": pcr, "POC_Loc": "Below/At Futures POC", "NIFTY_BN": nbn.get("alignment"),
-                    "Contributors": f"{contrib.get('advances')}G/{contrib.get('declines')}R",
-                    "Delta": delta,
-                    "Contract": f"ITM ({itm_strike} PE)",
-                    "Expiry": f"Next Expiry ({next_expiry})",
-                },
-            }
+        if candidates:
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            return candidates[0][1]
 
         return None
 
@@ -1239,26 +1366,443 @@ class HermesTraderV2:
         news: str,
         contrib: Dict[str, Any],
         nbn: Dict[str, Any],
+        pdh_pdl: Optional[Dict[str, Any]] = None,
     ) -> tuple[bool, str]:
-        """Simplified Pillar 1: 1H/15M Futures trend + PCR/News + Breadth + Sister Index."""
+        """Pillar 1: Condition 1 (PDH/PDL oppose-or-break bias OR 1H/15M TF trend) + PCR/News + Breadth + Sister Index."""
         adv = int(contrib.get("advances", 0) or 0)
         dec = int(contrib.get("declines", 0) or 0)
         n50_pts = float(contrib.get("n50_pts", 0.0) or 0.0)
         alignment = str(nbn.get("alignment", "UNKNOWN"))
+        pdh_bias = str((pdh_pdl or {}).get("bias") or "").upper()
+        use_pdh_pdl = pdh_bias in ("BULLISH", "BEARISH", "WAIT_15M", "WAIT_1H", "NEUTRAL") and (pdh_pdl or {}).get("rule") != "NO_DATA"
 
         if direction == "BULLISH":
-            trend_ok = h1_bias != "BEARISH" and m15_bias != "BEARISH" and ("BULLISH" in (h1_bias, m15_bias))
+            pdh_ok = use_pdh_pdl and (pdh_bias == "BULLISH")
+            tf_ok = h1_bias != "BEARISH" and m15_bias != "BEARISH" and ("BULLISH" in (h1_bias, m15_bias))
+            trend_ok = pdh_ok or tf_ok
             oc_ok = (pcr >= 1.05) and (news != "BEARISH")
             breadth_ok = (n50_pts >= 0.0) if (adv == 0 and dec == 0) else ((adv > dec) or (n50_pts > 0.0))
             sister_ok = alignment != "BOTH_BEARISH"
         else:
-            trend_ok = h1_bias != "BULLISH" and m15_bias != "BULLISH" and ("BEARISH" in (h1_bias, m15_bias))
+            pdh_ok = use_pdh_pdl and (pdh_bias == "BEARISH")
+            tf_ok = h1_bias != "BULLISH" and m15_bias != "BULLISH" and ("BEARISH" in (h1_bias, m15_bias))
+            trend_ok = pdh_ok or tf_ok
             oc_ok = (pcr <= 0.90) and (news != "BULLISH")
             breadth_ok = (n50_pts <= 0.0) if (adv == 0 and dec == 0) else ((dec > adv) or (n50_pts < 0.0))
             sister_ok = alignment != "BOTH_BULLISH"
 
-        reason = f"Futures 1H {h1_bias}/15M {m15_bias} | PCR {pcr:.2f} | Breadth {adv}G/{dec}R | Sister {alignment}"
+        pdh_tag = f"PDH/PDL {(pdh_pdl or {}).get('bias')} ({(pdh_pdl or {}).get('rule')})" if use_pdh_pdl else "PDH/PDL NO_DATA"
+        cond1_txt = f"{pdh_tag} | 1H {h1_bias}/15M {m15_bias}"
+        reason = f"{cond1_txt} | PCR {pcr:.2f} | Breadth {adv}G/{dec}R | Sister {alignment}"
         return (trend_ok and oc_ok and breadth_ok and sister_ok), reason
+
+    @staticmethod
+    def _check_ema20_gate(
+        direction: str,
+        fut_px: float,
+        m5: Dict[str, Any],
+        vwap_info: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Mandatory 20 EMA + Session VWAP confirmation: CE above rising 20 EMA & VWAP; PE below falling 20 EMA & VWAP."""
+        ema20 = float(m5.get("ema20") or 0.0)
+        if ema20 <= 0:
+            return False
+        ema20_prev = float(m5.get("ema20_prev") or ema20)
+        ema20_trend = str(m5.get("ema20_trend") or "").upper()
+        if not ema20_trend:
+            ema20_trend = "RISING" if ema20 > ema20_prev else ("FALLING" if ema20 < ema20_prev else "FLAT")
+
+        vwap_px = float((vwap_info or {}).get("vwap") or 0.0) if (vwap_info and (vwap_info.get("valid") or float(vwap_info.get("vwap") or 0.0) > 0)) else 0.0
+        if direction == "BULLISH":
+            vwap_ok = (fut_px > vwap_px) if vwap_px > 0 else True
+            return (fut_px > ema20) and (ema20_trend == "RISING") and vwap_ok
+        vwap_ok = (fut_px < vwap_px) if vwap_px > 0 else True
+        return (fut_px < ema20) and (ema20_trend == "FALLING") and vwap_ok
+
+    @staticmethod
+    def _check_flow_gate(direction: str, m5: Dict[str, Any]) -> tuple[bool, str]:
+        """Always trade WITH candle price-action flow (GREEN for CE, RED for PE; never counter-flow)."""
+        last = m5.get("last_candle")
+        if isinstance(last, dict) and ("open" in last) and ("close" in last):
+            o = float(last["open"])
+            c = float(last["close"])
+            if direction == "BULLISH":
+                return (c > o), f"Flow {'GREEN' if c > o else 'RED/DOJI'} (O {o:,.1f} -> C {c:,.1f})"
+            return (c < o), f"Flow {'RED' if c < o else 'GREEN/DOJI'} (O {o:,.1f} -> C {c:,.1f})"
+        return True, "Flow assumed (no candle OHLC)"
+
+    def _is_parallel_vwap_ema20(
+        self,
+        vwap_info: Optional[Dict[str, Any]],
+        m5: Dict[str, Any],
+    ) -> tuple[bool, str]:
+        """Returns (True, slope_desc) when 20 EMA is running flat/horizontal (sideways chop guard)."""
+        ema20 = float(m5.get("ema20") or 0.0)
+        if ema20 <= 0:
+            return False, "EMA20 unavailable"
+
+        sym = getattr(self, "symbol", "NIFTY").upper()
+        scale = 2.5 if "BANK" in sym else 1.0
+        ema20_d3 = m5.get("ema20_d3")
+        if ema20_d3 is not None:
+            is_flat = abs(float(ema20_d3)) < 8.0 * scale
+            return is_flat, f"EMA20 d3 {float(ema20_d3):+.2f}"
+
+        ema20_prev = float(m5.get("ema20_prev") or ema20)
+        d1 = ema20 - ema20_prev
+        is_flat = abs(d1) < 2.5 * scale
+        return is_flat, f"EMA20 d1 {d1:+.2f}"
+
+    def _check_pillar5_vwap(
+        self,
+        direction: str,
+        fut_px: float,
+        vwap_info: Optional[Dict[str, Any]],
+        m5: Dict[str, Any],
+    ) -> tuple[bool, str]:
+        """Pillar 5 (Where Not To Trade): Anti-Parallel / Flat 20 EMA Chop Guard (block when 20 EMA is flat/parallel)."""
+        ema20 = float(m5.get("ema20") or 0.0)
+        if ema20 <= 0:
+            return False, "EMA20 unavailable"
+        parallel_flat, slope_desc = self._is_parallel_vwap_ema20(vwap_info, m5)
+        flat_tag = "FLAT 20 EMA BLOCKED" if parallel_flat else "Trending 20 EMA"
+        return (not parallel_flat), f"{slope_desc} | {flat_tag}"
+
+    def _resolve_pillar2_barriers(
+        self,
+        direction: str,
+        fut_px: float,
+        sr: Dict[str, Any],
+        m5: Dict[str, Any],
+        vwap_info: Optional[Dict[str, Any]] = None,
+        key_level_val: float = 0.0,
+    ) -> Dict[str, Any]:
+        """
+        Orders active defensive barriers among Resistance/Support, 20 EMA, and Session VWAP:
+          - BEARISH (PE): overhead ceilings (nearest Resistance, EMA20, VWAP) sorted ascending.
+          - BULLISH (CE): floor supports (nearest Support, EMA20, VWAP) sorted descending.
+        Checks Pivot-based room (>= 100 pts NIFTY / >= 250 pts BANKNIFTY) from the triggered/reference
+        level to the next unbroken Pivot level (with PDH/PDL obstacle clearance). The 40-pt trigger
+        zone from that level is enforced by _assess_pivot_break_retest (no duplicate 40-pt barrier gate).
+        The 2nd distinct barrier beyond the 1st becomes the Dynamic Stop Loss level.
+        """
+        sym = getattr(self, "symbol", "NIFTY").upper()
+        is_bank = "BANK" in sym
+        touch_tol = 15.0 if is_bank else 5.0
+        loc_prox = 100.0 if is_bank else 40.0
+        min_sep = 20.0 if is_bank else 8.0
+        fallback_sl_fut = 60.0 if is_bank else 25.0
+
+        pp = float(sr.get("pp") or 0.0)
+        s1 = float(sr.get("s1") or 0.0)
+        s2 = float(sr.get("s2") or 0.0)
+        s3 = float(sr.get("s3") or 0.0)
+        s4 = float(sr.get("s4") or 0.0)
+        r1 = float(sr.get("r1") or 0.0)
+        r2 = float(sr.get("r2") or 0.0)
+        r3 = float(sr.get("r3") or 0.0)
+        r4 = float(sr.get("r4") or 0.0)
+        pdh = float(sr.get("pdh") or 0.0)
+        pdl = float(sr.get("pdl") or 0.0)
+        intraday_res = float(sr.get("intraday_res") or 0.0)
+        intraday_sup = float(sr.get("intraday_sup") or 0.0)
+        ema20 = float(m5.get("ema20") or 0.0)
+        vwap_px = float((vwap_info or {}).get("vwap") or 0.0) if ((vwap_info or {}).get("valid") or (vwap_info or {}).get("vwap")) else 0.0
+
+        named_sr = [
+            ("R4", r4), ("R3", r3), ("R2", r2), ("R1", r1), ("PDH", pdh),
+            ("PP", pp), ("PDL", pdl), ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4),
+            ("IntradayRes", intraday_res), ("IntradaySup", intraday_sup),
+        ]
+
+        barriers: List[Tuple[str, float]] = []
+        extra_sr: List[Tuple[str, float]] = []
+        if direction == "BEARISH":
+            sr_cands = [(nm, val) for nm, val in named_sr if val > 0 and nm != "IntradaySup" and val >= fut_px - touch_tol]
+            sr_cands.sort(key=lambda item: item[1])
+            if sr_cands:
+                barriers.append(sr_cands[0])
+                extra_sr = sr_cands[1:]
+            if ema20 > 0 and ema20 >= fut_px - touch_tol:
+                barriers.append(("EMA20", ema20))
+            if vwap_px > 0 and vwap_px >= fut_px - touch_tol:
+                barriers.append(("VWAP", vwap_px))
+            barriers.sort(key=lambda item: item[1])
+            all_ordered = sorted(barriers + extra_sr, key=lambda item: item[1])
+        else:
+            sr_cands = [(nm, val) for nm, val in named_sr if val > 0 and nm != "IntradayRes" and val <= fut_px + touch_tol]
+            sr_cands.sort(key=lambda item: item[1], reverse=True)
+            if sr_cands:
+                barriers.append(sr_cands[0])
+                extra_sr = sr_cands[1:]
+            if ema20 > 0 and ema20 <= fut_px + touch_tol:
+                barriers.append(("EMA20", ema20))
+            if vwap_px > 0 and vwap_px <= fut_px + touch_tol:
+                barriers.append(("VWAP", vwap_px))
+            barriers.sort(key=lambda item: item[1], reverse=True)
+            all_ordered = sorted(barriers + extra_sr, key=lambda item: item[1], reverse=True)
+
+        if not barriers:
+            fb_lvl = round(fut_px + fallback_sl_fut, 2) if direction == "BEARISH" else round(fut_px - fallback_sl_fut, 2)
+            return {
+                "precise_ok": False,
+                "barrier_prox_ok": False,
+                "reaction_ok": False,
+                "target_room_pts": 0.0,
+                "min_runway": 250.0 if is_bank else 100.0,
+                "next_obstacle_name": "NONE",
+                "next_obstacle_level": 0.0,
+                "trigger_barrier_name": "NONE",
+                "trigger_barrier_level": 0.0,
+                "dist_to_1st": 999.0,
+                "sl_barrier_name": "Fallback",
+                "sl_futures_level": fb_lvl,
+                "barrier_chain": "No defensive barrier",
+            }
+
+        b1_name, b1_val = barriers[0]
+        dist_1 = (b1_val - fut_px) if direction == "BEARISH" else (fut_px - b1_val)
+        barrier_prox_ok = dist_1 <= loc_prox
+
+        # Pivot-ladder destination room (>= 100 pts NIFTY / >= 250 pts BANKNIFTY) measured
+        # strictly on Pivot points (PP, R1..R4, S1..S4).
+        # PDH/PDL also count as destination obstacles, with reversal priority:
+        #   - If PDH reversed price, PDL has NO priority (excluded as downside obstacle).
+        #   - If PDL reversed price, PDH has NO priority (excluded as upside obstacle).
+        # Minor intraday wicks (SessionLow/IntradaySup) never block structural room.
+        min_runway = 250.0 if is_bank else 100.0
+        pd_min_room = 100.0 if is_bank else 40.0
+        rev_tol = 50.0 if is_bank else 20.0
+        sess_hi = max(float(sr.get("session_high") or 0.0), float(sr.get("high") or 0.0))
+        lo_vals = [v for v in (float(sr.get("session_low") or 0.0), float(sr.get("low") or 0.0)) if v > 0]
+        sess_lo = min(lo_vals) if lo_vals else 0.0
+        pdh_reversed = (pdh > 0 and sess_hi > 0 and sess_hi >= (pdh - rev_tol) and fut_px < (pdh - touch_tol))
+        pdl_reversed = (pdl > 0 and sess_lo > 0 and sess_lo <= (pdl + rev_tol) and fut_px > (pdl + touch_tol))
+
+        pivot_ladder = (
+            ("R4", r4), ("R3", r3), ("R2", r2), ("R1", r1),
+            ("PP", pp),
+            ("S1", s1), ("S2", s2), ("S3", s3), ("S4", s4),
+        )
+        bear_obstacles = list(pivot_ladder) + ([] if pdh_reversed else [("PDL", pdl)])
+        bull_obstacles = list(pivot_ladder) + ([] if pdl_reversed else [("PDH", pdh)])
+
+        # Reference level from which Pivot room is measured (triggered level within 40 pts, else nearest Pivot within 40 pts, else fut_px)
+        ref_px = fut_px
+        if direction == "BEARISH":
+            if key_level_val > 0 and (-touch_tol <= (key_level_val - fut_px) <= loc_prox):
+                ref_px = max(fut_px, key_level_val)
+            else:
+                near_pivs = [val for _, val in pivot_ladder if val > 0 and (-touch_tol <= (val - fut_px) <= loc_prox)]
+                if near_pivs:
+                    ref_px = min(near_pivs)
+
+            down_pivots = [(nm, val) for nm, val in pivot_ladder if 0 < val < (fut_px - touch_tol)]
+            next_pivot = max(down_pivots, key=lambda item: item[1]) if down_pivots else None
+            pivot_room_pts = (ref_px - next_pivot[1]) if next_pivot else 999.0
+
+            down_obs = [(nm, val) for nm, val in bear_obstacles if 0 < val < (fut_px - touch_tol)]
+            next_obs = max(down_obs, key=lambda item: item[1]) if down_obs else None
+            obs_room_pts = (fut_px - next_obs[1]) if next_obs else 999.0
+        else:
+            if key_level_val > 0 and (-touch_tol <= (fut_px - key_level_val) <= loc_prox):
+                ref_px = min(fut_px, key_level_val)
+            else:
+                near_pivs = [val for _, val in pivot_ladder if val > 0 and (-touch_tol <= (fut_px - val) <= loc_prox)]
+                if near_pivs:
+                    ref_px = max(near_pivs)
+
+            up_pivots = [(nm, val) for nm, val in pivot_ladder if val > (fut_px + touch_tol)]
+            next_pivot = min(up_pivots, key=lambda item: item[1]) if up_pivots else None
+            pivot_room_pts = (next_pivot[1] - ref_px) if next_pivot else 999.0
+
+            up_obs = [(nm, val) for nm, val in bull_obstacles if val > (fut_px + touch_tol)]
+            next_obs = min(up_obs, key=lambda item: item[1]) if up_obs else None
+            obs_room_pts = (next_obs[1] - fut_px) if next_obs else 999.0
+
+        pd_clear = True
+        if next_obs and next_obs[0] in ("PDH", "PDL"):
+            pd_clear = obs_room_pts >= pd_min_room
+
+        reaction_ok = (pivot_room_pts >= min_runway) and pd_clear
+        precise_ok = reaction_ok
+        room_pts = pivot_room_pts
+
+        # Next distinct barrier beyond b1 serves as Dynamic Stop Loss
+        sl_pool = all_ordered[1:]
+        b2 = next(
+            (
+                (nm, val)
+                for nm, val in sl_pool
+                if ((val - b1_val) >= min_sep if direction == "BEARISH" else (b1_val - val) >= min_sep)
+            ),
+            None,
+        )
+        if b2 is None:
+            sl_name = f"{b1_name}+Buf"
+            sl_lvl = round(b1_val + fallback_sl_fut, 2) if direction == "BEARISH" else round(b1_val - fallback_sl_fut, 2)
+        else:
+            sl_name, sl_lvl = b2[0], round(b2[1], 2)
+
+        # Deduplicate display chain cleanly while preserving barrier order
+        seen_chain: List[str] = []
+        for nm, val in barriers:
+            seen_chain.append(f"{nm} {val:,.1f}")
+        if b2 is not None and f"{sl_name} {sl_lvl:,.1f}" not in seen_chain:
+            seen_chain.append(f"{sl_name} {sl_lvl:,.1f}")
+
+        return {
+            "precise_ok": precise_ok,
+            "barrier_prox_ok": barrier_prox_ok,
+            "reaction_ok": reaction_ok,
+            "pd_clear": pd_clear,
+            "target_room_pts": round(room_pts, 1),
+            "obs_room_pts": round(obs_room_pts, 1),
+            "min_runway": min_runway,
+            "next_pivot_name": next_pivot[0] if next_pivot else "OPEN_SKY",
+            "next_pivot_level": round(next_pivot[1], 2) if next_pivot else 0.0,
+            "next_obstacle_name": next_obs[0] if next_obs else "OPEN_SKY",
+            "next_obstacle_level": round(next_obs[1], 2) if next_obs else 0.0,
+            "trigger_barrier_name": b1_name,
+            "trigger_barrier_level": round(b1_val, 2),
+            "dist_to_1st": round(dist_1, 1),
+            "sl_barrier_name": sl_name,
+            "sl_futures_level": sl_lvl,
+            "barrier_chain": " -> ".join(seen_chain),
+        }
+
+    def _assess_pivot_break_retest(
+        self,
+        direction: str,
+        fut_px: float,
+        sr: Dict[str, Any],
+        today_5m: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """
+        5-Min Pivot Key-Level Break & Retest Confirmation (no POC):
+          1. Key levels = Pivot Points (R4..R1, PP, S1..S4), PDH, PDL, and Intraday swing S/R.
+          2. BEARISH (PE): a prior 5m bar broke & closed below a key level L, followed by a
+             retest up near L and RED rejection close back below/at L (or direct RED rejection at L).
+          3. BULLISH (CE): a prior 5m bar broke & closed above a key level L, followed by a
+             retest down near L and GREEN bounce close back above/at L (or direct GREEN bounce at L).
+        """
+        if today_5m is None:
+            return {"confirmed": True, "mode": "NO_M5_SERIES", "key_level_name": "Pivot", "key_level_val": float(sr.get("pp") or 0.0), "reason": "Pivot zone only"}
+        if len(today_5m) < 2:
+            return {"confirmed": False, "mode": "WAIT_BARS", "key_level_name": "NONE", "key_level_val": 0.0, "reason": "Waiting for >= 2 intraday 5m bars"}
+
+        is_bank = "BANK" in getattr(self, "symbol", "NIFTY").upper()
+        retest_tol = 35.0 if is_bank else 15.0
+        touch_tol = 15.0 if is_bank else 5.0
+        loc_prox = 100.0 if is_bank else 40.0
+        break_margin = 5.0 if is_bank else 2.0
+
+        pivot_keys: List[Tuple[str, float]] = [
+            ("R4", float(sr.get("r4") or 0.0)),
+            ("R3", float(sr.get("r3") or 0.0)),
+            ("R2", float(sr.get("r2") or 0.0)),
+            ("R1", float(sr.get("r1") or 0.0)),
+            ("PDH", float(sr.get("pdh") or 0.0)),
+            ("PP", float(sr.get("pp") or 0.0)),
+            ("PDL", float(sr.get("pdl") or 0.0)),
+            ("S1", float(sr.get("s1") or 0.0)),
+            ("S2", float(sr.get("s2") or 0.0)),
+            ("S3", float(sr.get("s3") or 0.0)),
+            ("S4", float(sr.get("s4") or 0.0)),
+        ]
+        # Sort candidate key levels closest to current price first
+        valid_keys = [(nm, val) for nm, val in pivot_keys if val > 0]
+        valid_keys.sort(key=lambda item: abs(item[1] - fut_px))
+
+        cur = today_5m[-1]
+        prev_bar = today_5m[-2]
+        prior = today_5m[max(0, len(today_5m) - 19) : -1]
+        cur_o = float(cur.get("open") or cur.get("close") or 0.0)
+        cur_h = float(cur.get("high") or cur.get("close") or 0.0)
+        cur_l = float(cur.get("low") or cur.get("close") or 0.0)
+        cur_c = float(cur.get("close") or 0.0)
+        prev_h = float(prev_bar.get("high") or prev_bar.get("close") or 0.0)
+        prev_l = float(prev_bar.get("low") or prev_bar.get("close") or 0.0)
+
+        if direction == "BEARISH":
+            is_red = cur_c < cur_o
+            # Priority 1: Prior 5m break below Pivot key level L -> retest & RED rejection below L
+            for nm, lvl in valid_keys:
+                broke_idx = None
+                for j, bk in enumerate(prior):
+                    bk_c = float(bk.get("close") or 0.0)
+                    bk_h = float(bk.get("high") or bk_c)
+                    bk_o = float(bk.get("open") or bk_c)
+                    prev_c_ok = j > 0 and float(prior[j - 1].get("close") or 0.0) >= (lvl - touch_tol)
+                    if bk_c < (lvl - break_margin) and (bk_h >= (lvl - touch_tol) or bk_o >= (lvl - touch_tol) or prev_c_ok):
+                        broke_idx = j
+                if broke_idx is not None:
+                    retest_hi = max(cur_h, prev_h)
+                    near_on_cur = (cur_h >= lvl - retest_tol) or ((lvl - fut_px) <= loc_prox)
+                    if is_red and (retest_hi >= lvl - retest_tol) and (cur_c <= lvl + touch_tol) and near_on_cur:
+                        return {
+                            "confirmed": True,
+                            "mode": "BREAK_RETEST",
+                            "key_level_name": nm,
+                            "key_level_val": round(lvl, 2),
+                            "reason": f"5M Broke & Retested {nm} ₹{lvl:,.1f} -> RED Rejection (C ₹{cur_c:,.1f})",
+                        }
+            # Priority 2: Direct RED rejection off Pivot key level L
+            for nm, lvl in valid_keys:
+                if is_red and (cur_h >= lvl - retest_tol) and (cur_c <= lvl + touch_tol) and ((lvl - fut_px) <= loc_prox):
+                    return {
+                        "confirmed": True,
+                        "mode": "PIVOT_REJECTION",
+                        "key_level_name": nm,
+                        "key_level_val": round(lvl, 2),
+                        "reason": f"5M Direct Rejection at {nm} ₹{lvl:,.1f} (H ₹{cur_h:,.1f} -> C ₹{cur_c:,.1f})",
+                    }
+            return {
+                "confirmed": False,
+                "mode": "NO_BREAK_RETEST",
+                "key_level_name": valid_keys[0][0] if valid_keys else "NONE",
+                "key_level_val": round(valid_keys[0][1], 2) if valid_keys else 0.0,
+                "reason": "Waiting for 5M break below Pivot key level + retest RED rejection",
+            }
+
+        # BULLISH (CE): Break above Pivot key level L -> retest & GREEN bounce above L
+        is_green = cur_c > cur_o
+        for nm, lvl in valid_keys:
+            broke_idx = None
+            for j, bk in enumerate(prior):
+                bk_c = float(bk.get("close") or 0.0)
+                bk_l = float(bk.get("low") or bk_c)
+                bk_o = float(bk.get("open") or bk_c)
+                prev_c_ok = j > 0 and float(prior[j - 1].get("close") or 0.0) <= (lvl + touch_tol)
+                if bk_c > (lvl + break_margin) and (bk_l <= (lvl + touch_tol) or bk_o <= (lvl + touch_tol) or prev_c_ok):
+                    broke_idx = j
+            if broke_idx is not None:
+                retest_lo = min(cur_l, prev_l)
+                near_on_cur = (cur_l <= lvl + retest_tol) or ((fut_px - lvl) <= loc_prox)
+                if is_green and (retest_lo <= lvl + retest_tol) and (cur_c >= lvl - touch_tol) and near_on_cur:
+                    return {
+                        "confirmed": True,
+                        "mode": "BREAK_RETEST",
+                        "key_level_name": nm,
+                        "key_level_val": round(lvl, 2),
+                        "reason": f"5M Broke & Retested {nm} ₹{lvl:,.1f} -> GREEN Bounce (C ₹{cur_c:,.1f})",
+                    }
+        for nm, lvl in valid_keys:
+            if is_green and (cur_l <= lvl + retest_tol) and (cur_c >= lvl - touch_tol) and ((fut_px - lvl) <= loc_prox):
+                return {
+                    "confirmed": True,
+                    "mode": "PIVOT_BOUNCE",
+                    "key_level_name": nm,
+                    "key_level_val": round(lvl, 2),
+                    "reason": f"5M Direct Bounce at {nm} ₹{lvl:,.1f} (L ₹{cur_l:,.1f} -> C ₹{cur_c:,.1f})",
+                }
+        return {
+            "confirmed": False,
+            "mode": "NO_BREAK_RETEST",
+            "key_level_name": valid_keys[0][0] if valid_keys else "NONE",
+            "key_level_val": round(valid_keys[0][1], 2) if valid_keys else 0.0,
+            "reason": "Waiting for 5M break above Pivot key level + retest GREEN bounce",
+        }
 
     def _check_pillar2_location(
         self,
@@ -1268,10 +1812,114 @@ class HermesTraderV2:
         poc: float,
         call_wall: float,
         put_floor: float,
+        sr: Optional[Dict[str, Any]] = None,
+        m5: Optional[Dict[str, Any]] = None,
+        vwap_info: Optional[Dict[str, Any]] = None,
+        today_5m: Optional[List[Dict[str, Any]]] = None,
     ) -> tuple[bool, str]:
-        """Option 1 Pillar 2: Single value line (Futures POC) + OI Wall clearance."""
+        """
+        Pillar 2 (Pivot S/R Location & Break-Retest Confirmation — No POC):
+          1. Pivot Key Levels (PP, R1..R4, S1..S4, PDH, PDL) as Support & Resistance.
+          2. 5M Break & Retest (rejection for PE; bounce for CE).
+          3. 20 EMA & VWAP Gate: CE above rising 20 EMA & VWAP; PE below falling 20 EMA & VWAP.
+          4. OI Wall clearance (25 pts NIFTY / 75 pts BANKNIFTY) using strictly 2 max-OI levels
+             within ATM ± 5 strikes (1 Max Call OI strike + 1 Max Put OI strike).
+        """
         sym = getattr(self, "symbol", "NIFTY").upper()
         wall_clearance = 75.0 if "BANK" in sym else 25.0
+        near_sr = 100.0 if "BANK" in sym else 40.0
+
+        if sr is not None and m5 is not None:
+            pp = float(sr.get("pp") or 0.0)
+            s1 = float(sr.get("s1") or 0.0)
+            s2 = float(sr.get("s2") or 0.0)
+            s3 = float(sr.get("s3") or 0.0)
+            s4 = float(sr.get("s4") or 0.0)
+            r1 = float(sr.get("r1") or 0.0)
+            r2 = float(sr.get("r2") or 0.0)
+            r3 = float(sr.get("r3") or 0.0)
+            r4 = float(sr.get("r4") or 0.0)
+            pdh = float(sr.get("pdh") or 0.0)
+            pdl = float(sr.get("pdl") or 0.0)
+            intraday_res = float(sr.get("intraday_res") or 0.0)
+            intraday_sup = float(sr.get("intraday_sup") or 0.0)
+
+            ema20 = float(m5.get("ema20") or 0.0)
+            ema20_prev = float(m5.get("ema20_prev") or ema20)
+            ema20_trend = str(m5.get("ema20_trend") or "").upper()
+            if not ema20_trend:
+                ema20_trend = "RISING" if ema20 > ema20_prev else ("FALLING" if ema20 < ema20_prev else "FLAT")
+            ema_ok = self._check_ema20_gate(direction, fut_px, m5, vwap_info=vwap_info)
+            vwap_px_disp = float((vwap_info or {}).get("vwap") or 0.0) if (vwap_info and (vwap_info.get("valid") or float(vwap_info.get("vwap") or 0.0) > 0)) else 0.0
+            vwap_tag = (
+                f" | Fut ₹{fut_px:,.1f} {'>' if fut_px > vwap_px_disp else ('<' if fut_px < vwap_px_disp else '==')} VWAP ₹{vwap_px_disp:,.1f}"
+                if vwap_px_disp > 0
+                else ""
+            )
+            br = self._assess_pivot_break_retest(direction, fut_px, sr, today_5m=today_5m)
+            binfo = self._resolve_pillar2_barriers(
+                direction, fut_px, sr, m5, vwap_info=vwap_info,
+                key_level_val=float(br.get("key_level_val") or 0.0) if br.get("confirmed") else 0.0,
+            )
+            precise_ok = bool(binfo["precise_ok"]) and bool(br["confirmed"])
+            barrier_tag = (
+                f"{br['reason']} | Room {binfo['target_room_pts']:.0f} pts ({binfo['next_obstacle_name']}) | "
+                f"1st {binfo['trigger_barrier_name']} {binfo['trigger_barrier_level']:,.1f} "
+                f"({binfo['dist_to_1st']:+.1f} pts) -> DynSL {binfo['sl_barrier_name']} {binfo['sl_futures_level']:,.1f}"
+            )
+
+            if direction == "BULLISH":
+                loc_tags = []
+                if pp > 0 and fut_px >= pp:
+                    loc_tags.append(f"Above Pivot {pp:,.1f}")
+                if any(lvl > 0 and lvl <= fut_px <= lvl + near_sr for lvl in (s1, s2, s3, s4)):
+                    loc_tags.append("Above & Near Pivot Support")
+                if intraday_sup > 0 and intraday_sup <= fut_px <= intraday_sup + near_sr:
+                    loc_tags.append(f"Near Intraday Sup {intraday_sup:,.1f}")
+                if pdl > 0 and pdl <= fut_px <= pdl + near_sr:
+                    loc_tags.append(f"Above & Near PDL {pdl:,.1f}")
+                if pdh > 0 and fut_px >= pdh:
+                    loc_tags.append(f"Above & Near PDH {pdh:,.1f}" if fut_px <= pdh + near_sr else f"Above PDH {pdh:,.1f}")
+                if br["confirmed"] and br["mode"] in ("BREAK_RETEST", "PIVOT_BOUNCE"):
+                    loc_tags.append(f"{br['mode']} @ {br['key_level_name']}")
+                loc_ok = bool(loc_tags) and precise_ok
+                wall_dist = (call_wall - spot) if call_wall > 0 else None
+                wall_ok = (wall_dist is None) or not (0 <= wall_dist <= wall_clearance)
+                wall_desc = (
+                    f"Call Wall {int(call_wall)} clear ({wall_dist:+.0f} pts)"
+                    if wall_dist is not None
+                    else "No Call Wall cap"
+                )
+                loc_desc = ", ".join(loc_tags) if loc_tags else "No Bullish Pivot S/R/PDL/PDH zone"
+                return (loc_ok and ema_ok and wall_ok), (
+                    f"{loc_desc} | {barrier_tag} | Fut ₹{fut_px:,.1f} {'>' if fut_px > ema20 else '<='} EMA20 ₹{ema20:,.1f} ({ema20_trend}){vwap_tag} | {wall_desc}"
+                )
+
+            loc_tags = []
+            if pp > 0 and fut_px <= pp:
+                loc_tags.append(f"Below Pivot {pp:,.1f}")
+            if any(lvl > 0 and (lvl - near_sr) <= fut_px <= (lvl + 10.0) for lvl in (r1, r2, r3, r4, s1, s2, s3)):
+                loc_tags.append("Below/Near Pivot Key Level")
+            if intraday_res > 0 and (intraday_res - near_sr) <= fut_px <= (intraday_res + 10.0):
+                loc_tags.append(f"Near Intraday Res {intraday_res:,.1f}")
+            if pdh > 0 and (pdh - near_sr) <= fut_px <= pdh:
+                loc_tags.append(f"Below & Near PDH {pdh:,.1f}")
+            if pdl > 0 and fut_px <= pdl:
+                loc_tags.append(f"Below & Near PDL {pdl:,.1f}" if fut_px >= pdl - near_sr else f"Below PDL {pdl:,.1f}")
+            if br["confirmed"] and br["mode"] in ("BREAK_RETEST", "PIVOT_REJECTION"):
+                loc_tags.append(f"{br['mode']} @ {br['key_level_name']}")
+            loc_ok = bool(loc_tags) and precise_ok
+            floor_dist = (spot - put_floor) if put_floor > 0 else None
+            wall_ok = (floor_dist is None) or not (0 <= floor_dist <= wall_clearance)
+            wall_desc = (
+                f"Put Floor {int(put_floor)} clear ({floor_dist:+.0f} pts)"
+                if floor_dist is not None
+                else "No Put Floor cap"
+            )
+            loc_desc = ", ".join(loc_tags) if loc_tags else "No Bearish Pivot R/PDH/PDL zone"
+            return (loc_ok and ema_ok and wall_ok), (
+                f"{loc_desc} | {barrier_tag} | Fut ₹{fut_px:,.1f} {'<' if fut_px < ema20 else '>='} EMA20 ₹{ema20:,.1f} ({ema20_trend}){vwap_tag} | {wall_desc}"
+            )
 
         if direction == "BULLISH":
             value_ok = fut_px >= poc
@@ -1293,6 +1941,107 @@ class HermesTraderV2:
             else "No Put Floor cap"
         )
         return (value_ok and wall_ok), f"Futures ₹{fut_px:,.1f} <= POC ₹{poc:,.1f} | {wall_desc}"
+
+    @staticmethod
+    def _is_nbn_aligned(direction: str, nbn: Dict[str, Any]) -> bool:
+        alignment = str(nbn.get("alignment") or "UNKNOWN").upper()
+        return alignment == ("BOTH_BULLISH" if direction == "BULLISH" else "BOTH_BEARISH")
+
+    def _check_pillar3_alignment_and_trigger(
+        self,
+        direction: str,
+        nbn: Dict[str, Any],
+        contrib: Dict[str, Any],
+        m5: Optional[Dict[str, Any]] = None,
+    ) -> tuple[bool, str]:
+        """
+        Pillar 3 Confirmation:
+          1. NIFTY & BANKNIFTY Alignment (no divergence):
+             - BULLISH: BOTH_BULLISH (NIFTY > 0 and BANKNIFTY > 0)
+             - BEARISH: BOTH_BEARISH (NIFTY < 0 and BANKNIFTY < 0)
+          2. Major Contributors (>= 3 NIFTY and >= 3 BANKNIFTY major contributors aligned):
+             - BULLISH: n50_major_pos >= 3 and bn_major_pos >= 3
+             - BEARISH: n50_major_neg >= 3 and bn_major_neg >= 3
+        """
+        alignment = str(nbn.get("alignment") or "UNKNOWN").upper()
+        n50_pos = int(contrib.get("n50_major_pos") or 0)
+        n50_neg = int(contrib.get("n50_major_neg") or 0)
+        bn_pos = int(contrib.get("bn_major_pos") or 0)
+        bn_neg = int(contrib.get("bn_major_neg") or 0)
+
+        align_ok = self._is_nbn_aligned(direction, nbn)
+        if direction == "BULLISH":
+            contrib_ok = (n50_pos >= 3) and (bn_pos >= 3)
+            contrib_desc = f"N50 +{n50_pos}/6, BN +{bn_pos}/6"
+        else:
+            contrib_ok = (n50_neg >= 3) and (bn_neg >= 3)
+            contrib_desc = f"N50 -{n50_neg}/6, BN -{bn_neg}/6"
+
+        reason = f"NIFTY/BN {alignment} | Major {contrib_desc}"
+        return (align_ok and contrib_ok), reason
+
+    def _check_pillar4_option_chain(
+        self,
+        direction: str,
+        pcr: float,
+        deep_oc: Dict[str, Any],
+        atm: Optional[int] = None,
+    ) -> tuple[bool, str]:
+        """
+        Pillar 4 (Option Chain Buildup & PCR Confirmation):
+          - BULLISH: From ATM to 3..5 levels UP (atm .. atm + 5*step), >= 3 strikes confirm
+            bullish buildup (Put Writing / Call Buying / Short Covering / Long Unwinding on PE)
+            and bullish levels > bearish levels, PLUS PCR >= 1.05.
+          - BEARISH: From ATM to 3..5 levels DOWN (atm .. atm - 5*step), >= 3 strikes confirm
+            bearish buildup (Call Writing / Put Buying / Short Covering on PE / Long Unwinding on CE)
+            and bearish levels > bullish levels, PLUS PCR <= 0.90.
+        """
+        sym = getattr(self, "symbol", "NIFTY").upper()
+        step = 100 if "BANK" in sym else 50
+        atm_stk = int(atm or deep_oc.get("atm_strike") or 0)
+        strike_map: Dict[int, Dict[str, Any]] = deep_oc.get("strike_buildups") or {}
+
+        bull_ce_tags = ("CALL BUYING", "SHORT COVERING", "LONG BUILDUP")
+        bear_ce_tags = ("CALL WRITING", "LONG UNWINDING", "SHORT BUILDUP")
+        bull_pe_tags = ("PUT WRITING", "LONG UNWINDING")
+        bear_pe_tags = ("PUT BUYING", "SHORT COVERING")
+
+        if direction == "BULLISH":
+            target_strikes = [atm_stk + i * step for i in range(0, 6)]
+            pcr_ok = pcr >= 1.05
+        else:
+            target_strikes = [atm_stk - i * step for i in range(0, 6)]
+            pcr_ok = pcr <= 0.90
+
+        bull_levels = 0
+        bear_levels = 0
+        inspected = 0
+        for stk in target_strikes:
+            info = strike_map.get(stk) or strike_map.get(str(stk))
+            if not info:
+                continue
+            inspected += 1
+            ce_b = str(info.get("ce_buildup") or "").upper()
+            pe_b = str(info.get("pe_buildup") or "").upper()
+
+            b_score = (1 if ce_b in bull_ce_tags else 0) + (1 if pe_b in bull_pe_tags else 0)
+            s_score = (1 if ce_b in bear_ce_tags else 0) + (1 if pe_b in bear_pe_tags else 0)
+            if b_score > s_score:
+                bull_levels += 1
+            elif s_score > b_score:
+                bear_levels += 1
+
+        if direction == "BULLISH":
+            buildup_ok = (bull_levels >= 3) and (bull_levels > bear_levels)
+            zone_label = f"ATM {atm_stk}..+{5*step}"
+            buildup_desc = f"Bull {bull_levels}/6 vs Bear {bear_levels}/6 ({zone_label})"
+        else:
+            buildup_ok = (bear_levels >= 3) and (bear_levels > bull_levels)
+            zone_label = f"ATM {atm_stk}..-{5*step}"
+            buildup_desc = f"Bear {bear_levels}/6 vs Bull {bull_levels}/6 ({zone_label})"
+
+        reason = f"OC Buildup {buildup_desc} (seen {inspected}) | PCR {pcr:.2f}"
+        return (buildup_ok and pcr_ok), reason
 
     def _get_target_expiry_and_chain(self) -> tuple[str, list[dict]]:
         """Resolves next weekly expiry (skipping current week) and its option chain strikes for ITM trading."""
@@ -1388,14 +2137,17 @@ class HermesTraderV2:
         moneyness_label = decision.get("moneyness", "ITM")
         sl_points = float(decision.get("sl_points", self.sl))
         tgt_points = float(decision.get("tgt_points", self.tgt))
-        rr_label = decision.get("risk_reward", "1:3.0")
+        rr_label = decision.get("risk_reward", "Dynamic SL (60-pt Target Focus)")
+        sl_barrier_lbl = decision.get("sl_barrier_name") or "Dynamic"
+        sl_fut_lvl = float(decision.get("sl_futures_level") or 0.0)
         setup_type = decision.get("setup_type", "TREND_CONTINUATION")
+        strategy_name = decision.get("strategy_name") or setup_type
         fut_px = float(decision.get("futures_price") or analysis.get("sr", {}).get("futures_price") or decision.get("spot") or 0.0)
 
         logger.info("=" * 60)
-        logger.info(f"⚡ STEP 6 ► INSTANT EXECUTION [{setup_type}]: {inst} {decision['strike']} {decision['option_type']} ({moneyness_label} | {expiry_label})")
+        logger.info(f"⚡ STEP 6 ► INSTANT EXECUTION [{strategy_name}]: {inst} {decision['strike']} {decision['option_type']} ({moneyness_label} | {expiry_label})")
         logger.info(f"   Futures ({self.futures_symbol}): ₹{fut_px:,.2f} | Spot: ₹{decision.get('spot', 0):,.2f}")
-        logger.info(f"   Option Premium: ₹{decision['premium']:.2f} | SL: -{sl_points} pts | Target: +{tgt_points} pts | R:R: {rr_label}")
+        logger.info(f"   Option Premium: ₹{decision['premium']:.2f} | Dynamic SL: -{sl_points} pts ({sl_barrier_lbl} ₹{sl_fut_lvl:,.1f}) | Target: +{tgt_points} pts")
         logger.info("=" * 60)
 
         res = self.ocs.execute_option_chain_paper_trade(
@@ -1429,20 +2181,23 @@ class HermesTraderV2:
         if self.tele.is_configured:
             pillars = decision.get("pillars", {})
             msg = (
-                f"⚡ <b>[TRADE EXECUTED — {setup_type}]</b> ⚡\n"
+                f"⚡ <b>[TRADE EXECUTED — {strategy_name}]</b> ⚡\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 f"🎯 <b>{inst} {decision['strike']} {decision['option_type']} ({moneyness_label})</b>\n"
+                f"🧭 <b>Strategy:</b> {strategy_name}\n"
                 f"📈 Chart: <b>{self.futures_symbol}</b> @ ₹{fut_px:,.2f} | Spot: ₹{decision.get('spot', 0):,.2f}\n"
                 f"📅 Expiry: <b>{expiry_label} (Next Weekly Expiry)</b>\n"
                 f"💵 Entry: ₹{decision['premium']:.2f} | Lots: {self.lots} ({qty_val} Qty)\n"
-                f"🛡 SL: ₹{res.get('sl_price',0):.2f} (-{sl_points} pts)\n"
-                f"🚀 Target: ₹{res.get('target_price',0):.2f} (+{tgt_points} pts)\n"
-                f"⚖ <b>Risk:Reward = {rr_label}</b> | 🆔 <code>{trade_id}</code>\n"
+                f"🛡 Dynamic SL: ₹{res.get('sl_price',0):.2f} (-{sl_points} pts | {sl_barrier_lbl} ₹{sl_fut_lvl:,.1f})\n"
+                f"🚀 Target: ₹{res.get('target_price',0):.2f} (+{tgt_points} pts Focus)\n"
+                f"⚖ <b>Mode:</b> {rr_label} | 🆔 <code>{trade_id}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🏆 <b>3-Pillar Institutional Checklist:</b>\n"
+                f"🏆 <b>5-Pillar Institutional Checklist:</b>\n"
                 f"1️⃣ <b>Direction:</b> {pillars.get('Pillar_1_Direction', 'PASS')}\n"
                 f"2️⃣ <b>Location:</b> {pillars.get('Pillar_2_Location', 'PASS')}\n"
-                f"3️⃣ <b>Trigger:</b> {pillars.get('Pillar_3_Trigger', 'PASS')}\n"
+                f"3️⃣ <b>Trigger &amp; Alignment:</b> {pillars.get('Pillar_3_Trigger', 'PASS')}\n"
+                f"4️⃣ <b>Option Chain:</b> {pillars.get('Pillar_4_OptionChain', 'PASS')}\n"
+                f"5️⃣ <b>20 EMA Chop Guard:</b> {pillars.get('Pillar_5_VWAP', 'PASS')}\n"
                 f"⏰ {now_ist}"
             )
             self.tele.send_message(msg)
@@ -1613,55 +2368,64 @@ class HermesTraderV2:
             exit_fut = round(exit_spot + float(sr.get("basis") or 0.0), 2)
 
         # 1. Fetch & Render Futures 5M Chart (Today's Session)
-        fut_raw = fetch_candles(self.futures_symbol, "5m", 120)
-        fut_session = [
-            c for c in fut_raw
-            if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == date_folder
-        ] or fut_raw[-50:]
-        if exit_res and fut_session and exit_hhmm:
-            matched_exit_bars = [c for c in fut_session if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%H:%M") <= exit_hhmm]
-            if matched_exit_bars:
-                exit_fut = float(matched_exit_bars[-1]["close"])
+        try:
+            fut_raw = fetch_candles(self.futures_symbol, "5m", 120) or []
+            fut_session = [
+                c for c in fut_raw
+                if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == date_folder
+            ] or fut_raw[-50:]
+            if exit_res and fut_session and exit_hhmm:
+                matched_exit_bars = [c for c in fut_session if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%H:%M") <= exit_hhmm]
+                if matched_exit_bars:
+                    exit_fut = float(matched_exit_bars[-1]["close"])
 
-        fut_refs = [
-            (sr.get("pp"), "Futures PP", "#f59e0b", ":"),
-            (decision.get("poc") or vp.get("poc"), "Futures POC", "#c084fc", "-."),
-        ]
-        self._render_candlestick_png(
-            candles=fut_session,
-            out_path=fut_chart_path,
-            title=f"{self.futures_symbol} (Futures 5M Chart) — Entry & Levels ({date_folder})",
-            entry_price=fut_entry,
-            entry_hhmm=entry_hhmm,
-            exit_price=exit_fut,
-            exit_hhmm=exit_hhmm,
-            ref_lines=fut_refs,
-        )
+            fut_refs = [
+                (sr.get("pp"), "Futures PP", "#f59e0b", ":"),
+                ((analysis.get("vwap") or {}).get("vwap"), "Session VWAP", "#c084fc", "-."),
+                (decision.get("sl_futures_level"), f"Dyn SL ({decision.get('sl_barrier_name', 'Barrier')})", "#ef4444", "--"),
+            ]
+            if fut_session:
+                self._render_candlestick_png(
+                    candles=fut_session,
+                    out_path=fut_chart_path,
+                    title=f"{self.futures_symbol} (Futures 5M Chart) — Entry & Levels ({date_folder})",
+                    entry_price=fut_entry,
+                    entry_hhmm=entry_hhmm,
+                    exit_price=exit_fut,
+                    exit_hhmm=exit_hhmm,
+                    ref_lines=fut_refs,
+                )
+        except Exception as e:
+            logger.warning(f"Futures chart render skipped for {trade_id}: {e}")
 
         # 2. Fetch & Render Executed Option Strike (CE or PE) 5M Chart
-        opt_raw = self.ocs.fetch_option_intraday_candles(
-            self.symbol, strike, opt, expiry=expiry_str, interval="5m", days=2, security_id=sec_id or None
-        )
-        opt_session = [
-            c for c in opt_raw
-            if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == date_folder
-        ] or opt_raw[-50:]
-        sl_p = float(exec_res.get("sl_price", 0))
-        tgt_p = float(exec_res.get("target_price", 0))
-        opt_refs = [
-            (sl_p, "SL", "#ef4444", ":"),
-            (tgt_p, "Target", "#22c55e", ":"),
-        ]
-        self._render_candlestick_png(
-            candles=opt_session,
-            out_path=opt_chart_path,
-            title=f"{inst_short} {strike} {opt} ({expiry_str} Option 5M Chart) — {trade_id}",
-            entry_price=float(decision["premium"]),
-            entry_hhmm=entry_hhmm,
-            exit_price=exit_prem,
-            exit_hhmm=exit_hhmm,
-            ref_lines=opt_refs,
-        )
+        sl_p = float(exec_res.get("sl_price") or 0)
+        tgt_p = float(exec_res.get("target_price") or 0)
+        try:
+            opt_raw = self.ocs.fetch_option_intraday_candles(
+                self.symbol, strike, opt, expiry=expiry_str, interval="5m", days=2, security_id=sec_id or None
+            ) or []
+            opt_session = [
+                c for c in opt_raw
+                if datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%Y-%m-%d") == date_folder
+            ] or opt_raw[-50:]
+            opt_refs = [
+                (sl_p, "SL", "#ef4444", ":"),
+                (tgt_p, "Target", "#22c55e", ":"),
+            ]
+            if opt_session:
+                self._render_candlestick_png(
+                    candles=opt_session,
+                    out_path=opt_chart_path,
+                    title=f"{inst_short} {strike} {opt} ({expiry_str} Option 5M Chart) — {trade_id}",
+                    entry_price=float(decision["premium"]),
+                    entry_hhmm=entry_hhmm,
+                    exit_price=exit_prem,
+                    exit_hhmm=exit_hhmm,
+                    ref_lines=opt_refs,
+                )
+        except Exception as e:
+            logger.warning(f"Option chart render skipped for {trade_id}: {e}")
 
         # 3. Generate Comprehensive PDF exclusively in d:/AI_Trading/reports/<YYYY-MM-DD>/trade_reports/
         target_dir = get_date_reports_dir(date_folder, "trade_reports")
@@ -1686,42 +2450,59 @@ class HermesTraderV2:
             moneyness_str = decision.get("moneyness", "ITM")
             rr_label = decision.get("risk_reward", "1:3.0")
             setup_type = decision.get("setup_type", "TREND_CONTINUATION")
+            strategy_name = str(decision.get("strategy_name") or decision.get("gates", {}).get("Strategy") or setup_type)
             sl_points = float(decision.get("sl_points", self.sl))
             tgt_points = float(decision.get("tgt_points", self.tgt))
-            trade_status = f"CLOSED ({exit_res.exit_reason.value})" if exit_res else "OPEN (ACTIVE)"
+            exit_reason_val = (
+                getattr(getattr(exit_res, "exit_reason", None), "value", getattr(exit_res, "exit_reason", "CLOSED"))
+                if exit_res
+                else None
+            )
+            trade_status = f"CLOSED ({exit_reason_val})" if exit_res else "OPEN (ACTIVE)"
 
             els.append(Paragraph(f"Trade Execution Report ({self.futures_symbol} -> {strike} {opt} {moneyness_str})", st_title))
             els.append(Paragraph(
-                f"Trade ID: <b>{trade_id}</b> | Setup: <b>{setup_type} ({rr_label} R:R)</b> | "
+                f"Strategy: <b>{strategy_name}</b> | Trade ID: <b>{trade_id}</b> | Setup: <b>{setup_type} ({rr_label} R:R)</b> | "
                 f"Expiry: <b>{expiry_str}</b> | Status: <b>{trade_status}</b>",
                 st_small,
             ))
             els.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#0284c7"), spaceAfter=7))
 
             # 1. Executive Summary
+            from xml.sax.saxutils import escape as _xml_escape
             els.append(Paragraph("1. Trade Executive Summary &amp; Futures Chart Confirmation:", st_h2))
             els.append(Paragraph(
-                f"<b>Primary Chart Signal ({self.futures_symbol}):</b> Futures traded at <b>Rs. {fut_entry:,.2f}</b> (Spot: Rs. {decision.get('spot', 0):,.2f}, Basis: {sr.get('basis', 0):+.2f}), "
-                f"aligned with 1H <b>{bias.get('timeframes',{}).get('1H',{}).get('bias','NEUTRAL')}</b> trend, Futures Central Pivot (<b>{sr.get('pp', 0):,.2f}</b>), and Futures POC (<b>{decision.get('poc', 0):,.2f}</b>). "
-                f"5M Futures candle confirmed <b>{m5.get('pattern','CANDLE')}</b> with <b>{m5.get('vol_ratio', 1.0)}x</b> volume ratio and Option Chain PCR <b>{sr.get('pcr', 1.0):.2f}</b>, "
+                f"<b>Active Strategy:</b> <b>{strategy_name}</b> | "
+                f"<b>Primary Chart Signal ({self.futures_symbol}):</b> Futures traded at <b>Rs. {fut_entry:,.2f}</b> (Spot: Rs. {float(decision.get('spot') or 0):,.2f}, Basis: {float(sr.get('basis') or 0):+.2f}), "
+                f"aligned with 1H <b>{bias.get('timeframes',{}).get('1H',{}).get('bias','NEUTRAL')}</b> trend, Futures Central Pivot (<b>{float(sr.get('pp') or 0):,.2f}</b>), and Pivot Key Level (<b>{_xml_escape(str(decision.get('pivot_key_level') or 'Pivot'))}</b>). "
+                f"5M Futures candle confirmed <b>{m5.get('pattern','CANDLE')}</b> with Session VWAP (<b>Rs. {float((analysis.get('vwap') or {}).get('vwap') or 0):,.2f}</b>) and Option Chain PCR <b>{float(sr.get('pcr') or 1.0):.2f}</b>, "
                 f"triggering <b>1 Lot ITM {strike} {opt}</b> (Expiry {expiry_str}) at <b>{entry_ist_str}</b>.",
                 st_body,
             ))
             els.append(Spacer(1, 5))
 
             # 2. Execution Timing, Prices, Spot & Futures Levels Table
-            exit_prem_txt = f"Rs. {exit_prem:.2f} ({exit_res.exit_reason.value})" if exit_res else "OPEN (Live Tracking)"
+            exit_prem_txt = f"Rs. {exit_prem:.2f} ({exit_reason_val})" if exit_res else "OPEN (Live Tracking)"
             exit_fut_txt = f"Rs. {exit_fut:,.2f}" if exit_fut else "--"
             exit_spot_txt = f"Rs. {exit_spot:,.2f}" if exit_spot else "--"
+            if exit_res:
+                net_pnl_val = float(getattr(exit_res, "net_pnl", 0.0) or 0.0)
+                pnl_pct_val = float(getattr(exit_res, "pnl_pct", 0.0) or 0.0)
+                pnl_txt = f"Rs. {net_pnl_val:+,.2f} ({pnl_pct_val:+.1f}%) [{exit_reason_val}]"
+            else:
+                pnl_txt = "OPEN (Live Tracking)"
+            lots_val = int(exec_res.get("lots") or getattr(exit_res, "lots", 0) or self.lots)
+            qty_val = int(exec_res.get("qty") or getattr(exit_res, "qty", 0) or (lots_val * 65))
             tbl = [
-                ["Option Contract", f"{inst_short} {strike} {opt} ({moneyness_str})", "Futures Chart", f"{self.futures_symbol} (Basis {sr.get('basis',0):+.2f})"],
-                ["Expiry / Qty", f"{expiry_str} | {self.lots} Lot ({self.lots*65} Qty)", "Moneyness / Delta", f"{moneyness_str} (Delta ~{decision.get('delta', 0.62):.2f})"],
+                ["Strategy Name", strategy_name, "Setup Code / R:R", f"{setup_type} ({rr_label})"],
+                ["Option Contract", f"{inst_short} {strike} {opt} ({moneyness_str})", "Futures Chart", f"{self.futures_symbol} (Basis {float(sr.get('basis') or 0):+.2f})"],
+                ["Expiry / Qty", f"{expiry_str} | {lots_val} Lot ({qty_val} Qty)", "Moneyness / Delta", f"{moneyness_str} (Delta ~{float(decision.get('delta') or 0.62):.2f})"],
                 ["Entry Time (IST)", entry_ist_str, "Exit Time (IST)", exit_time_ist or "OPEN"],
-                ["Entry Option Price", f"Rs. {decision['premium']:.2f}", "Exit Option Price", exit_prem_txt],
-                ["Entry Spot Price", f"Rs. {decision.get('spot', 0):,.2f}", "Exit Spot Price", exit_spot_txt],
+                ["Entry Option Price", f"Rs. {float(decision['premium']):.2f}", "Exit Option Price", exit_prem_txt],
+                ["Entry Spot Price", f"Rs. {float(decision.get('spot') or 0):,.2f}", "Exit Spot Price", exit_spot_txt],
                 ["Entry Futures Price", f"Rs. {fut_entry:,.2f}", "Exit Futures Price", exit_fut_txt],
                 ["Stop Loss / Target", f"Rs. {sl_p:.2f} (-{sl_points:.0f}) / Rs. {tgt_p:.2f} (+{tgt_points:.0f})", "Net P&L / Status", pnl_txt],
-                ["Futures Pivots", f"S1: {sr.get('s1',0):,.1f} | PP: {sr.get('pp',0):,.1f} | R1: {sr.get('r1',0):,.1f}", "Futures VP (POC/VA)", f"POC: {decision.get('poc',0):,.1f} | {vp.get('val',0):,.1f}-{vp.get('vah',0):,.1f}"],
+                ["Futures Pivots", f"S1: {float(sr.get('s1') or 0):,.1f} | PP: {float(sr.get('pp') or 0):,.1f} | R1: {float(sr.get('r1') or 0):,.1f}", "Key Level & VWAP", f"{decision.get('pivot_key_level') or '--'} | VWAP: {float((analysis.get('vwap') or {}).get('vwap') or 0):,.1f}"],
             ]
             t = Table(tbl, colWidths=[105, 160, 105, 160])
             t.setStyle(TableStyle([
@@ -1739,30 +2520,46 @@ class HermesTraderV2:
 
             # 3. Chart 1: Futures Chart
             if fut_chart_path.exists():
-                img_f = PILImage.open(fut_chart_path)
-                asp_f = img_f.height / img_f.width
-                els.append(Paragraph(f"2. Futures Chart ({self.futures_symbol} — Entry, Exit, PP &amp; POC Levels):", st_h2))
-                els.append(RLImage(str(fut_chart_path), width=525, height=min(220, 525 * asp_f)))
-                els.append(Spacer(1, 5))
+                try:
+                    img_f = PILImage.open(fut_chart_path)
+                    asp_f = img_f.height / max(1, img_f.width)
+                    els.append(Paragraph(f"2. Futures Chart ({self.futures_symbol} — Entry, Exit, PP, VWAP &amp; Dyn SL Levels):", st_h2))
+                    els.append(RLImage(str(fut_chart_path), width=525, height=min(220, 525 * asp_f)))
+                    els.append(Spacer(1, 5))
+                except Exception as img_err:
+                    logger.warning(f"Futures chart embed skipped for {trade_id}: {img_err}")
 
             # 4. Chart 2: Executed Option Strike Chart (CE or PE)
             if opt_chart_path.exists():
-                img_o = PILImage.open(opt_chart_path)
-                asp_o = img_o.height / img_o.width
-                els.append(Paragraph(f"3. Executed Option Strike Chart ({inst_short} {strike} {opt} — Entry, SL, Target &amp; Exit):", st_h2))
-                els.append(RLImage(str(opt_chart_path), width=525, height=min(220, 525 * asp_o)))
-                els.append(Spacer(1, 5))
+                try:
+                    img_o = PILImage.open(opt_chart_path)
+                    asp_o = img_o.height / max(1, img_o.width)
+                    els.append(Paragraph(f"3. Executed Option Strike Chart ({inst_short} {strike} {opt} — Entry, SL, Target &amp; Exit):", st_h2))
+                    els.append(RLImage(str(opt_chart_path), width=525, height=min(220, 525 * asp_o)))
+                    els.append(Spacer(1, 5))
+                except Exception as img_err:
+                    logger.warning(f"Option chart embed skipped for {trade_id}: {img_err}")
 
             # 5. Confirmation Matrix (All Factors that Confirmed This Trade)
-            els.append(Paragraph("4. Complete Trade Confirmation Matrix (3-Pillar Institutional Checklist):", st_h2))
+            st_tbl = ParagraphStyle("TBL", parent=styles["Normal"], fontName="Helvetica", fontSize=7.4, leading=9.5, textColor=colors.HexColor("#1e293b"))
+            pillars_map = decision.get("pillars") or {}
+            def _p_status(key: str) -> str:
+                v = str(pillars_map.get(key) or "PASS")
+                return "SKIP" if v.startswith("SKIP") else "PASS"
+
+            def _p_cell(txt: str) -> Paragraph:
+                return Paragraph(_xml_escape(str(txt)), st_tbl)
+
+            els.append(Paragraph(f"4. Complete 5-Pillar Confirmation Matrix ({_xml_escape(strategy_name)}):", st_h2))
+            vwap_val = float((analysis.get("vwap") or {}).get("vwap") or (decision.get("gates") or {}).get("VWAP") or 0.0)
             det_rows = [
                 ["Confirmation Factor", "Observed Value", "Status", "Confirmation Reason"],
-                ["1H / 15M Futures Trend", f"1H: {bias.get('timeframes',{}).get('1H',{}).get('bias','--')} | 15M: {bias.get('timeframes',{}).get('15M',{}).get('bias','--')}", "PASS", "Higher-TF Futures order flow aligned with trade direction."],
-                ["Futures 5M Trigger", f"{m5.get('pattern','--')} | Vol {m5.get('vol_ratio',1.0)}x | RSI {m5.get('rsi','--')}", "PASS", f"EMA9 ({m5.get('ema9',0):,.1f}) vs EMA20 ({m5.get('ema20',0):,.1f}) = {m5.get('ema_cross','--')}."],
-                ["Futures POC & Wall Clearance", f"Fut {fut_entry:,.1f} | POC {decision.get('poc',0):,.1f} | Wall {sr.get('max_ce_strike',0)} / Floor {sr.get('max_pe_strike',0)}", "PASS", "Futures aligned with session POC with OI wall clearance."],
-                ["Option Chain PCR & OI", f"PCR {sr.get('pcr',0):.2f} | Wall {sr.get('max_ce_strike',0)} / Floor {sr.get('max_pe_strike',0)}", "PASS", f"Max Pain {sr.get('max_pain',0)} | {sr.get('sentiment','CONFIRMED')}."],
-                ["Heavyweights & Sister", f"{contrib.get('advances',0)}G/{contrib.get('declines',0)}R | {nbn.get('alignment','ALIGNED')}", "PASS", f"Leaders: {', '.join(contrib.get('top_gainers', [])[:2]) or 'Aligned'}."],
-                ["Contract & Risk Cap", f"1 Lot ITM {strike} {opt} ({expiry_str}) | {rr_label}", "PASS", "Next weekly expiry + 15-pt trailing SL + Rs. 2,000 daily loss cap."],
+                ["Pillar 1: Direction", _p_cell(f"PDH/PDL {(analysis.get('pdh_pdl') or {}).get('bias', bias.get('overall_bias','--'))} | PCR {float(sr.get('pcr') or 0):.2f}"), _p_status("Pillar_1_Direction"), _p_cell(str(pillars_map.get("Pillar_1_Direction") or "Direction confirmed."))],
+                ["Pillar 2: Location, 20 EMA & VWAP", _p_cell(f"Fut {fut_entry:,.1f} | EMA20 {float(m5.get('ema20') or 0):,.1f} ({m5.get('ema20_trend','--')}) | VWAP {vwap_val:,.1f}"), _p_status("Pillar_2_Location"), _p_cell(str(pillars_map.get("Pillar_2_Location") or "Location confirmed."))],
+                ["Pillar 3: NIFTY/BN & Drivers", _p_cell(f"{nbn.get('alignment','--')} | N50 +{contrib.get('n50_major_pos',0)}/-{contrib.get('n50_major_neg',0)} BN +{contrib.get('bn_major_pos',0)}/-{contrib.get('bn_major_neg',0)}"), _p_status("Pillar_3_Trigger"), _p_cell(f"5M {m5.get('pattern','--')} Vol {m5.get('vol_ratio',1.0)}x | RSI {m5.get('rsi','--')}.")],
+                ["Pillar 4: Option Chain", _p_cell(f"PCR {float(sr.get('pcr') or 0):.2f} | Wall {sr.get('max_ce_strike',0)} / Floor {sr.get('max_pe_strike',0)}"), _p_status("Pillar_4_OptionChain"), _p_cell(str(pillars_map.get("Pillar_4_OptionChain") or f"Max Pain {sr.get('max_pain',0)}"))],
+                ["Pillar 5: 20 EMA Chop Guard", _p_cell(f"EMA20 {float(m5.get('ema20') or 0):,.1f} (d3 {float(m5.get('ema20_d3') or 0):+.2f})"), _p_status("Pillar_5_VWAP"), _p_cell(str(pillars_map.get("Pillar_5_VWAP") or "Anti-parallel 20 EMA chop guard."))],
+                ["Contract & Risk Cap", _p_cell(f"1 Lot ITM {strike} {opt} ({expiry_str}) | {rr_label}"), "PASS", _p_cell(f"{strategy_name} | Next weekly expiry + 15-pt trailing SL + Rs. 2,000 cap.")],
             ]
             dt_table = Table(det_rows, colWidths=[105, 160, 45, 220])
             dt_table.setStyle(TableStyle([
@@ -1795,7 +2592,23 @@ class HermesTraderV2:
                             f"📄 PDF: <code>{pdf_name}</code>",
                 )
         except Exception as e:
-            logger.warning(f"PDF generation error: {e}")
+            logger.exception(f"PDF generation error for {trade_id}: {e}")
+            try:
+                from reportlab.lib.pagesizes import A4
+                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+                from reportlab.lib.styles import getSampleStyleSheet
+                fb_doc = SimpleDocTemplate(pdf_path, pagesize=A4)
+                fb_styles = getSampleStyleSheet()
+                fb_doc.build([
+                    Paragraph(f"Trade Execution Report - {inst_short} {strike} {opt} ({trade_id})", fb_styles["Heading2"]),
+                    Paragraph(f"Strategy: {decision.get('strategy_name') or decision.get('setup_type', 'TREND_CONTINUATION')}", fb_styles["Normal"]),
+                    Spacer(1, 8),
+                    Paragraph(f"Entry: {entry_ist_str} @ Rs. {float(decision.get('premium') or 0):.2f} | Spot: Rs. {float(decision.get('spot') or 0):,.2f}", fb_styles["Normal"]),
+                    Paragraph(f"Exit: {exit_time_ist or 'OPEN'} | Status: {pnl_txt if 'pnl_txt' in locals() else 'RECORDED'}", fb_styles["Normal"]),
+                ])
+                logger.warning(f"📄 Fallback summary PDF saved after rich-PDF error: {pdf_path}")
+            except Exception as fb_err:
+                logger.error(f"Fallback PDF generation also failed for {trade_id}: {fb_err}")
 
     # ── Live Session Loop ─────────────────────────────────────────────────────
     def run_live(self, scan_interval: int = 15):
@@ -1803,6 +2616,8 @@ class HermesTraderV2:
         logger.info("🚀" * 20)
         logger.info("  HERMES AUTONOMOUS TRADER v2.0 — LIVE SESSION STARTED")
         logger.info(f"  Futures Chart: {self.futures_symbol} | Option Index: {self.symbol} | SL: {self.sl} pts | Target: {self.tgt} pts")
+        rev_tag = "ENABLED" if getattr(self, "enable_reversal", False) else "DISABLED"
+        logger.info(f"  Active Mode: DAY TRADE ONLY (Setup A Trend Continuation 1:3 R:R) | Setup B Reversal: {rev_tag} | Swing: DISABLED")
         logger.info("  Strategy: Futures Price Action + Multi-TF S/R + Futures Volume + Option Chain + News")
         logger.info("🚀" * 20)
 
@@ -1835,6 +2650,33 @@ class HermesTraderV2:
                                         ctx["decision"],
                                         ctx["analysis"],
                                         ctx["exec_res"],
+                                        exit_res=res,
+                                    )
+                                else:
+                                    fallback_decision = {
+                                        "strike": getattr(res, "strike", 0),
+                                        "option_type": getattr(res, "option_type", "CE"),
+                                        "expiry": getattr(pos, "expiry", "Next Expiry"),
+                                        "security_id": getattr(pos, "security_id", ""),
+                                        "spot": getattr(res, "entry_spot", 0.0),
+                                        "premium": getattr(res, "entry_premium", 0.0),
+                                        "entry_time_ist": getattr(res, "entry_time", ""),
+                                        "moneyness": "ITM",
+                                        "setup_type": getattr(res, "rule_name", "AUTONOMOUS"),
+                                        "sl_points": self.sl,
+                                        "tgt_points": self.tgt,
+                                    }
+                                    fallback_exec = {
+                                        "sl_price": getattr(pos, "sl_price", 0.0),
+                                        "target_price": getattr(pos, "target_price", 0.0),
+                                        "lots": getattr(res, "lots", self.lots),
+                                        "qty": getattr(res, "qty", self.lots * 65),
+                                    }
+                                    self._generate_report(
+                                        getattr(res, "trade_id", "EXIT"),
+                                        fallback_decision,
+                                        {},
+                                        fallback_exec,
                                         exit_res=res,
                                     )
                             self._active_trade_context = None
@@ -1896,7 +2738,7 @@ class HermesTraderV2:
                                 logger.info(f"   ✓ {gname}: {gval}")
                             self.execute(decision, analysis)
                     else:
-                        logger.info("⏳ No confluence. All 5 gates did not align. Waiting...")
+                        logger.info("⏳ No confluence. Neither 5 piller nor any4 piller aligned. Waiting...")
                         logger.info("━" * 60)
 
                     time.sleep(scan_interval)

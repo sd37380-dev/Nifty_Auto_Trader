@@ -462,16 +462,9 @@ class TradeIntelligenceReportService:
         at_call_wall = (call_wall_strike > 0) and (0 <= dist_to_call_wall <= 25 or abs(spot_ref - call_wall_strike) <= 20)
         at_put_floor = (put_floor_strike > 0) and (0 <= dist_to_put_floor <= 25 or abs(spot_ref - put_floor_strike) <= 20)
 
-        # Setup B Status
-        if at_call_wall:
-            setup_b_status = "TRIGGER_WATCH (At Call Wall ➔ Ready to Fade)"
-            setup_b_reason = f"Spot is within {dist_to_call_wall:.1f} pts of Max Call OI Wall {call_wall_strike}. Watching for 5M upper rejection wick (≥50%) to buy 1 Lot ITM PE targeting POC ₹{poc_val:,.1f} (1:7.0 R:R)."
-        elif at_put_floor:
-            setup_b_status = "TRIGGER_WATCH (At Put Floor ➔ Ready to Fade)"
-            setup_b_reason = f"Spot is within {dist_to_put_floor:.1f} pts of Max Put OI Floor {put_floor_strike}. Watching for 5M lower rejection wick (≥50%) to buy 1 Lot ITM CE targeting POC ₹{poc_val:,.1f} (1:7.0 R:R)."
-        else:
-            setup_b_status = "MONITORING (Between Walls)"
-            setup_b_reason = f"Spot ₹{spot_ref:,.1f} is between Call Wall {call_wall_strike} (+{dist_to_call_wall:.1f} pts) and Put Floor {put_floor_strike} (-{dist_to_put_floor:.1f} pts). Reversal fade triggers upon boundary tests."
+        # Setup B Status (Disabled in Day-Trade-Only Mode)
+        setup_b_status = "DISABLED (Day-Trade-Only Mode)"
+        setup_b_reason = f"Wall Reversal Fade strategy is disabled. Spot ₹{spot_ref:,.1f} vs Call Wall {call_wall_strike} / Put Floor {put_floor_strike} is tracked only for Setup A OI wall clearance."
 
         # Setup A Status (Evaluated on Futures price vs Futures PP when available)
         fut_ref = float(sr_nifty.get("futures_price") or spot_ref)
@@ -508,7 +501,7 @@ class TradeIntelligenceReportService:
             f"{'Bearish Call-Writing Dominance' if pcr_val < 0.90 else ('Bullish Put-Writing Floor' if pcr_val > 1.05 else 'Balanced Neutral')} regime. "
             f"The primary institutional resistance ceiling stands at <b>{call_wall_strike}</b> ({call_wall_oi:,} OI), while major institutional support anchors at <b>{put_floor_strike}</b> ({put_floor_oi:,} OI). "
             f"Market breadth is {breadth_status} with {advances} advances vs {declines} declines. "
-            f"<b>Tactical Directive for Next {self.interval_label}:</b> Engine maintains active dual-scanning mode — ready to execute <b>Setup B (1:7.0 Wall Reversal Fade)</b> if spot rejects at boundaries with a ≥50% wick, or <b>Setup A (1:3.0 Trend Continuation)</b> upon validated 5M volume expansion holding outside wholesale pivot levels. Strictly 1 Lot ITM Next Weekly Expiry with ₹2,000 risk cap enforced."
+            f"<b>Tactical Directive for Next {self.interval_label}:</b> Engine operates in <b>Day-Trade-Only Mode</b> (Reversal Fade &amp; Swing disabled) — scanning exclusively for <b>Setup A (1:3.0 Trend Continuation)</b> upon validated 5M volume expansion aligned with 1H/15M trend, POC value, and OI wall clearance. Strictly 1 Lot ITM Next Weekly Expiry with ₹2,000 risk cap enforced."
         )
 
         base_stem = f"Market_Bulletin_{date_str}_{hhmm_safe}_IST"

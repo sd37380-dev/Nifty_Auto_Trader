@@ -860,6 +860,40 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     color: #fbbf24;
     box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
   }
+  @keyframes biasBlinkAnim {
+    0%, 100% { opacity: 1; transform: scale(1.02); }
+    50% { opacity: 0.38; transform: scale(0.98); }
+  }
+  .bias-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.69rem;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+    animation: biasBlinkAnim 1.1s ease-in-out infinite;
+  }
+  .bias-pill-bull {
+    background: rgba(16, 185, 129, 0.24);
+    border: 1px solid rgba(16, 185, 129, 0.85);
+    color: #34d399;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
+  }
+  .bias-pill-bear {
+    background: rgba(239, 68, 68, 0.24);
+    border: 1px solid rgba(239, 68, 68, 0.85);
+    color: #f87171;
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.4);
+  }
+  .bias-pill-sideways {
+    background: rgba(245, 158, 11, 0.24);
+    border: 1px solid rgba(245, 158, 11, 0.85);
+    color: #fbbf24;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.4);
+  }
 
   /* Multi-Function Tab & Sub-Nav Styling */
   .swing-subtab {
@@ -1017,7 +1051,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <!-- NIFTY Futures Live Chart Sync Strip -->
       <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-          <span id="live-sync-nifty-title" style="font-weight: 800; font-size: 0.86rem; color: #60a5fa; white-space: nowrap;">⚡ NIFTY DEC FUT (LIVE)</span>
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span id="live-sync-nifty-title" style="font-weight: 800; font-size: 0.86rem; color: #60a5fa; white-space: nowrap;">⚡ NIFTY DEC FUT (LIVE)</span>
+            <span id="live-sync-nifty-bias" class="bias-pill bias-pill-sideways" title="Live Pillar 1 Bias">↔ SIDEWAYS</span>
+          </div>
           <div style="text-align: right; white-space: nowrap;">
             <strong id="live-sync-nifty-close" style="font-size: 1.12rem; color: var(--text-primary);">₹--</strong>
             <span id="live-sync-nifty-change" style="font-size: 0.74rem; font-weight: 700; margin-left: 4px;">--</span>
@@ -1069,7 +1106,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <!-- BANKNIFTY Futures Live Chart Sync Strip -->
       <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid #8b5cf6; border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-          <span id="live-sync-bank-title" style="font-weight: 800; font-size: 0.86rem; color: #a78bfa; white-space: nowrap;">⚡ BANKNIFTY DEC FUT (LIVE)</span>
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span id="live-sync-bank-title" style="font-weight: 800; font-size: 0.86rem; color: #a78bfa; white-space: nowrap;">⚡ BANKNIFTY DEC FUT (LIVE)</span>
+            <span id="live-sync-bank-bias" class="bias-pill bias-pill-sideways" title="Live Pillar 1 Bias">↔ SIDEWAYS</span>
+          </div>
           <div style="text-align: right; white-space: nowrap;">
             <strong id="live-sync-bank-close" style="font-size: 1.12rem; color: var(--text-primary);">₹--</strong>
             <span id="live-sync-bank-change" style="font-size: 0.74rem; font-weight: 700; margin-left: 4px;">--</span>
@@ -1148,13 +1188,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <!-- Full-Width Compact Breakout / Breakdown / Respecting Level Bar -->
   <div id="level-action-ticker-bar" style="margin-top: 8px; background: rgba(19, 27, 46, 0.9); border: 1px solid var(--border); border-left: 3px solid #f59e0b; border-radius: 6px; padding: 6px 12px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: center;">
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px;">
-      <span style="font-size: 0.74rem; font-weight: 800; color: #60a5fa; white-space: nowrap;">⚡ NIFTY LEVEL ACTION:</span>
+      <span style="font-size: 0.74rem; font-weight: 800; color: #60a5fa; white-space: nowrap;">⚡ NIFTY BIAS &amp; LEVEL:</span>
+      <span id="level-action-nifty-bias" class="bias-pill bias-pill-sideways" title="Live Pillar 1 Bias">↔ SIDEWAYS</span>
       <div id="level-action-nifty" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.73rem; color: var(--text-secondary);">
         <span>Scanning levels...</span>
       </div>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 24px; border-left: 1px solid rgba(255,255,255,0.08); padding-left: 12px;">
-      <span style="font-size: 0.74rem; font-weight: 800; color: #a78bfa; white-space: nowrap;">🏦 BANKNIFTY LEVEL ACTION:</span>
+      <span style="font-size: 0.74rem; font-weight: 800; color: #a78bfa; white-space: nowrap;">🏦 BANKNIFTY BIAS &amp; LEVEL:</span>
+      <span id="level-action-bank-bias" class="bias-pill bias-pill-sideways" title="Live Pillar 1 Bias">↔ SIDEWAYS</span>
       <div id="level-action-bank" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.73rem; color: var(--text-secondary);">
         <span>Scanning levels...</span>
       </div>
@@ -13700,6 +13742,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         titleEl.innerText = `⚡ ${f.contract} (LIVE)`;
         titleEl.title = f.session_date ? `Session: ${f.session_date}` : '';
       }
+
+      const applyBiasPill = (elId, biasInfo) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const rawBias = String((biasInfo && biasInfo.bias) || 'SIDEWAYS').toUpperCase();
+        el.classList.remove('bias-pill-bull', 'bias-pill-bear', 'bias-pill-sideways');
+        if (rawBias === 'BULLISH') {
+          el.classList.add('bias-pill-bull');
+          el.innerText = '▲ BULLISH BIAS';
+        } else if (rawBias === 'BEARISH') {
+          el.classList.add('bias-pill-bear');
+          el.innerText = '▼ BEARISH BIAS';
+        } else {
+          el.classList.add('bias-pill-sideways');
+          el.innerText = '↔ SIDEWAYS';
+        }
+        if (biasInfo && biasInfo.reason) {
+          el.title = biasInfo.reason;
+        }
+      };
+      applyBiasPill(`live-sync-${prefix}-bias`, f.bias);
+      applyBiasPill(`level-action-${prefix}-bias`, f.bias);
 
       const closeEl = document.getElementById(`live-sync-${prefix}-close`);
       const curEl = document.getElementById(`live-sync-${prefix}-cur`);

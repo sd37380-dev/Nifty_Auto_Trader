@@ -40,6 +40,12 @@ def test_dashboard_server_endpoints():
             assert "NIFTY Autonomous Trader" in content
             assert "AI Brain Reasoning" in content
             assert "Hermes Research Zone" in content
+            assert "live-sync-nifty-bias" in content
+            assert "live-sync-bank-bias" in content
+            assert "level-action-nifty-bias" in content
+            assert "level-action-bank-bias" in content
+            assert "biasBlinkAnim" in content
+            assert "SIDEWAYS" in content
 
         # 2. Test JSON API endpoint
         url_api = "http://127.0.0.1:8899/api/data"
@@ -153,3 +159,35 @@ def test_dashboard_server_endpoints():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_dashboard_live_bias_states():
+    from datetime import datetime, timedelta, timezone
+    from nifty_trader.market_data.bias_helpers import evaluate_pillar1_direction_bias
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    t0 = int(datetime(2026, 12, 3, 9, 15, tzinfo=ist).timestamp())
+    pdh, pdl = 25929.0, 25659.3
+
+    # Unconfirmed mid-range open (< 1H) with NEUTRAL 1H/15M -> SIDEWAYS
+    mid_bars = [{"time": t0, "open": 25800.0, "high": 25810.0, "low": 25790.0, "close": 25805.0, "volume": 1000}]
+    res_sw = evaluate_pillar1_direction_bias(pdh, pdl, mid_bars, [], [], now_ts=t0 + 300)
+    assert res_sw["bias"] == "SIDEWAYS"
+
+    # Open near PDH held below PDH in 15m -> BEARISH
+    bear_bars = [
+        {"time": t0, "open": 25870.0, "high": 25928.6, "low": 25855.0, "close": 25860.0, "volume": 1000},
+        {"time": t0 + 300, "open": 25860.0, "high": 25880.0, "low": 25840.0, "close": 25850.0, "volume": 1000},
+        {"time": t0 + 600, "open": 25850.0, "high": 25865.0, "low": 25820.0, "close": 25830.0, "volume": 1000},
+    ]
+    res_bear = evaluate_pillar1_direction_bias(pdh, pdl, bear_bars, [], [], now_ts=t0 + 900)
+    assert res_bear["bias"] == "BEARISH"
+
+    # Open > PDH held above PDH in 15m -> BULLISH
+    bull_bars = [
+        {"time": t0, "open": 25950.0, "high": 25980.0, "low": 25940.0, "close": 25970.0, "volume": 1000},
+        {"time": t0 + 300, "open": 25970.0, "high": 25995.0, "low": 25960.0, "close": 25985.0, "volume": 1000},
+        {"time": t0 + 600, "open": 25985.0, "high": 26010.0, "low": 25975.0, "close": 26000.0, "volume": 1000},
+    ]
+    res_bull = evaluate_pillar1_direction_bias(pdh, pdl, bull_bars, [], [], now_ts=t0 + 900)
+    assert res_bull["bias"] == "BULLISH"

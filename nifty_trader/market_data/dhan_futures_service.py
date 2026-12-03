@@ -20,6 +20,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from pathlib import Path
 import httpx
 
+from nifty_trader.market_data.bias_helpers import (
+    evaluate_pillar1_direction_bias,
+    resample_5m_candles,
+)
+
 logger = logging.getLogger("dhan_futures_service")
 
 # Standard Dhan Exchange & Instrument Codes
@@ -763,6 +768,17 @@ class DhanFuturesService:
             cur_vp = self._compute_fixed_step_vp(cur_bars, bin_step=bin_step) or {"poc": fut_close, "vah": fut_high, "val": fut_low}
             prev_vp = self._compute_fixed_step_vp(prev_bars, bin_step=bin_step) if prev_bars else None
 
+            # Live Pillar 1 Directional Bias (PDH/PDL OR 1H/15M; SIDEWAYS when unconfirmed)
+            m15_bars = resample_5m_candles(fut_candles, 15)
+            h1_bars = resample_5m_candles(fut_candles, 60)
+            bias_info = evaluate_pillar1_direction_bias(
+                pdh=pdh,
+                pdl=pdl,
+                today_5m=cur_bars,
+                h1_candles=h1_bars,
+                m15_candles=m15_bars,
+            )
+
             out[key] = {
                 "symbol": fut_key,
                 "contract": contract_label,
@@ -809,6 +825,7 @@ class DhanFuturesService:
                     "val": cur_vp["val"],
                     "prev_poc": prev_vp["poc"] if prev_vp else None,
                 },
+                "bias": bias_info,
                 "candles": fut_candles[-160:],
             }
 

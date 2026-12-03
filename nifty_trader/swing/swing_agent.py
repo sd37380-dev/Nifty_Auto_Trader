@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
+SWING_TRADING_ENABLED: bool = False
 
 
 def _play_swing_beep(event: str = "ENTRY") -> None:
@@ -37,7 +38,12 @@ class HermesSwingAgent:
                     cls._instance = cls(root_dir=root_dir)
         return cls._instance
 
-    def __init__(self, root_dir: Optional[Path] = None, scan_interval_seconds: int = 60):
+    def __init__(
+        self,
+        root_dir: Optional[Path] = None,
+        scan_interval_seconds: int = 60,
+        enabled: bool = SWING_TRADING_ENABLED,
+    ):
         candidates = [
             root_dir,
             Path(__file__).resolve().parent.parent.parent,
@@ -46,13 +52,14 @@ class HermesSwingAgent:
         resolved_root = next((c for c in candidates if c and (c / "nifty_trader").exists()), None)
         self.root_dir = resolved_root or Path(__file__).resolve().parent.parent.parent
         self.scan_interval: int = max(15, scan_interval_seconds)
+        self.enabled: bool = bool(enabled)
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._state_lock = threading.Lock()
         self.is_running: bool = False
         self.last_scan_time: Optional[str] = None
-        self.last_status: str = "INITIALIZED"
+        self.last_status: str = "INITIALIZED" if self.enabled else "DISABLED (Day-Trade-Only Mode)"
         self.active_swing_trades: List[Dict[str, Any]] = []
         self.closed_swing_trades: List[Dict[str, Any]] = []
 
@@ -93,6 +100,10 @@ class HermesSwingAgent:
 
     def start_background_monitoring(self) -> None:
         """Starts the dedicated swing trade scanner in a background daemon thread."""
+        if not self.enabled:
+            self.last_status = "DISABLED (Day-Trade-Only Mode)"
+            logger.info("Hermes Swing Trade Agent is DISABLED (day-trade-only mode).")
+            return
         if self.is_running:
             return
         self._stop_event.clear()
@@ -240,6 +251,17 @@ class HermesSwingAgent:
         """Performs full 4-tier scan, monitors open swing trades, and auto-executes triggered setups."""
         now = datetime.now(IST)
         now_str = now.strftime("%Y-%m-%d %H:%M:%S IST")
+        if not self.enabled:
+            self.last_status = "DISABLED (Day-Trade-Only Mode)"
+            return {
+                "status": "disabled",
+                "timestamp": now_str,
+                "agent_state": "DISABLED",
+                "is_market_open": self.is_nse_market_open(now),
+                "executed_trades": [],
+                "closed_trades": [],
+                "active_positions": self.active_swing_trades,
+            }
         market_open = self.is_nse_market_open(now)
 
         from nifty_trader.swing.macro_service import get_macro_radar_service
@@ -325,6 +347,8 @@ class HermesSwingAgent:
         Executes a swing trade enforcing strictly 1-Strike ITM on Monthly Expiry,
         logs state, plays audio alert, dispatches Telegram card, and generates PDF report.
         """
+        if not self.enabled:
+            raise RuntimeError("Swing trading is disabled (day-trade-only mode).")
         now = datetime.now(IST)
         if not self.is_nse_market_open(now) and not bypass_market_hours:
             raise ValueError(
