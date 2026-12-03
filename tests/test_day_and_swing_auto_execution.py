@@ -43,7 +43,10 @@ def test_expiry_resolution_and_itm_contract_selection(tmp_path: Path):
     ocs = NSEOptionChainService(root_dir=tmp_path)
 
     with patch.object(ocs, "fetch_dhan_expiry_list", return_value=MOCK_EXPIRIES), \
-         patch.object(ocs, "get_option_chain", side_effect=lambda sym, expiry=None, **kw: _make_chain(expiry or MOCK_EXPIRIES[0])):
+         patch.object(ocs, "get_option_chain", side_effect=lambda sym, expiry=None, **kw: _make_chain(expiry or MOCK_EXPIRIES[0])), \
+         patch("nifty_trader.market_data.option_chain_service.datetime") as mock_dt:
+        mock_dt.now.return_value = datetime(2026, 12, 3, 10, 0, tzinfo=IST)
+        mock_dt.strptime.side_effect = datetime.strptime
 
         # Day trade -> strictly Next Weekly Expiry (2026-12-10, skipping 2026-12-03)
         assert ocs.resolve_next_weekly_expiry("NIFTY") == "2026-12-10"
@@ -636,7 +639,23 @@ def test_four_strategy_routing_and_report_strategy_name(tmp_path: Path):
                     rendered_chunks.append(cell.text if hasattr(cell, "text") else str(cell))
     full_text = "\n".join(rendered_chunks)
     assert "5 piller" in full_text
+    assert "Why This Trade Was Chosen (5 piller)" in full_text
     assert "Pillar 5: 20 EMA Chop Guard" in full_text
+
+    # Verify evaluate_pillar_diagnostics highlights satisfied vs blocking items while waiting
+    diag_ready = trader.evaluate_pillar_diagnostics(a5)
+    assert diag_ready["strategy_1_ready"] is True
+    assert diag_ready["active_strategy"] == "5 piller"
+    assert len(diag_ready["not_satisfied"]) == 0
+
+    diag_wait = trader.evaluate_pillar_diagnostics(
+        make_analysis(p1_ok=True, p2_ok=True, nbn_align="DIVERGENT", contrib_pos=1, p4_ok=False)
+    )
+    assert diag_wait["strategy_1_ready"] is False
+    assert diag_wait["active_strategy"] == "WAITING"
+    miss_labels = [m["label"] for m in diag_wait["not_satisfied"]]
+    assert any("Pillar 3" in lbl for lbl in miss_labels)
+    assert any("Pillar 4" in lbl for lbl in miss_labels)
 
 
 def test_pillar5_vwap_and_session_vwap():

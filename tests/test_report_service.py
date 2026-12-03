@@ -74,3 +74,47 @@ def test_singletons_are_separate_per_interval(tmp_path: Path):
     assert s5.interval_seconds == 300
     assert s15.interval_seconds == 900
     assert isinstance(FifteenMinuteReportService(tmp_path), TradeIntelligenceReportService)
+
+
+def test_5m_and_15m_bulletins_render_strategy1_waiting_and_futures_timeframe_chart(tmp_path: Path):
+    captured_html: list[tuple[int, str]] = []
+    captured_titles: list[str] = []
+    fetched_intervals: list[tuple[str, str]] = []
+
+    def fake_fetch(symbol: str = "NIFTY", interval: str = "15m", base_url: str = "http://127.0.0.1:8080"):
+        fetched_intervals.append((symbol, interval))
+        return _sample_candles()
+
+    def fake_plot(candles, out_png: Path, title: str, y_label: str = "Futures Price (₹)", ref_lines=None) -> bool:
+        captured_titles.append(title)
+        assert y_label == "Futures Price (₹)"
+        out_png.write_bytes(b"PNG")
+        return True
+
+    def fake_pdf(html_path: Path, pdf_path: Path) -> bool:
+        captured_html.append((len(captured_html), html_path.read_text(encoding="utf-8")))
+        pdf_path.write_bytes(b"%PDF-1.4\n%fake\n")
+        return True
+
+    srv_5m = TradeIntelligenceReportService(root_dir=tmp_path, interval_minutes=5)
+    srv_15m = TradeIntelligenceReportService(root_dir=tmp_path, interval_minutes=15)
+
+    with (
+        patch("nifty_trader.market_data.report_service._fetch_intraday_candles", side_effect=fake_fetch),
+        patch("nifty_trader.market_data.report_service._plot_candle_chart", side_effect=fake_plot),
+        patch("nifty_trader.market_data.report_service._html_to_pdf", side_effect=fake_pdf),
+    ):
+        srv_5m.generate_report()
+        srv_15m.generate_report()
+
+    assert ("NIFTY_FUT", "5m") in fetched_intervals
+    assert ("NIFTY_FUT", "15m") in fetched_intervals
+    assert any("Intraday 5M Chart" in t for t in captured_titles)
+    assert any("Intraday 15M Chart" in t for t in captured_titles)
+
+    for _, html in captured_html:
+        assert 'Strategy 1 (&quot;5 piller&quot;)' in html
+        assert "any4 piller" in html
+        assert "Satisfied Now" in html
+        assert "Not Satisfied" in html
+        assert "WAITING FOR TRADE" in html or "IN TRADE" in html

@@ -493,12 +493,8 @@ def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict
 #  STEP 4 — 5-MIN CANDLE EXECUTION ANALYSIS (PA + EMA + RSI + VOLUME)
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-def analyze_5m_candles(symbol: str) -> Dict[str, Any]:
-    """
-    STEP 4: 5-minute chart technical analysis.
-    Returns EMA 9/20 state, RSI(14), volume ratio, candle pattern.
-    """
-    candles = fetch_candles(symbol, "5m", 50)
+def _analyze_m5_from_candles(candles: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Compute 5-minute technical analysis metrics from an existing candle list."""
     if len(candles) < 20:
         return {"valid": False, "reason": "Insufficient 5m candles"}
 
@@ -573,6 +569,14 @@ def analyze_5m_candles(symbol: str) -> Dict[str, Any]:
         "last_close": closes[-1],
         "last_candle": last,
     }
+
+
+def analyze_5m_candles(symbol: str) -> Dict[str, Any]:
+    """
+    STEP 4: 5-minute chart technical analysis.
+    Returns EMA 9/20 state, RSI(14), volume ratio, candle pattern.
+    """
+    return _analyze_m5_from_candles(fetch_candles(symbol, "5m", 50))
 
 
 def compute_session_vwap(candles: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1032,7 +1036,206 @@ class HermesTraderV2:
             "chain_deep": deep_oc,
         }
 
-    # ── Decision Logic (3-Pillar Institutional Architecture) ─────────────────
+    def _resolve_atm_oi_walls(
+        self,
+        sr: Dict[str, Any],
+        deep_oc: Dict[str, Any],
+        spot: float,
+    ) -> tuple[int, int, int]:
+        """Resolve ATM strike and max Call/Put OI walls strictly within ATM ± 5 strikes."""
+        step = 100 if "BANK" in self.symbol else 50
+        atm = int(round(spot / step) * step) if spot > 0 else int(deep_oc.get("atm_strike") or 0)
+        call_wall = int(sr.get("max_ce_strike", 0) or 0)
+        put_floor = int(sr.get("max_pe_strike", 0) or 0)
+        strike_map = deep_oc.get("strike_buildups") or {}
+        if strike_map and atm > 0:
+            win_lo, win_hi = atm - 5 * step, atm + 5 * step
+            best_ce_oi, best_pe_oi = 0, 0
+            best_ce_stk, best_pe_stk = 0, 0
+            for raw_stk, info in strike_map.items():
+                stk_i = int(float(raw_stk))
+                if not (win_lo <= stk_i <= win_hi) or not isinstance(info, dict):
+                    continue
+                c_oi = int(info.get("ce_oi") or 0)
+                p_oi = int(info.get("pe_oi") or 0)
+                if c_oi > best_ce_oi:
+                    best_ce_oi, best_ce_stk = c_oi, stk_i
+                if p_oi > best_pe_oi:
+                    best_pe_oi, best_pe_stk = p_oi, stk_i
+            if best_ce_stk > 0:
+                call_wall = best_ce_stk
+            if best_pe_stk > 0:
+                put_floor = best_pe_stk
+        return atm, call_wall, put_floor
+
+    def _evaluate_direction_gates(
+        self,
+        direction: str,
+        analysis: Dict[str, Any],
+        call_wall: int,
+        put_floor: int,
+        atm: int,
+    ) -> Dict[str, Any]:
+        """Evaluate all mandatory pre-gates and 5 Pillars for a single direction (BULLISH or BEARISH)."""
+        sr = analysis.get("sr", {})
+        m5 = analysis.get("m5", {})
+        vp = analysis.get("vol_profile", {})
+        nbn = analysis.get("nifty_bn", {})
+        contrib = analysis.get("contributors", {})
+        deep_oc = analysis.get("chain_deep", {})
+        pdh_pdl = analysis.get("pdh_pdl")
+        vwap_info = analysis.get("vwap") or {}
+        today_5m = analysis.get("today_5m")
+
+        pcr = float(sr.get("pcr") or 0.0)
+        spot = float(sr.get("spot") or 0.0)
+        fut_px = float(sr.get("futures_price") or spot)
+        poc = float(vp.get("poc") or 0.0) or fut_px
+        news = (analysis.get("news") or {}).get("sentiment", "NEUTRAL")
+        h1_bias = ((analysis.get("bias") or {}).get("timeframes") or {}).get("1H", {}).get("bias", "NEUTRAL")
+        m15_bias = ((analysis.get("bias") or {}).get("timeframes") or {}).get("15M", {}).get("bias", "NEUTRAL")
+
+        ema20_v = float(m5.get("ema20") or 0.0)
+        ema20_tr = str(m5.get("ema20_trend") or "FLAT")
+        vw_px = float(vwap_info.get("vwap") or 0.0) if (vwap_info.get("valid") or float(vwap_info.get("vwap") or 0.0) > 0) else 0.0
+        ema_gate_ok = bool(m5.get("valid")) and self._check_ema20_gate(direction, fut_px, m5, vwap_info=vwap_info)
+        ema_gate_reason = (
+            f"Fut ₹{fut_px:,.1f} vs EMA20 ₹{ema20_v:,.1f} ({ema20_tr})"
+            + (f" | VWAP ₹{vw_px:,.1f}" if vw_px > 0 else " | VWAP n/a")
+            if m5.get("valid")
+            else "5M Futures candles unavailable"
+        )
+
+        flow_ok, flow_reason = self._check_flow_gate(direction, m5)
+        br = self._assess_pivot_break_retest(direction, fut_px, sr, today_5m=today_5m)
+        br_ok = bool(br.get("confirmed"))
+        binfo = self._resolve_pillar2_barriers(
+            direction, fut_px, sr, m5, vwap_info=vwap_info,
+            key_level_val=float(br.get("key_level_val") or 0.0),
+        )
+        room_ok = bool(binfo.get("precise_ok"))
+        if binfo.get("trigger_barrier_name") == "NONE":
+            room_reason = f"No defensive barrier / Pivot room ({binfo.get('barrier_chain') or 'insufficient levels'})"
+        else:
+            obs_status = "clear" if binfo.get("pd_clear", True) else f"blocked {float(binfo.get('obs_room_pts') or 0.0):.1f} pts"
+            next_piv_nm = binfo.get("next_pivot_name") or binfo.get("next_obstacle_name") or "OPEN_SKY"
+            next_piv_lvl = float(binfo.get("next_pivot_level") or binfo.get("next_obstacle_level") or 0.0)
+            room_reason = (
+                f"Room {float(binfo.get('target_room_pts') or 0.0):.1f} pts (>= {float(binfo.get('min_runway') or 100.0):.0f} req) before "
+                f"{next_piv_nm} @ ₹{next_piv_lvl:,.1f} | "
+                f"Obstacle {binfo.get('next_obstacle_name', 'OPEN_SKY')} ({obs_status})"
+            )
+
+        p1_ok, p1_reason = self._check_pillar1_direction(direction, h1_bias, m15_bias, pcr, news, contrib, nbn, pdh_pdl=pdh_pdl)
+        p2_ok, p2_reason = self._check_pillar2_location(
+            direction, fut_px, spot, poc, call_wall, put_floor, sr=sr, m5=m5, vwap_info=vwap_info, today_5m=today_5m
+        )
+        p3_ok, p3_reason = self._check_pillar3_alignment_and_trigger(direction, nbn, contrib, m5)
+        p4_ok, p4_reason = self._check_pillar4_option_chain(direction, pcr, deep_oc, atm=atm)
+        p5_ok, p5_reason = self._check_pillar5_vwap(direction, fut_px, vwap_info, m5)
+
+        is_bank = "BANK" in self.symbol.upper()
+        zone_lim = "100" if is_bank else "40"
+        room_req = "250" if is_bank else "100"
+        oi_clr = "75" if is_bank else "25"
+        d3_req = "20.0" if is_bank else "8.0"
+        ema_dir_rule = f"Fut {'>' if direction == 'BULLISH' else '<'} {'RISING' if direction == 'BULLISH' else 'FALLING'} 20 EMA & {'Above' if direction == 'BULLISH' else 'Below'} VWAP"
+        flow_rule = "GREEN 5M candle" if direction == "BULLISH" else "RED 5M candle"
+        p1_rule = f"(PDH/PDL OR 1H/15M {direction}) + PCR {'>= 1.05' if direction == 'BULLISH' else '<= 0.90'} + News"
+        p4_rule = f">=3/6 OC buildup (ATM..{'+5' if direction == 'BULLISH' else '-5'}) + PCR {'>= 1.05' if direction == 'BULLISH' else '<= 0.90'}"
+
+        requirements = [
+            {"key": "pre_ema_vwap", "category": "PRE_GATE", "label": "Pre-Gate 1: 20 EMA & VWAP Gate", "rule": ema_dir_rule, "passed": ema_gate_ok, "reason": ema_gate_reason},
+            {"key": "pre_flow", "category": "PRE_GATE", "label": "Pre-Gate 2: 5M Candle Flow", "rule": flow_rule, "passed": flow_ok, "reason": flow_reason},
+            {"key": "pre_break_retest", "category": "PRE_GATE", "label": f"Pre-Gate 3: Pivot Break/Retest ({zone_lim}pt Zone)", "rule": f"Break & retest key Pivot within {zone_lim} pts", "passed": br_ok, "reason": br["reason"]},
+            {"key": "pre_room", "category": "PRE_GATE", "label": f"Pre-Gate 4: Pivot Room >= {room_req}pt", "rule": f">={room_req} pts to next Pivot & PDH/PDL clear", "passed": room_ok, "reason": room_reason},
+            {"key": "p1", "category": "PILLAR", "label": "Pillar 1: Direction", "rule": p1_rule, "passed": p1_ok, "reason": p1_reason},
+            {"key": "p2", "category": "PILLAR", "label": "Pillar 2: Location", "rule": f"PP/POC + 20 EMA & VWAP + Room + OI Wall >={oi_clr}pt (ATM±5)", "passed": p2_ok, "reason": p2_reason},
+            {"key": "p3", "category": "PILLAR", "label": "Pillar 3: Alignment & Trigger", "rule": "NBN aligned + >=2/5 heavyweights + 5M vol candle", "passed": p3_ok, "reason": p3_reason},
+            {"key": "p4", "category": "PILLAR", "label": "Pillar 4: Option Chain", "rule": p4_rule, "passed": p4_ok, "reason": p4_reason},
+            {"key": "p5", "category": "PILLAR", "label": "Pillar 5: 20 EMA Chop Guard", "rule": f"|EMA20 d3| >= {d3_req} pts (not flat)", "passed": p5_ok, "reason": p5_reason},
+        ]
+        pre_gates_ok = ema_gate_ok and flow_ok and br_ok and room_ok
+        pillars_passed = int(p1_ok) + int(p2_ok) + int(p3_ok) + int(p4_ok) + int(p5_ok)
+        pre_gates_passed = int(ema_gate_ok) + int(flow_ok) + int(br_ok) + int(room_ok)
+
+        return {
+            "direction": direction,
+            "ema_gate_ok": ema_gate_ok,
+            "ema_gate_reason": ema_gate_reason,
+            "flow_ok": flow_ok,
+            "flow_reason": flow_reason,
+            "br": br,
+            "br_ok": br_ok,
+            "binfo": binfo,
+            "room_ok": room_ok,
+            "pre_gates_ok": pre_gates_ok,
+            "pre_gates_passed": pre_gates_passed,
+            "p1": (p1_ok, p1_reason),
+            "p2": (p2_ok, p2_reason),
+            "p3": (p3_ok, p3_reason),
+            "p4": (p4_ok, p4_reason),
+            "p5": (p5_ok, p5_reason),
+            "pillars_passed": pillars_passed,
+            "passed_total": pre_gates_passed + pillars_passed,
+            "requirements": requirements,
+            "satisfied": [r for r in requirements if r["passed"]],
+            "not_satisfied": [r for r in requirements if not r["passed"]],
+        }
+
+    def evaluate_pillar_diagnostics(self, analysis: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Evaluate Strategy 1 ('5 piller') and Strategy 2 ('any4 piller') requirements
+        without placing an order, returning satisfied vs missing requirements for reporting.
+        """
+        sr = analysis.get("sr", {})
+        m5 = analysis.get("m5", {})
+        vwap_info = analysis.get("vwap") or {}
+        deep_oc = analysis.get("chain_deep", {})
+        spot = float(sr.get("spot") or 0.0)
+        atm, call_wall, put_floor = self._resolve_atm_oi_walls(sr, deep_oc, spot)
+        parallel_flat, slope_desc = self._is_parallel_vwap_ema20(vwap_info, m5)
+
+        bull = self._evaluate_direction_gates("BULLISH", analysis, call_wall, put_floor, atm)
+        bear = self._evaluate_direction_gates("BEARISH", analysis, call_wall, put_floor, atm)
+        overall_bias = ((analysis.get("bias") or {}).get("overall_bias") or "NEUTRAL").upper()
+        if bear["passed_total"] > bull["passed_total"]:
+            primary = bear
+        elif bull["passed_total"] > bear["passed_total"]:
+            primary = bull
+        elif "BEAR" in overall_bias:
+            primary = bear
+        else:
+            primary = bull
+
+        strat1_ready = (not parallel_flat) and primary["pre_gates_ok"] and (primary["pillars_passed"] == 5)
+        strat2_ready = (not parallel_flat) and primary["pre_gates_ok"] and (primary["pillars_passed"] >= 4)
+        active_strategy = "5 piller" if strat1_ready else ("any4 piller" if strat2_ready else "WAITING")
+
+        return {
+            "primary_direction": primary["direction"],
+            "parallel_flat": parallel_flat,
+            "slope_desc": slope_desc,
+            "atm": atm,
+            "call_wall": call_wall,
+            "put_floor": put_floor,
+            "strategy_1_name": "5 piller",
+            "strategy_2_name": "any4 piller",
+            "strategy_1_ready": strat1_ready,
+            "strategy_2_ready": strat2_ready,
+            "active_strategy": active_strategy,
+            "pre_gates_ok": primary["pre_gates_ok"],
+            "pre_gates_passed": primary["pre_gates_passed"],
+            "pre_gates_total": 4,
+            "pillars_passed": primary["pillars_passed"],
+            "pillars_total": 5,
+            "requirements": primary["requirements"],
+            "satisfied": primary["satisfied"],
+            "not_satisfied": primary["not_satisfied"],
+            "directions": {"BULLISH": bull, "BEARISH": bear},
+        }
+
+    # ── Decision Logic (5-Pillar Architecture: 5 piller & any4 piller) ───────
     def decide_trade(self, analysis: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """
         Streamlined 3-Pillar Decision Engine:
@@ -1065,30 +1268,11 @@ class HermesTraderV2:
         step = 100 if "BANK" in self.symbol else 50
         atm = int(round(spot / step) * step)
 
+        atm, call_wall, put_floor = self._resolve_atm_oi_walls(sr, deep_oc, spot)
+
         # ══════════════════════════════════════════════════════════════════════
         # 👑 STRATEGY SETUP 1: WALL REVERSAL (DISABLED IN DAY-TRADE-ONLY MODE)
         # ══════════════════════════════════════════════════════════════════════
-        call_wall = sr.get("max_ce_strike", 0)
-        put_floor = sr.get("max_pe_strike", 0)
-        strike_map = deep_oc.get("strike_buildups") or {}
-        if strike_map and atm > 0:
-            win_lo, win_hi = atm - 5 * step, atm + 5 * step
-            best_ce_oi, best_pe_oi = 0, 0
-            best_ce_stk, best_pe_stk = 0, 0
-            for raw_stk, info in strike_map.items():
-                stk_i = int(float(raw_stk))
-                if not (win_lo <= stk_i <= win_hi) or not isinstance(info, dict):
-                    continue
-                c_oi = int(info.get("ce_oi") or 0)
-                p_oi = int(info.get("pe_oi") or 0)
-                if c_oi > best_ce_oi:
-                    best_ce_oi, best_ce_stk = c_oi, stk_i
-                if p_oi > best_pe_oi:
-                    best_pe_oi, best_pe_stk = p_oi, stk_i
-            if best_ce_stk > 0:
-                call_wall = best_ce_stk
-            if best_pe_stk > 0:
-                put_floor = best_pe_stk
 
         if getattr(self, "enable_reversal", False):
             # ── 1. BEARISH REVERSAL (FADE CALL OI WALL ➔ BUY PUT with 1:7 R:R) ────
@@ -1225,43 +1409,27 @@ class HermesTraderV2:
         candidates: List[Tuple[int, Dict[str, Any]]] = []
 
         for direction in ("BULLISH", "BEARISH"):
-            # Mandatory 20 EMA + VWAP filter, Candle Flow filter, Pivot Break & Retest, & Pivot-Ladder Location/Room:
-            # Buy CE only above rising 20 EMA & above VWAP on GREEN candle after Pivot break/retest bounce;
-            # Buy PE only below falling 20 EMA & below VWAP on RED candle after Pivot break/retest rejection.
-            if not self._check_ema20_gate(direction, fut_px, m5, vwap_info=vwap_info):
+            ev = self._evaluate_direction_gates(direction, analysis, call_wall, put_floor, atm)
+            if not ev["ema_gate_ok"]:
                 continue
-            flow_ok, flow_reason = self._check_flow_gate(direction, m5)
-            if not flow_ok:
-                logger.info(f"⛔ Flow Guard ({direction}): {flow_reason} — do not swim opposite of flow.")
+            if not ev["flow_ok"]:
+                logger.info(f"⛔ Flow Guard ({direction}): {ev['flow_reason']} — do not swim opposite of flow.")
                 continue
-            br = self._assess_pivot_break_retest(direction, fut_px, sr, today_5m=today_5m)
-            if not br.get("confirmed"):
+            br = ev["br"]
+            if not ev["br_ok"]:
                 logger.info(f"⛔ Pivot Break/Retest Guard ({direction}): {br['reason']}")
                 continue
-            binfo = self._resolve_pillar2_barriers(
-                direction, fut_px, sr, m5, vwap_info=vwap_info,
-                key_level_val=float(br.get("key_level_val") or 0.0),
-            )
-            if not binfo.get("precise_ok"):
+            binfo = ev["binfo"]
+            if not ev["room_ok"]:
                 continue
 
-            p1_ok, p1_reason = self._check_pillar1_direction(
-                direction, h1_bias, m15_bias, pcr, news, contrib, nbn, pdh_pdl=pdh_pdl
-            )
-            p2_ok, p2_reason = self._check_pillar2_location(
-                direction, fut_px, spot, poc, call_wall, put_floor, sr=sr, m5=m5, vwap_info=vwap_info, today_5m=today_5m
-            )
-            p3_ok, p3_reason = self._check_pillar3_alignment_and_trigger(
-                direction, nbn, contrib, m5
-            )
-            p4_ok, p4_reason = self._check_pillar4_option_chain(
-                direction, pcr, deep_oc, atm=atm
-            )
-            p5_ok, p5_reason = self._check_pillar5_vwap(
-                direction, fut_px, vwap_info, m5
-            )
+            p1_ok, p1_reason = ev["p1"]
+            p2_ok, p2_reason = ev["p2"]
+            p3_ok, p3_reason = ev["p3"]
+            p4_ok, p4_reason = ev["p4"]
+            p5_ok, p5_reason = ev["p5"]
 
-            passed_count = int(p1_ok) + int(p2_ok) + int(p3_ok) + int(p4_ok) + int(p5_ok)
+            passed_count = ev["pillars_passed"]
 
             # Precedence: 5 piller (all 5 pass) > any4 piller (any 4 of 5 pass); all other strategies deleted.
             if p1_ok and p2_ok and p3_ok and p4_ok and p5_ok:
@@ -1292,6 +1460,28 @@ class HermesTraderV2:
             sr_desc = f"Call Wall {call_wall} clear" if direction == "BULLISH" else f"Put Floor {put_floor} clear"
             loc_desc = f"{br['mode']} @ {br['key_level_name']} ₹{br['key_level_val']:,.1f}"
 
+            pillar_flags = [
+                ("Pillar 1 (Direction)", p1_ok),
+                ("Pillar 2 (Location)", p2_ok),
+                ("Pillar 3 (Alignment & Trigger)", p3_ok),
+                ("Pillar 4 (Option Chain)", p4_ok),
+                ("Pillar 5 (20 EMA Chop Guard)", p5_ok),
+            ]
+            satisfied_pillars = [name for name, ok in pillar_flags if ok]
+            skipped_pillars = [name for name, ok in pillar_flags if not ok]
+            if strat_code == "5_PILLER":
+                strat_rationale = (
+                    f"Chosen under Strategy 1 ('5 piller') because all 4 mandatory pre-gates "
+                    f"(20 EMA & VWAP, 5M Candle Flow, {br['key_level_name']} Break/Retest within 40-pt zone, "
+                    f"and {binfo['target_room_pts']:.1f} pts Pivot Room) AND all 5 of 5 pillars passed for {direction} ({opt_type})."
+                )
+            else:
+                strat_rationale = (
+                    f"Chosen under Strategy 2 ('any4 piller') because all 4 mandatory pre-gates passed "
+                    f"and {passed_count} of 5 pillars passed ({', '.join(satisfied_pillars)}); "
+                    f"skipped under any4 rule: {', '.join(skipped_pillars)}."
+                )
+
             candidates.append((tier_rank, {
                 "direction": direction,
                 "option_type": opt_type,
@@ -1308,6 +1498,10 @@ class HermesTraderV2:
                 "delta": delta,
                 "setup_type": strat_code,
                 "strategy_name": strat_name,
+                "pillars_passed_count": passed_count,
+                "satisfied_pillars": satisfied_pillars,
+                "skipped_pillars": skipped_pillars,
+                "strategy_rationale": strat_rationale,
                 "risk_reward": rr_focus_label,
                 "sl_points": dyn_sl_pts,
                 "tgt_points": tgt_pts_focus,
@@ -2468,15 +2662,39 @@ class HermesTraderV2:
             ))
             els.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#0284c7"), spaceAfter=7))
 
-            # 1. Executive Summary
+            # 1. Executive Summary + Strategy Rationale ("Why This Trade Was Chosen")
             from xml.sax.saxutils import escape as _xml_escape
+            gates_map = decision.get("gates") or {}
+            strat_rationale = str(decision.get("strategy_rationale") or "").strip()
+            if not strat_rationale:
+                passed_p = [k for k, v in (decision.get("pillars") or {}).items() if not str(v).startswith("SKIP")]
+                skipped_p = [k for k, v in (decision.get("pillars") or {}).items() if str(v).startswith("SKIP")]
+                if skipped_p:
+                    strat_rationale = (
+                        f"Chosen under Strategy '{strategy_name}' ({setup_type}) because all mandatory pre-gates and "
+                        f"{len(passed_p)} of 5 pillars passed ({', '.join(passed_p)}); skipped: {', '.join(skipped_p)}."
+                    )
+                else:
+                    strat_rationale = (
+                        f"Chosen under Strategy '{strategy_name}' ({setup_type}) because all mandatory pre-gates and "
+                        f"all {len(passed_p) or 5} of 5 institutional pillars passed."
+                    )
+
             els.append(Paragraph("1. Trade Executive Summary &amp; Futures Chart Confirmation:", st_h2))
             els.append(Paragraph(
-                f"<b>Active Strategy:</b> <b>{strategy_name}</b> | "
+                f"<b>Active Strategy:</b> <b>{_xml_escape(strategy_name)}</b> ({_xml_escape(str(setup_type))}) | "
                 f"<b>Primary Chart Signal ({self.futures_symbol}):</b> Futures traded at <b>Rs. {fut_entry:,.2f}</b> (Spot: Rs. {float(decision.get('spot') or 0):,.2f}, Basis: {float(sr.get('basis') or 0):+.2f}), "
                 f"aligned with 1H <b>{bias.get('timeframes',{}).get('1H',{}).get('bias','NEUTRAL')}</b> trend, Futures Central Pivot (<b>{float(sr.get('pp') or 0):,.2f}</b>), and Pivot Key Level (<b>{_xml_escape(str(decision.get('pivot_key_level') or 'Pivot'))}</b>). "
                 f"5M Futures candle confirmed <b>{m5.get('pattern','CANDLE')}</b> with Session VWAP (<b>Rs. {float((analysis.get('vwap') or {}).get('vwap') or 0):,.2f}</b>) and Option Chain PCR <b>{float(sr.get('pcr') or 1.0):.2f}</b>, "
                 f"triggering <b>1 Lot ITM {strike} {opt}</b> (Expiry {expiry_str}) at <b>{entry_ist_str}</b>.",
+                st_body,
+            ))
+            els.append(Spacer(1, 4))
+            els.append(Paragraph(
+                f"<b>Why This Trade Was Chosen ({_xml_escape(strategy_name)}):</b> {_xml_escape(strat_rationale)} "
+                f"<b>Break/Retest &amp; Room:</b> {_xml_escape(str(gates_map.get('Break_Retest') or decision.get('pivot_key_level') or '--'))} | "
+                f"{_xml_escape(str(gates_map.get('Target_Room') or '--'))} | "
+                f"<b>Barriers:</b> Trigger {_xml_escape(str(gates_map.get('Trigger_Barrier') or '--'))} / Dyn SL {_xml_escape(str(gates_map.get('SL_Barrier') or '--'))}.",
                 st_body,
             ))
             els.append(Spacer(1, 5))
@@ -2556,7 +2774,7 @@ class HermesTraderV2:
                 ["Confirmation Factor", "Observed Value", "Status", "Confirmation Reason"],
                 ["Pillar 1: Direction", _p_cell(f"PDH/PDL {(analysis.get('pdh_pdl') or {}).get('bias', bias.get('overall_bias','--'))} | PCR {float(sr.get('pcr') or 0):.2f}"), _p_status("Pillar_1_Direction"), _p_cell(str(pillars_map.get("Pillar_1_Direction") or "Direction confirmed."))],
                 ["Pillar 2: Location, 20 EMA & VWAP", _p_cell(f"Fut {fut_entry:,.1f} | EMA20 {float(m5.get('ema20') or 0):,.1f} ({m5.get('ema20_trend','--')}) | VWAP {vwap_val:,.1f}"), _p_status("Pillar_2_Location"), _p_cell(str(pillars_map.get("Pillar_2_Location") or "Location confirmed."))],
-                ["Pillar 3: NIFTY/BN & Drivers", _p_cell(f"{nbn.get('alignment','--')} | N50 +{contrib.get('n50_major_pos',0)}/-{contrib.get('n50_major_neg',0)} BN +{contrib.get('bn_major_pos',0)}/-{contrib.get('bn_major_neg',0)}"), _p_status("Pillar_3_Trigger"), _p_cell(f"5M {m5.get('pattern','--')} Vol {m5.get('vol_ratio',1.0)}x | RSI {m5.get('rsi','--')}.")],
+                ["Pillar 3: NIFTY/BN & Drivers", _p_cell(f"{nbn.get('alignment','--')} | N50 +{contrib.get('n50_major_pos',0)}/-{contrib.get('n50_major_neg',0)} BN +{contrib.get('bn_major_pos',0)}/-{contrib.get('bn_major_neg',0)}"), _p_status("Pillar_3_Trigger"), _p_cell(str(pillars_map.get("Pillar_3_Trigger") or f"5M {m5.get('pattern','--')} Vol {m5.get('vol_ratio',1.0)}x | RSI {m5.get('rsi','--')}."))],
                 ["Pillar 4: Option Chain", _p_cell(f"PCR {float(sr.get('pcr') or 0):.2f} | Wall {sr.get('max_ce_strike',0)} / Floor {sr.get('max_pe_strike',0)}"), _p_status("Pillar_4_OptionChain"), _p_cell(str(pillars_map.get("Pillar_4_OptionChain") or f"Max Pain {sr.get('max_pain',0)}"))],
                 ["Pillar 5: 20 EMA Chop Guard", _p_cell(f"EMA20 {float(m5.get('ema20') or 0):,.1f} (d3 {float(m5.get('ema20_d3') or 0):+.2f})"), _p_status("Pillar_5_VWAP"), _p_cell(str(pillars_map.get("Pillar_5_VWAP") or "Anti-parallel 20 EMA chop guard."))],
                 ["Contract & Risk Cap", _p_cell(f"1 Lot ITM {strike} {opt} ({expiry_str}) | {rr_label}"), "PASS", _p_cell(f"{strategy_name} | Next weekly expiry + 15-pt trailing SL + Rs. 2,000 cap.")],
