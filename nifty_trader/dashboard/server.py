@@ -1012,37 +1012,50 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </div>
 
     <div id="persistent-market-cards" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: stretch;">
-    <!-- Column 1: NIFTY 50 Live + Key Levels -->
-    <div style="display: flex; flex-direction: column; gap: 8px;">
-      <!-- NIFTY 50 Live Chart Sync Strip -->
+    <!-- Column 1: NIFTY Futures Live + Key Levels -->
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <!-- NIFTY Futures Live Chart Sync Strip -->
       <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <span style="font-weight: 800; font-size: 0.88rem; color: #60a5fa;">⚡ NIFTY 50 (LIVE)</span>
-          <div>
-            <strong id="live-sync-nifty-close" style="font-size: 1.15rem; color: var(--text-primary);">₹--</strong>
-            <span id="live-sync-nifty-change" style="font-size: 0.75rem; font-weight: 700; margin-left: 4px;">--</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+          <span id="live-sync-nifty-title" style="font-weight: 800; font-size: 0.86rem; color: #60a5fa; white-space: nowrap;">⚡ NIFTY DEC FUT (LIVE)</span>
+          <div style="text-align: right; white-space: nowrap;">
+            <strong id="live-sync-nifty-close" style="font-size: 1.12rem; color: var(--text-primary);">₹--</strong>
+            <span id="live-sync-nifty-change" style="font-size: 0.74rem; font-weight: 700; margin-left: 4px;">--</span>
           </div>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.72rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.69rem; background: rgba(15, 23, 42, 0.65); padding: 3px 6px; border-radius: 4px; border: 1px solid rgba(59, 130, 246, 0.18);">
+          <div><span style="color: var(--text-secondary);">Spot:</span> <strong id="live-sync-nifty-spot" style="color: #e2e8f0;">₹--</strong> <span id="live-sync-nifty-spot-chg" style="font-size: 0.66rem;">--</span></div>
+          <div><span style="color: var(--text-secondary);">Basis:</span> <strong id="live-sync-nifty-basis" style="color: #10b981;">--</strong></div>
+          <span id="live-sync-nifty-buildup" style="padding: 1px 6px; border-radius: 3px; font-weight: 800; font-size: 0.64rem; background: rgba(100,116,139,0.2); color: #cbd5e1;">--</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.70rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
           <div><span style="color: var(--text-secondary);">Open:</span> <strong id="live-sync-nifty-open">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">High:</span> <strong id="live-sync-nifty-high" style="color: var(--green);">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Low:</span> <strong id="live-sync-nifty-low" style="color: var(--red);">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Close:</span> <strong id="live-sync-nifty-cur">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Range:</span> <strong id="live-sync-nifty-range" style="color: #cbd5e1;">--</strong></div>
         </div>
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.69rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+          <div><span style="color: var(--text-secondary);">Vol:</span> <strong id="live-sync-nifty-vol" style="color: #38bdf8;">--</strong></div>
+          <div><span style="color: var(--text-secondary);">OI:</span> <strong id="live-sync-nifty-oi" style="color: #facc15;">--</strong></div>
+          <div><span style="color: var(--text-secondary);">OI Chg:</span> <strong id="live-sync-nifty-oi-chg" style="color: #cbd5e1;">--</strong></div>
+          <div><span style="color: var(--text-secondary);">VWAP:</span> <strong id="live-sync-nifty-vwap" style="color: #c084fc;">₹--</strong></div>
+          <div><span style="color: var(--text-secondary);">5m Vol:</span> <strong id="live-sync-nifty-bar-vol" style="color: #94a3b8;">--</strong></div>
+        </div>
       </div>
 
-      <!-- NIFTY 50 Pivots, PDH & Volume Profile Card -->
-      <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 7px 12px; display: flex; flex-direction: column; gap: 4px;">
-        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.71rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+      <!-- NIFTY Futures Pivots, PDH/PDL & Volume Profile Card -->
+      <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 6px 12px; display: flex; flex-direction: column; gap: 4px;">
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.70rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
           <div><span style="color: var(--text-secondary);">P:</span> <strong id="top-nifty-pp" style="color: #cbd5e1;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">R1:</span> <strong id="top-nifty-r1" style="color: #f59e0b;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">R2:</span> <strong id="top-nifty-r2" style="color: #ef4444;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">S1:</span> <strong id="top-nifty-s1" style="color: #10b981;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">S2:</span> <strong id="top-nifty-s2" style="color: #3b82f6;">₹--</strong></div>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.71rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+        <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-size: 0.68rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
           <div><span style="color: var(--text-secondary);">PDH:</span> <strong id="top-nifty-pdh" style="color: #60a5fa;">₹--</strong></div>
+          <div><span style="color: var(--text-secondary);">PDL:</span> <strong id="top-nifty-pdl-lvl" style="color: #f87171;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Prev POC:</span> <strong id="live-sync-nifty-prev-poc" style="color: #c084fc;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Cur POC:</span> <strong id="live-sync-nifty-cur-poc" style="color: #fde047;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">VAL:</span> <strong id="live-sync-nifty-val" style="color: #38bdf8;">₹--</strong></div>
@@ -1051,37 +1064,50 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Column 2: BANKNIFTY Live + Key Levels -->
-    <div style="display: flex; flex-direction: column; gap: 8px;">
-      <!-- BANKNIFTY Live Chart Sync Strip -->
+    <!-- Column 2: BANKNIFTY Futures Live + Key Levels -->
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <!-- BANKNIFTY Futures Live Chart Sync Strip -->
       <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid #8b5cf6; border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-          <span style="font-weight: 800; font-size: 0.88rem; color: #a78bfa;">⚡ BANKNIFTY (LIVE)</span>
-          <div>
-            <strong id="live-sync-bank-close" style="font-size: 1.15rem; color: var(--text-primary);">₹--</strong>
-            <span id="live-sync-bank-change" style="font-size: 0.75rem; font-weight: 700; margin-left: 4px;">--</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+          <span id="live-sync-bank-title" style="font-weight: 800; font-size: 0.86rem; color: #a78bfa; white-space: nowrap;">⚡ BANKNIFTY DEC FUT (LIVE)</span>
+          <div style="text-align: right; white-space: nowrap;">
+            <strong id="live-sync-bank-close" style="font-size: 1.12rem; color: var(--text-primary);">₹--</strong>
+            <span id="live-sync-bank-change" style="font-size: 0.74rem; font-weight: 700; margin-left: 4px;">--</span>
           </div>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.72rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 0.69rem; background: rgba(15, 23, 42, 0.65); padding: 3px 6px; border-radius: 4px; border: 1px solid rgba(139, 92, 246, 0.18);">
+          <div><span style="color: var(--text-secondary);">Spot:</span> <strong id="live-sync-bank-spot" style="color: #e2e8f0;">₹--</strong> <span id="live-sync-bank-spot-chg" style="font-size: 0.66rem;">--</span></div>
+          <div><span style="color: var(--text-secondary);">Basis:</span> <strong id="live-sync-bank-basis" style="color: #10b981;">--</strong></div>
+          <span id="live-sync-bank-buildup" style="padding: 1px 6px; border-radius: 3px; font-weight: 800; font-size: 0.64rem; background: rgba(100,116,139,0.2); color: #cbd5e1;">--</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.70rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
           <div><span style="color: var(--text-secondary);">Open:</span> <strong id="live-sync-bank-open">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">High:</span> <strong id="live-sync-bank-high" style="color: var(--green);">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Low:</span> <strong id="live-sync-bank-low" style="color: var(--red);">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Close:</span> <strong id="live-sync-bank-cur">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Range:</span> <strong id="live-sync-bank-range" style="color: #cbd5e1;">--</strong></div>
         </div>
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.69rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+          <div><span style="color: var(--text-secondary);">Vol:</span> <strong id="live-sync-bank-vol" style="color: #38bdf8;">--</strong></div>
+          <div><span style="color: var(--text-secondary);">OI:</span> <strong id="live-sync-bank-oi" style="color: #facc15;">--</strong></div>
+          <div><span style="color: var(--text-secondary);">OI Chg:</span> <strong id="live-sync-bank-oi-chg" style="color: #cbd5e1;">--</strong></div>
+          <div><span style="color: var(--text-secondary);">VWAP:</span> <strong id="live-sync-bank-vwap" style="color: #c084fc;">₹--</strong></div>
+          <div><span style="color: var(--text-secondary);">5m Vol:</span> <strong id="live-sync-bank-bar-vol" style="color: #94a3b8;">--</strong></div>
+        </div>
       </div>
 
-      <!-- BANKNIFTY Pivots, PDH & Volume Profile Card -->
-      <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid #8b5cf6; border-radius: 6px; padding: 7px 12px; display: flex; flex-direction: column; gap: 4px;">
-        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.71rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+      <!-- BANKNIFTY Futures Pivots, PDH/PDL & Volume Profile Card -->
+      <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid #8b5cf6; border-radius: 6px; padding: 6px 12px; display: flex; flex-direction: column; gap: 4px;">
+        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.70rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
           <div><span style="color: var(--text-secondary);">P:</span> <strong id="top-bank-pp" style="color: #cbd5e1;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">R1:</span> <strong id="top-bank-r1" style="color: #f59e0b;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">R2:</span> <strong id="top-bank-r2" style="color: #ef4444;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">S1:</span> <strong id="top-bank-s1" style="color: #10b981;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">S2:</span> <strong id="top-bank-s2" style="color: #3b82f6;">₹--</strong></div>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; font-size: 0.71rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
+        <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; font-size: 0.68rem; background: rgba(0,0,0,0.25); padding: 4px 6px; border-radius: 4px;">
           <div><span style="color: var(--text-secondary);">PDH:</span> <strong id="top-bank-pdh" style="color: #a78bfa;">₹--</strong></div>
+          <div><span style="color: var(--text-secondary);">PDL:</span> <strong id="top-bank-pdl-lvl" style="color: #f87171;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Prev POC:</span> <strong id="live-sync-bank-prev-poc" style="color: #c084fc;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Cur POC:</span> <strong id="live-sync-bank-cur-poc" style="color: #fde047;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">VAL:</span> <strong id="live-sync-bank-val" style="color: #38bdf8;">₹--</strong></div>
@@ -1209,8 +1235,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 0.72rem;">✓ Pillar 1: 1H/15M EMA + PCR Direction</span>
       <span class="badge" style="background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); font-size: 0.72rem;">✓ Pillar 2: Pivots CPR + POC Wholesale Value</span>
       <span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.72rem;">✓ Pillar 3: 5M Volume Confirmation Trigger</span>
-      <span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-size: 0.72rem;">✓ Setup A: 1:3 R:R Trend</span>
-      <span class="badge" style="background: rgba(236, 72, 153, 0.15); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.4); font-size: 0.72rem;">✓ Setup B: 1:7 R:R Wall Fade</span>
+      <span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.4); font-size: 0.72rem;">✓ Setup A: 1:3 R:R Trend (Active)</span>
+      <span class="badge" style="background: rgba(100, 116, 139, 0.15); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.4); font-size: 0.72rem;">✕ Setup B: Wall Fade (Disabled)</span>
     </div>
 
     <!-- Collapsible Log Terminal Box -->
@@ -1254,7 +1280,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <span id="nifty-change" style="font-size: 0.85rem; font-weight: 700; color: var(--green);">--</span>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
-          <span style="color: var(--text-secondary); font-size: 0.8rem;">Closing Price / LTP:</span>
+          <span style="color: var(--text-secondary); font-size: 0.8rem;">Spot Closing / LTP:</span>
           <span id="nifty-price" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary);">₹--</span>
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 0.78rem;">
@@ -1265,6 +1291,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div><span style="color: var(--text-secondary);">Prev Day High (PDH):</span> <strong id="nifty-pdh" style="color: #60a5fa;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Prev Day Low (PDL):</span> <strong id="nifty-pdl" style="color: #f87171;">₹--</strong></div>
         </div>
+        <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(59, 130, 246, 0.25); background: rgba(15, 23, 42, 0.55); padding: 8px; border-radius: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+            <span style="font-size: 0.74rem; font-weight: 800; color: #60a5fa;">⚡ NIFTY DEC FUT</span>
+            <div>
+              <strong id="ov-nifty-fut-price" style="font-size: 0.92rem; color: var(--text-primary);">₹--</strong>
+              <span id="ov-nifty-fut-chg" style="font-size: 0.72rem; font-weight: 700; margin-left: 4px;">--</span>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font-size: 0.73rem;">
+            <div><span style="color: var(--text-secondary);">Basis:</span> <strong id="ov-nifty-fut-basis" style="color: #10b981;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Buildup:</span> <strong id="ov-nifty-fut-buildup">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut OHLC:</span> <strong id="ov-nifty-fut-ohlc" style="color: #cbd5e1;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut VWAP:</span> <strong id="ov-nifty-fut-vwap" style="color: #c084fc;">₹--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut Vol:</span> <strong id="ov-nifty-fut-vol" style="color: #38bdf8;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut OI:</span> <strong id="ov-nifty-fut-oi" style="color: #facc15;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Cur POC:</span> <strong id="ov-nifty-fut-poc" style="color: #fde047;">₹--</strong></div>
+            <div><span style="color: var(--text-secondary);">VAH / VAL:</span> <strong id="ov-nifty-fut-va" style="color: #38bdf8;">--</strong></div>
+          </div>
+        </div>
       </div>
 
       <!-- BANKNIFTY Card -->
@@ -1274,7 +1319,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <span id="banknifty-change" style="font-size: 0.85rem; font-weight: 700; color: var(--green);">--</span>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px;">
-          <span style="color: var(--text-secondary); font-size: 0.8rem;">Closing Price / LTP:</span>
+          <span style="color: var(--text-secondary); font-size: 0.8rem;">Spot Closing / LTP:</span>
           <span id="banknifty-price" style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary);">₹--</span>
         </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 0.78rem;">
@@ -1284,6 +1329,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div><span style="color: var(--text-secondary);">Prev Close:</span> <span id="banknifty-prev" style="color: var(--text-secondary);">₹--</span></div>
           <div><span style="color: var(--text-secondary);">Prev Day High (PDH):</span> <strong id="banknifty-pdh" style="color: #a78bfa;">₹--</strong></div>
           <div><span style="color: var(--text-secondary);">Prev Day Low (PDL):</span> <strong id="banknifty-pdl" style="color: #f87171;">₹--</strong></div>
+        </div>
+        <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(139, 92, 246, 0.25); background: rgba(15, 23, 42, 0.55); padding: 8px; border-radius: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+            <span style="font-size: 0.74rem; font-weight: 800; color: #a78bfa;">⚡ BANKNIFTY DEC FUT</span>
+            <div>
+              <strong id="ov-bank-fut-price" style="font-size: 0.92rem; color: var(--text-primary);">₹--</strong>
+              <span id="ov-bank-fut-chg" style="font-size: 0.72rem; font-weight: 700; margin-left: 4px;">--</span>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font-size: 0.73rem;">
+            <div><span style="color: var(--text-secondary);">Basis:</span> <strong id="ov-bank-fut-basis" style="color: #10b981;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Buildup:</span> <strong id="ov-bank-fut-buildup">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut OHLC:</span> <strong id="ov-bank-fut-ohlc" style="color: #cbd5e1;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut VWAP:</span> <strong id="ov-bank-fut-vwap" style="color: #c084fc;">₹--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut Vol:</span> <strong id="ov-bank-fut-vol" style="color: #38bdf8;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Fut OI:</span> <strong id="ov-bank-fut-oi" style="color: #facc15;">--</strong></div>
+            <div><span style="color: var(--text-secondary);">Cur POC:</span> <strong id="ov-bank-fut-poc" style="color: #fde047;">₹--</strong></div>
+            <div><span style="color: var(--text-secondary);">VAH / VAL:</span> <strong id="ov-bank-fut-va" style="color: #38bdf8;">--</strong></div>
+          </div>
         </div>
       </div>
 
@@ -5199,8 +5263,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     } else {
       const mode = (_traderStatusCache.trading_mode || 'PAPER').toUpperCase();
       const promptMsg = mode === 'LIVE'
-        ? `⚠️ MASTER EXECUTION CONFIRMATION:\n\nYou are starting Autonomous Trader in REAL LIVE MODE with Dhan HQ.\n• 3-Pillar Institutional Architecture Active\n• Setup A (1:3 R:R) & Setup B (1:7 R:R)\n• Strictly 1 Lot ITM on Next Weekly Expiry\n• ₹2,000 Daily Loss Cap & 15-pt Trailing SL\n\nClick OK to launch.`
-        : `🚀 Launch Autonomous Price Action Trader in PAPER MODE (100% Risk Free)?\n\n• 3-Pillar Institutional Architecture Active\n• Setup A (1:3 R:R) & Setup B (1:7 R:R)\n• Strictly 1 Lot ITM on Next Weekly Expiry\n• ₹2,000 Simulated Loss Cap & 15-pt Trailing SL\n\nClick OK to launch.`;
+        ? `⚠️ MASTER EXECUTION CONFIRMATION:\n\nYou are starting Autonomous Trader in REAL LIVE MODE with Dhan HQ.\n• 3-Pillar Institutional Architecture Active (Day Trade Only)\n• Setup A: Trend Continuation (1:3 R:R) ONLY\n• Setup B (Reversal) & Swing Trade: DISABLED\n• Strictly 1 Lot ITM on Next Weekly Expiry\n• ₹2,000 Daily Loss Cap & 15-pt Trailing SL\n\nClick OK to launch.`
+        : `🚀 Launch Autonomous Price Action Trader in PAPER MODE (100% Risk Free)?\n\n• 3-Pillar Institutional Architecture Active (Day Trade Only)\n• Setup A: Trend Continuation (1:3 R:R) ONLY\n• Setup B (Reversal) & Swing Trade: DISABLED\n• Strictly 1 Lot ITM on Next Weekly Expiry\n• ₹2,000 Simulated Loss Cap & 15-pt Trailing SL\n\nClick OK to launch.`;
       if (!confirm(promptMsg)) {
         return;
       }
@@ -5596,47 +5660,35 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       populateInstCard('giftnifty', g);
 
       // Populate Persistent Top Market Bar (Visible Across All Tabs At All Times)
+      // Note: Top NIFTY & BANKNIFTY cards are Futures-led (populated by updateLiveChartSyncBoxes via /api/futures/telemetry).
+      // Only update Spot fallback fields here if Futures telemetry hasn't populated them yet.
       function updateTopBarInst(prefix, item) {
         if (!item) return;
+        const spotEl = document.getElementById(`live-sync-${prefix}-spot`);
+        const spotChgEl = document.getElementById(`live-sync-${prefix}-spot-chg`);
         const s = item.change_pts >= 0 ? '+' : '';
         const col = item.change_pts >= 0 ? 'var(--green)' : 'var(--red)';
-
-        const closeEl = document.getElementById(`top-${prefix}-close`);
-        if (closeEl) closeEl.innerText = `₹${item.spot_price.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-
-        const chgEl = document.getElementById(`top-${prefix}-change`);
-        if (chgEl) {
-          chgEl.innerText = `${s}₹${item.change_pts.toFixed(2)} (${s}${item.change_pct.toFixed(2)}%)`;
-          chgEl.style.color = col;
+        if (spotEl && (!spotEl.innerText || spotEl.innerText === '₹--')) {
+          spotEl.innerText = `₹${item.spot_price.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
         }
-
-        const openEl = document.getElementById(`top-${prefix}-open`);
-        if (openEl) openEl.innerText = `₹${(item.open_price || item.spot_price).toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-
-        const highEl = document.getElementById(`top-${prefix}-high`);
-        if (highEl) highEl.innerText = `₹${(item.high_price || item.spot_price).toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-
-        const lowEl = document.getElementById(`top-${prefix}-low`);
-        if (lowEl) lowEl.innerText = `₹${(item.low_price || item.spot_price).toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-
-        const pdhEl = document.getElementById(`top-${prefix}-pdh`);
-        if (pdhEl) pdhEl.innerText = `₹${(item.pdh || item.previous_close || item.spot_price).toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-
-        const pdlEl = document.getElementById(`top-${prefix}-pdl`);
-        if (pdlEl) pdlEl.innerText = `₹${(item.pdl || item.previous_close || item.spot_price).toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
+        if (spotChgEl && (!spotChgEl.innerText || spotChgEl.innerText === '--')) {
+          spotChgEl.innerText = `${s}${item.change_pts.toFixed(1)} (${s}${item.change_pct.toFixed(2)}%)`;
+          spotChgEl.style.color = col;
+        }
+        if (window._futuresTelemetryLoaded) return;
 
         const sr = (item && item.sr) || (sp.sr_levels ? sp.sr_levels[item.symbol] : null);
         if (sr) {
           const r2El = document.getElementById(`top-${prefix}-r2`);
-          if (r2El) r2El.innerText = `₹${sr.r2.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
+          if (r2El && r2El.innerText === '₹--') r2El.innerText = `₹${sr.r2.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
           const r1El = document.getElementById(`top-${prefix}-r1`);
-          if (r1El) r1El.innerText = `₹${sr.r1.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
+          if (r1El && r1El.innerText === '₹--') r1El.innerText = `₹${sr.r1.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
           const ppEl = document.getElementById(`top-${prefix}-pp`);
-          if (ppEl) ppEl.innerText = `₹${sr.pivot.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
+          if (ppEl && ppEl.innerText === '₹--') ppEl.innerText = `₹${sr.pivot.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
           const s1El = document.getElementById(`top-${prefix}-s1`);
-          if (s1El) s1El.innerText = `₹${sr.s1.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
+          if (s1El && s1El.innerText === '₹--') s1El.innerText = `₹${sr.s1.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
           const s2El = document.getElementById(`top-${prefix}-s2`);
-          if (s2El) s2El.innerText = `₹${sr.s2.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
+          if (s2El && s2El.innerText === '₹--') s2El.innerText = `₹${sr.s2.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
         }
       }
 
@@ -13562,6 +13614,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     };
 
     const niftyLive = parsePrice(document.getElementById('live-sync-nifty-close'));
+    const niftySpotLive = parsePrice(document.getElementById('live-sync-nifty-spot')) || niftyLive;
     const bankLive = parsePrice(document.getElementById('live-sync-bank-close'));
 
     const toggleBlink = (el, isNear, targetSelf = false) => {
@@ -13574,23 +13627,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     };
 
-    const niftyLevelIds = [
+    const niftyFutLevelIds = [
       'top-nifty-pp', 'top-nifty-r1', 'top-nifty-r2', 'top-nifty-s1', 'top-nifty-s2',
-      'top-nifty-pdh', 'live-sync-nifty-prev-poc', 'live-sync-nifty-cur-poc',
-      'live-sync-nifty-val', 'live-sync-nifty-vah',
-      'top-vix-week-high', 'top-vix-week-low'
+      'top-nifty-pdh', 'top-nifty-pdl-lvl', 'live-sync-nifty-prev-poc', 'live-sync-nifty-cur-poc',
+      'live-sync-nifty-val', 'live-sync-nifty-vah'
     ];
-    niftyLevelIds.forEach(id => {
+    niftyFutLevelIds.forEach(id => {
       const el = document.getElementById(id);
       const lvl = parsePrice(el);
       toggleBlink(el, !isNaN(niftyLive) && !isNaN(lvl) && Math.abs(niftyLive - lvl) <= 20);
+    });
+
+    ['top-vix-week-high', 'top-vix-week-low'].forEach(id => {
+      const el = document.getElementById(id);
+      const lvl = parsePrice(el);
+      toggleBlink(el, !isNaN(niftySpotLive) && !isNaN(lvl) && Math.abs(niftySpotLive - lvl) <= 20);
     });
 
     // OI Support & Resistance share one cell, so blink the matching strong tag directly
     ['top-vix-oi-support', 'top-vix-oi-resistance'].forEach(id => {
       const el = document.getElementById(id);
       const lvl = parsePrice(el);
-      toggleBlink(el, !isNaN(niftyLive) && !isNaN(lvl) && Math.abs(niftyLive - lvl) <= 20, true);
+      toggleBlink(el, !isNaN(niftySpotLive) && !isNaN(lvl) && Math.abs(niftySpotLive - lvl) <= 20, true);
     });
 
     // Indicator delta cells already display signed distance from live NIFTY price
@@ -13603,7 +13661,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     const bankLevelIds = [
       'top-bank-pp', 'top-bank-r1', 'top-bank-r2', 'top-bank-s1', 'top-bank-s2',
-      'top-bank-pdh', 'live-sync-bank-prev-poc', 'live-sync-bank-cur-poc',
+      'top-bank-pdh', 'top-bank-pdl-lvl', 'live-sync-bank-prev-poc', 'live-sync-bank-cur-poc',
       'live-sync-bank-val', 'live-sync-bank-vah'
     ];
     bankLevelIds.forEach(id => {
@@ -13613,58 +13671,222 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     });
   }
 
+  function formatCompactIN(val, showSign = false) {
+    if (val == null || isNaN(val)) return '--';
+    const num = Number(val);
+    const abs = Math.abs(num);
+    const sign = showSign ? (num > 0 ? '+' : (num < 0 ? '-' : '')) : (num < 0 ? '-' : '');
+    if (abs >= 10000000) return `${sign}${(abs / 10000000).toFixed(2)}Cr`;
+    if (abs >= 100000) return `${sign}${(abs / 100000).toFixed(2)}L`;
+    if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(1)}K`;
+    return `${sign}${Math.round(abs).toLocaleString('en-IN')}`;
+  }
+
   // ==========================================================================
-  // REAL-TIME 9:15+ CHART SYNC TELEMETRY (NIFTY & BANKNIFTY)
+  // REAL-TIME FUTURES & CHART SYNC TELEMETRY (NIFTY & BANKNIFTY)
   // ==========================================================================
   async function updateLiveChartSyncBoxes() {
+    const applyFuturesCard = (prefix, ovPrefix, f) => {
+      if (!f || !f.fut_price) return;
+      const fmt2 = (v) => `₹${Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+      const fmt1 = (v) => `₹${Number(v).toLocaleString('en-IN', {minimumFractionDigits: 1, maximumFractionDigits: 1})}`;
+
+      const isUp = (f.fut_change_pts || 0) >= 0;
+      const chgCol = isUp ? 'var(--green)' : 'var(--red)';
+      const chgSign = isUp ? '+' : '';
+
+      const titleEl = document.getElementById(`live-sync-${prefix}-title`);
+      if (titleEl && f.contract) {
+        titleEl.innerText = `⚡ ${f.contract} (LIVE)`;
+        titleEl.title = f.session_date ? `Session: ${f.session_date}` : '';
+      }
+
+      const closeEl = document.getElementById(`live-sync-${prefix}-close`);
+      const curEl = document.getElementById(`live-sync-${prefix}-cur`);
+      const chgEl = document.getElementById(`live-sync-${prefix}-change`);
+      if (closeEl) closeEl.innerText = fmt2(f.fut_price);
+      if (curEl) curEl.innerText = fmt2(f.fut_close || f.fut_price);
+      if (chgEl) {
+        chgEl.innerText = `${chgSign}${Number(f.fut_change_pts || 0).toFixed(2)} (${chgSign}${Number(f.fut_change_pct || 0).toFixed(2)}%)`;
+        chgEl.style.color = chgCol;
+      }
+
+      const spotEl = document.getElementById(`live-sync-${prefix}-spot`);
+      const spotChgEl = document.getElementById(`live-sync-${prefix}-spot-chg`);
+      if (spotEl && f.spot_price > 0) spotEl.innerText = fmt2(f.spot_price);
+      if (spotChgEl && f.spot_price > 0) {
+        const sUp = (f.spot_change_pts || 0) >= 0;
+        const sSign = sUp ? '+' : '';
+        spotChgEl.innerText = `(${sSign}${Number(f.spot_change_pct || 0).toFixed(2)}%)`;
+        spotChgEl.style.color = sUp ? 'var(--green)' : 'var(--red)';
+      }
+
+      const basisEl = document.getElementById(`live-sync-${prefix}-basis`);
+      if (basisEl) {
+        const bPts = Number(f.basis_pts || 0);
+        const bSign = bPts >= 0 ? '+' : '';
+        const bShort = f.basis_status === 'PREMIUM' ? 'PREM' : (f.basis_status === 'DISCOUNT' ? 'DISC' : 'PAR');
+        basisEl.innerText = `${bSign}${bPts.toFixed(1)} (${bSign}${Number(f.basis_pct || 0).toFixed(2)}%) ${bShort}`;
+        basisEl.style.color = bPts >= 0 ? '#10b981' : '#f59e0b';
+      }
+
+      const buildupEl = document.getElementById(`live-sync-${prefix}-buildup`);
+      const buildupStyles = {
+        bull: { bg: 'rgba(16, 185, 129, 0.20)', fg: '#34d399', border: '1px solid rgba(16,185,129,0.4)' },
+        bear: { bg: 'rgba(239, 68, 68, 0.20)', fg: '#f87171', border: '1px solid rgba(239,68,68,0.4)' },
+        cover: { bg: 'rgba(56, 189, 248, 0.20)', fg: '#38bdf8', border: '1px solid rgba(56,189,248,0.4)' },
+        unwind: { bg: 'rgba(245, 158, 11, 0.20)', fg: '#fbbf24', border: '1px solid rgba(245,158,11,0.4)' },
+      };
+      const bSty = buildupStyles[f.buildup_tone] || buildupStyles.unwind;
+      if (buildupEl) {
+        buildupEl.innerText = f.buildup || '--';
+        buildupEl.style.background = bSty.bg;
+        buildupEl.style.color = bSty.fg;
+        buildupEl.style.border = bSty.border;
+      }
+
+      const openEl = document.getElementById(`live-sync-${prefix}-open`);
+      const highEl = document.getElementById(`live-sync-${prefix}-high`);
+      const lowEl = document.getElementById(`live-sync-${prefix}-low`);
+      const rangeEl = document.getElementById(`live-sync-${prefix}-range`);
+      if (openEl) openEl.innerText = fmt2(f.fut_open);
+      if (highEl) highEl.innerText = fmt2(f.fut_high);
+      if (lowEl) lowEl.innerText = fmt2(f.fut_low);
+      if (rangeEl) rangeEl.innerText = `${Number(f.fut_range || 0).toFixed(1)} pts`;
+
+      const volEl = document.getElementById(`live-sync-${prefix}-vol`);
+      const oiEl = document.getElementById(`live-sync-${prefix}-oi`);
+      const oiChgEl = document.getElementById(`live-sync-${prefix}-oi-chg`);
+      const vwapEl = document.getElementById(`live-sync-${prefix}-vwap`);
+      const barVolEl = document.getElementById(`live-sync-${prefix}-bar-vol`);
+      if (volEl) {
+        volEl.innerText = formatCompactIN(f.fut_volume);
+        volEl.title = `Session Futures Volume: ${Number(f.fut_volume || 0).toLocaleString('en-IN')}`;
+      }
+      if (oiEl) {
+        oiEl.innerText = formatCompactIN(f.fut_oi);
+        oiEl.title = `OI: ${Number(f.fut_oi || 0).toLocaleString('en-IN')} | Day H/L: ${formatCompactIN(f.oi_day_high)} / ${formatCompactIN(f.oi_day_low)}`;
+      }
+      if (oiChgEl) {
+        const oiC = Number(f.oi_change || 0);
+        const oiP = Number(f.oi_change_pct || 0);
+        oiChgEl.innerText = `${formatCompactIN(oiC, true)} (${oiP >= 0 ? '+' : ''}${oiP.toFixed(1)}%)`;
+        oiChgEl.style.color = oiC >= 0 ? 'var(--green)' : 'var(--red)';
+      }
+      if (vwapEl && f.fut_vwap > 0) {
+        const vd = Number(f.vwap_diff || 0);
+        const vSign = vd >= 0 ? '+' : '';
+        vwapEl.innerText = `₹${Number(f.fut_vwap).toLocaleString('en-IN', {maximumFractionDigits: 1})}`;
+        vwapEl.style.color = vd >= 0 ? '#34d399' : '#f87171';
+        vwapEl.title = `Futures VWAP: ${fmt2(f.fut_vwap)} (Fut vs VWAP: ${vSign}${vd.toFixed(1)} pts)`;
+      }
+      if (barVolEl) {
+        if (f.buy_qty > 0 || f.sell_qty > 0) {
+          barVolEl.innerText = `${formatCompactIN(f.buy_qty)}/${formatCompactIN(f.sell_qty)}`;
+          barVolEl.title = `Last 5m Vol: ${Number(f.last_bar_volume || 0).toLocaleString('en-IN')} | Buy/Sell Qty: ${f.buy_qty}/${f.sell_qty}`;
+        } else {
+          barVolEl.innerText = formatCompactIN(f.last_bar_volume);
+          barVolEl.title = `Last 5m Futures Candle Volume: ${Number(f.last_bar_volume || 0).toLocaleString('en-IN')}`;
+        }
+      }
+
+      // Futures Pivots & PDH / PDL
+      const piv = f.pivots || {};
+      const setLvl = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val != null && val > 0) el.innerText = fmt1(val);
+      };
+      setLvl(`top-${prefix}-pp`, piv.pp);
+      setLvl(`top-${prefix}-r1`, piv.r1);
+      setLvl(`top-${prefix}-r2`, piv.r2);
+      setLvl(`top-${prefix}-s1`, piv.s1);
+      setLvl(`top-${prefix}-s2`, piv.s2);
+      setLvl(`top-${prefix}-pdh`, f.pdh);
+      setLvl(`top-${prefix}-pdl-lvl`, f.pdl);
+
+      // Futures Volume Profile
+      const vp = f.volume_profile || {};
+      const prevPocEl = document.getElementById(`live-sync-${prefix}-prev-poc`);
+      if (prevPocEl) prevPocEl.innerText = vp.prev_poc != null ? fmt1(vp.prev_poc) : '--';
+      setLvl(`live-sync-${prefix}-cur-poc`, vp.cur_poc);
+      setLvl(`live-sync-${prefix}-val`, vp.val);
+      setLvl(`live-sync-${prefix}-vah`, vp.vah);
+
+      // Overview Tab NIFTY / BANKNIFTY Cards Futures Footer
+      const ovPx = document.getElementById(`ov-${ovPrefix}-fut-price`);
+      const ovChg = document.getElementById(`ov-${ovPrefix}-fut-chg`);
+      const ovBasis = document.getElementById(`ov-${ovPrefix}-fut-basis`);
+      const ovBuild = document.getElementById(`ov-${ovPrefix}-fut-buildup`);
+      const ovOhlc = document.getElementById(`ov-${ovPrefix}-fut-ohlc`);
+      const ovVwap = document.getElementById(`ov-${ovPrefix}-fut-vwap`);
+      const ovVol = document.getElementById(`ov-${ovPrefix}-fut-vol`);
+      const ovOi = document.getElementById(`ov-${ovPrefix}-fut-oi`);
+      const ovPoc = document.getElementById(`ov-${ovPrefix}-fut-poc`);
+      const ovVa = document.getElementById(`ov-${ovPrefix}-fut-va`);
+
+      if (ovPx) ovPx.innerText = fmt2(f.fut_price);
+      if (ovChg) {
+        ovChg.innerText = `${chgSign}${Number(f.fut_change_pts || 0).toFixed(2)} (${chgSign}${Number(f.fut_change_pct || 0).toFixed(2)}%)`;
+        ovChg.style.color = chgCol;
+      }
+      if (ovBasis) {
+        const bPts = Number(f.basis_pts || 0);
+        const bSign = bPts >= 0 ? '+' : '';
+        ovBasis.innerText = `${bSign}${bPts.toFixed(1)} pts (${f.basis_status || '--'})`;
+        ovBasis.style.color = bPts >= 0 ? '#10b981' : '#f59e0b';
+      }
+      if (ovBuild) {
+        ovBuild.innerText = f.buildup || '--';
+        ovBuild.style.color = bSty.fg;
+      }
+      if (ovOhlc) ovOhlc.innerText = `${Number(f.fut_high || 0).toLocaleString('en-IN', {maximumFractionDigits: 1})} / ${Number(f.fut_low || 0).toLocaleString('en-IN', {maximumFractionDigits: 1})}`;
+      if (ovVwap && f.fut_vwap > 0) {
+        const vd = Number(f.vwap_diff || 0);
+        ovVwap.innerText = `${fmt1(f.fut_vwap)} (${vd >= 0 ? '+' : ''}${vd.toFixed(1)})`;
+      }
+      if (ovVol) ovVol.innerText = formatCompactIN(f.fut_volume);
+      if (ovOi) {
+        const oiP = Number(f.oi_change_pct || 0);
+        ovOi.innerText = `${formatCompactIN(f.fut_oi)} (${oiP >= 0 ? '+' : ''}${oiP.toFixed(1)}%)`;
+      }
+      if (ovPoc && vp.cur_poc) ovPoc.innerText = fmt1(vp.cur_poc);
+      if (ovVa && vp.vah && vp.val) ovVa.innerText = `${Number(vp.vah).toLocaleString('en-IN', {maximumFractionDigits: 0})} / ${Number(vp.val).toLocaleString('en-IN', {maximumFractionDigits: 0})}`;
+    };
+
+    const [futOutcome, spotOutcome] = await Promise.allSettled([
+      fetch('/api/futures/telemetry'),
+      fetch('/api/chart/candles?symbol=NIFTY&interval=5m')
+    ]);
+
     try {
-      // 1. Fetch NIFTY Live Candle
-      const nRes = await fetch('/api/chart/candles?symbol=NIFTY&interval=5m');
-      if (nRes.ok) {
-        const nData = await nRes.json();
+      if (futOutcome.status === 'fulfilled' && futOutcome.value.ok) {
+        const fData = await futOutcome.value.json();
+        if (fData && fData.status === 'ok') {
+          window._futuresTelemetryLoaded = true;
+          if (fData.nifty) {
+            if (fData.nifty.candles && fData.nifty.candles.length > 0) {
+              window._lastNiftyCandles = fData.nifty.candles;
+            }
+            applyFuturesCard('nifty', 'nifty', fData.nifty);
+          }
+          if (fData.bank) {
+            if (fData.bank.candles && fData.bank.candles.length > 0) {
+              window._lastBankCandles = fData.bank.candles;
+            }
+            applyFuturesCard('bank', 'bank', fData.bank);
+          }
+        }
+      }
+    } catch (err) {
+      console.debug('Futures telemetry sync error:', err);
+    }
+
+    try {
+      if (spotOutcome.status === 'fulfilled' && spotOutcome.value.ok) {
+        const nData = await spotOutcome.value.json();
         if (nData.candles && nData.candles.length > 0) {
           const candles = nData.candles;
-          window._lastNiftyCandles = candles;
           const last = candles[candles.length - 1];
-          const first = candles[0];
-          const prev = nData.previousClose || first.open;
-          const diff = last.close - prev;
-          const pct = prev > 0 ? (diff / prev) * 100 : 0;
-          const isUp = diff >= 0;
-          const range = last.high - last.low;
-
-          const closeEl = document.getElementById('live-sync-nifty-close');
-          const curEl = document.getElementById('live-sync-nifty-cur');
-          const chgEl = document.getElementById('live-sync-nifty-change');
-          const openEl = document.getElementById('live-sync-nifty-open');
-          const highEl = document.getElementById('live-sync-nifty-high');
-          const lowEl = document.getElementById('live-sync-nifty-low');
-          const rangeEl = document.getElementById('live-sync-nifty-range');
-
-          if (closeEl) closeEl.innerText = `₹${last.close.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (curEl) curEl.innerText = `₹${last.close.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (chgEl) {
-            chgEl.innerText = `${isUp ? '+' : ''}${diff.toFixed(2)} (${isUp ? '+' : ''}${pct.toFixed(2)}%)`;
-            chgEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
-          }
-          if (openEl) openEl.innerText = `₹${last.open.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (highEl) highEl.innerText = `₹${last.high.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (lowEl) lowEl.innerText = `₹${last.low.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (rangeEl) rangeEl.innerText = `${range.toFixed(2)} pts`;
-
-          if (typeof calculateVolumeProfile === 'function') {
-            const vp = calculateVolumeProfile(candles, 5.0);
-            if (vp) {
-              const prevPocEl = document.getElementById('live-sync-nifty-prev-poc');
-              const curPocEl = document.getElementById('live-sync-nifty-cur-poc');
-              const valEl = document.getElementById('live-sync-nifty-val');
-              const vahEl = document.getElementById('live-sync-nifty-vah');
-              if (prevPocEl) prevPocEl.innerText = vp.prevPoc != null ? `₹${vp.prevPoc.toLocaleString('en-IN', {minimumFractionDigits: 1})}` : '--';
-              if (curPocEl) curPocEl.innerText = `₹${vp.poc.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-              if (valEl) valEl.innerText = `₹${vp.val.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-              if (vahEl) vahEl.innerText = `₹${vp.vah.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-            }
-          }
 
           // Update Week High/Low & Indicator Distance Statuses in INDIA VIX card
           let wkHigh = -Infinity, wkLow = Infinity;
@@ -13709,62 +13931,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           }
         }
       }
-    } catch(err) {
-      console.debug('NIFTY chart sync telemetry error:', err);
-    }
-
-    try {
-      // 2. Fetch BANKNIFTY Live Candle
-      const bRes = await fetch('/api/chart/candles?symbol=BANKNIFTY&interval=5m');
-      if (bRes.ok) {
-        const bData = await bRes.json();
-        if (bData.candles && bData.candles.length > 0) {
-          const candles = bData.candles;
-          window._lastBankCandles = candles;
-          const last = candles[candles.length - 1];
-          const first = candles[0];
-          const prev = bData.previousClose || first.open;
-          const diff = last.close - prev;
-          const pct = prev > 0 ? (diff / prev) * 100 : 0;
-          const isUp = diff >= 0;
-          const range = last.high - last.low;
-
-          const closeEl = document.getElementById('live-sync-bank-close');
-          const curEl = document.getElementById('live-sync-bank-cur');
-          const chgEl = document.getElementById('live-sync-bank-change');
-          const openEl = document.getElementById('live-sync-bank-open');
-          const highEl = document.getElementById('live-sync-bank-high');
-          const lowEl = document.getElementById('live-sync-bank-low');
-          const rangeEl = document.getElementById('live-sync-bank-range');
-
-          if (closeEl) closeEl.innerText = `₹${last.close.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (curEl) curEl.innerText = `₹${last.close.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (chgEl) {
-            chgEl.innerText = `${isUp ? '+' : ''}${diff.toFixed(2)} (${isUp ? '+' : ''}${pct.toFixed(2)}%)`;
-            chgEl.style.color = isUp ? 'var(--green)' : 'var(--red)';
-          }
-          if (openEl) openEl.innerText = `₹${last.open.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (highEl) highEl.innerText = `₹${last.high.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (lowEl) lowEl.innerText = `₹${last.low.toLocaleString('en-IN', {minimumFractionDigits: 2})}`;
-          if (rangeEl) rangeEl.innerText = `${range.toFixed(2)} pts`;
-
-          if (typeof calculateVolumeProfile === 'function') {
-            const vp = calculateVolumeProfile(candles, 10.0);
-            if (vp) {
-              const prevPocEl = document.getElementById('live-sync-bank-prev-poc');
-              const curPocEl = document.getElementById('live-sync-bank-cur-poc');
-              const valEl = document.getElementById('live-sync-bank-val');
-              const vahEl = document.getElementById('live-sync-bank-vah');
-              if (prevPocEl) prevPocEl.innerText = vp.prevPoc != null ? `₹${vp.prevPoc.toLocaleString('en-IN', {minimumFractionDigits: 1})}` : '--';
-              if (curPocEl) curPocEl.innerText = `₹${vp.poc.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-              if (valEl) valEl.innerText = `₹${vp.val.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-              if (vahEl) vahEl.innerText = `₹${vp.vah.toLocaleString('en-IN', {minimumFractionDigits: 1})}`;
-            }
-          }
-        }
-      }
-    } catch(err) {
-      console.debug('BANKNIFTY chart sync telemetry error:', err);
+    } catch (err) {
+      console.debug('NIFTY technicals sync error:', err);
     }
 
     if (typeof updateNearLevelBlinks === 'function') updateNearLevelBlinks();
@@ -13874,6 +14042,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     const niftyLevels = [
       { name: 'PDH', price: parsePrice('top-nifty-pdh') },
+      { name: 'PDL', price: parsePrice('top-nifty-pdl-lvl') },
       { name: 'Prev POC', price: parsePrice('live-sync-nifty-prev-poc') },
       { name: 'Cur POC', price: parsePrice('live-sync-nifty-cur-poc') },
       { name: 'VAH', price: parsePrice('live-sync-nifty-vah') },
@@ -13882,15 +14051,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       { name: 'R2', price: parsePrice('top-nifty-r2') },
       { name: 'S1', price: parsePrice('top-nifty-s1') },
       { name: 'S2', price: parsePrice('top-nifty-s2') },
-      { name: 'P', price: parsePrice('top-nifty-pp') },
-      { name: 'OI Sup', price: parsePrice('top-vix-oi-support') },
-      { name: 'OI Res', price: parsePrice('top-vix-oi-resistance') },
-      { name: 'Wk High', price: parsePrice('top-vix-week-high') },
-      { name: 'Wk Low', price: parsePrice('top-vix-week-low') }
+      { name: 'P', price: parsePrice('top-nifty-pp') }
     ];
 
     const bankLevels = [
       { name: 'PDH', price: parsePrice('top-bank-pdh') },
+      { name: 'PDL', price: parsePrice('top-bank-pdl-lvl') },
       { name: 'Prev POC', price: parsePrice('live-sync-bank-prev-poc') },
       { name: 'Cur POC', price: parsePrice('live-sync-bank-cur-poc') },
       { name: 'VAH', price: parsePrice('live-sync-bank-vah') },
@@ -14778,6 +14944,20 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.send_response(500)
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+        elif self.path == "/api/futures/telemetry":
+            try:
+                from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+                telemetry = get_dhan_futures_service().get_futures_telemetry()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps(telemetry).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
         elif self.path == "/api/spot/fetch_now":
             try:
                 from nifty_trader.market_data.spot_service import get_spot_service
@@ -15295,19 +15475,10 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
             return
         elif self.path == "/api/swing/execute_trade":
-            try:
-                from nifty_trader.swing import get_swing_agent
-                agent = get_swing_agent()
-                trade = agent.execute_swing_paper_trade()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "ok", "trade": trade.to_dict() if hasattr(trade, 'to_dict') else trade}).encode("utf-8"))
-            except Exception as ex:
-                self.send_response(500)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "disabled", "error": "Swing trading is disabled (day-trade-only mode)."}).encode("utf-8"))
             return
         elif self.path == "/api/swing/clear_trades":
             try:
@@ -15865,14 +16036,8 @@ def run_dashboard_server(
     except Exception as oc_err:
         logger.warning("Could not auto-start Dhan next-expiries fetcher: %s", oc_err)
 
-    # AUTO-ACTIVATE Decoupled Autonomous Swing Trade Agent
-    try:
-        from nifty_trader.swing import get_swing_agent
-        swing_agent = get_swing_agent()
-        swing_agent.start(interval_minutes=15)
-        print("🌊 Autonomous Swing Trade Agent Online (Folder: reports/<YYYY-MM-DD>/swing_trade_reports).")
-    except Exception as swing_err:
-        logger.warning("Could not auto-start swing agent: %s", swing_err)
+    # Swing Trade Agent disabled (Day-Trade-Only Mode)
+    print("🌊 Autonomous Swing Trade Agent DISABLED (Day-Trade-Only Mode).")
 
     # AUTO-ACTIVATE Telegram Remote Command Listener (Option B: !trade, !stop, !status)
     try:

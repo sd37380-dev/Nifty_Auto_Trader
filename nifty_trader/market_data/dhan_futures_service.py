@@ -150,6 +150,8 @@ class DhanFuturesService:
             "FINNIFTY_FUT": "58873",
             "MIDCPNIFTY_FUT": "58874",
         }
+        self._telemetry_cache: Optional[Dict[str, Any]] = None
+        self._telemetry_cache_ts: float = 0.0
 
     def _reload_env_if_needed(self):
         """Ensures active token from .env is loaded dynamically."""
@@ -309,7 +311,7 @@ class DhanFuturesService:
         sec_id, exchange_seg, instrument = config
 
         intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60"}
-        days_map = {"1d": 1, "2d": 2, "5d": 5, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+        days_map = {"1d": 1, "2d": 2, "5d": 5, "10d": 10, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
 
         is_daily_or_longer = interval.lower() in ("1d", "1w", "1wk")
         now = datetime.now()
@@ -322,10 +324,12 @@ class DhanFuturesService:
             "Content-Type": "application/json",
         }
 
+        include_oi = exchange_seg == EXCHANGE_FNO
+
         try:
             if is_daily_or_longer:
                 # Query historical endpoint
-                payload = {
+                payload: Dict[str, Any] = {
                     "securityId": sec_id,
                     "exchangeSegment": exchange_seg,
                     "instrument": instrument,
@@ -333,6 +337,8 @@ class DhanFuturesService:
                     "fromDate": from_dt.strftime("%Y-%m-%d"),
                     "toDate": now.strftime("%Y-%m-%d"),
                 }
+                if include_oi:
+                    payload["oi"] = True
                 resp = httpx.post(f"{self.base_url}/v2/charts/historical", headers=headers, json=payload, timeout=12.0)
             else:
                 # Query intraday endpoint
@@ -345,6 +351,8 @@ class DhanFuturesService:
                     "fromDate": from_dt.strftime("%Y-%m-%d %H:%M:%S"),
                     "toDate": now.strftime("%Y-%m-%d %H:%M:%S"),
                 }
+                if include_oi:
+                    payload["oi"] = True
                 resp = httpx.post(f"{self.base_url}/v2/charts/intraday", headers=headers, json=payload, timeout=12.0)
 
             if resp.status_code == 200:
@@ -357,8 +365,11 @@ class DhanFuturesService:
                     closes = data["close"]
                     vols = data.get("volume", [0] * len(opens))
                     ts = data.get("timestamp", [0] * len(opens))
+                    ois = data.get("open_interest", [0] * len(opens))
+                    if len(ois) < len(opens):
+                        ois = list(ois) + [0] * (len(opens) - len(ois))
 
-                    for o, h, l, c, v, t in zip(opens, highs, lows, closes, vols, ts):
+                    for o, h, l, c, v, t, oi_val in zip(opens, highs, lows, closes, vols, ts, ois):
                         candles.append({
                             "time": int(t),
                             "open": round(float(o), 2),
@@ -366,6 +377,7 @@ class DhanFuturesService:
                             "low": round(float(l), 2),
                             "close": round(float(c), 2),
                             "volume": int(v),
+                            "oi": int(float(oi_val or 0)),
                         })
 
                     if candles:
@@ -487,6 +499,322 @@ class DhanFuturesService:
             "volume_profile": vol_profile,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+
+    def fetch_dhan_futures_quotes(self, security_ids: List[int]) -> Dict[str, Dict[str, Any]]:
+        """Fetches live marketfeed quotes (LTP, OHLC, OI, ATP/VWAP, Volume, Depth Qty) for NSE_FNO futures."""
+        if not self.is_configured or not security_ids:
+            return {}
+        try:
+            headers = {
+                "client-id": self.client_id,
+                "access-token": self.access_token,
+                "Content-Type": "application/json",
+            }
+            resp = httpx.post(
+                f"{self.base_url}/v2/marketfeed/quote",
+                headers=headers,
+                json={"NSE_FNO": security_ids},
+                timeout=5.0,
+            )
+            if resp.status_code == 200:
+                data = resp.json().get("data", {}).get(EXCHANGE_FNO, {})
+                return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+        except Exception as e:
+            logger.debug("Dhan futures quote fetch notice: %s", e)
+        return {}
+
+    @staticmethod
+    def _compute_fixed_step_vp(candles: List[Dict[str, Any]], bin_step: float = 5.0) -> Optional[Dict[str, float]]:
+        """Computes POC, VAH, VAL using fixed price step bins (matching dashboard Volume Profile)."""
+        if not candles:
+            return None
+        min_p = min(c["low"] for c in candles)
+        max_p = max(c["high"] for c in candles)
+        if max_p <= min_p:
+            px = round(float(candles[-1]["close"]), 2)
+            return {"poc": px, "vah": px, "val": px}
+
+        import math
+        start_bin = math.floor(min_p / bin_step) * bin_step
+        end_bin = math.ceil(max_p / bin_step) * bin_step
+        num_bins = max(1, int(round((end_bin - start_bin) / bin_step)) + 1)
+        bin_vols = [0.0] * num_bins
+        total_vol = 0.0
+
+        for c in candles:
+            v = float(c.get("volume") or 0)
+            if v <= 0:
+                v = max(1.0, abs(float(c["high"]) - float(c["low"])))
+            b_start = max(0, min(num_bins - 1, int(math.floor((c["low"] - start_bin) / bin_step))))
+            b_end = max(0, min(num_bins - 1, int(math.floor((c["high"] - start_bin) / bin_step))))
+            span = max(1, b_end - b_start + 1)
+            v_per_bin = v / span
+            for b in range(b_start, b_end + 1):
+                bin_vols[b] += v_per_bin
+            total_vol += v
+
+        max_idx = max(range(num_bins), key=lambda i: bin_vols[i])
+        poc = round(start_bin + max_idx * bin_step, 2)
+
+        target_vol = total_vol * 0.70
+        cur_vol = bin_vols[max_idx]
+        low_i = max_idx
+        high_i = max_idx
+        while cur_vol < target_vol and (low_i > 0 or high_i < num_bins - 1):
+            next_l = bin_vols[low_i - 1] if low_i > 0 else -1.0
+            next_u = bin_vols[high_i + 1] if high_i < num_bins - 1 else -1.0
+            if next_u >= next_l and next_u >= 0:
+                high_i += 1
+                cur_vol += bin_vols[high_i]
+            elif next_l >= 0:
+                low_i -= 1
+                cur_vol += bin_vols[low_i]
+            else:
+                break
+
+        val = round(start_bin + low_i * bin_step, 2)
+        vah = round(start_bin + high_i * bin_step, 2)
+        return {"poc": poc, "vah": vah, "val": val}
+
+    def get_futures_telemetry(self, force_refresh: bool = False) -> Dict[str, Any]:
+        """
+        Builds full Futures-related telemetry for NIFTY_FUT and BANKNIFTY_FUT:
+        - Live Futures LTP, Net Change, % Change, Contract Name
+        - Spot LTP & Futures Basis (pts, %, PREMIUM/DISCOUNT)
+        - Session Futures OHLC, Range, Volume, VWAP (ATP)
+        - Futures OI, Prev Day OI, OI Change, OI Change %, Day High/Low OI, Buildup Signal
+        - Buy/Sell Depth Quantities (when market open)
+        - Futures Classic Pivots (PP, R1, R2, S1, S2, TC, BC) & PDH/PDL/PDC
+        - Futures Volume Profile (Cur POC, Prev POC, VAL, VAH)
+        - Recent 5m Futures candles for Level Action & Proximity analysis
+        """
+        import time as _time
+        now_ts = _time.time()
+        if not force_refresh and self._telemetry_cache and (now_ts - self._telemetry_cache_ts) < 4.0:
+            return self._telemetry_cache
+
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        quotes = self.fetch_dhan_futures_quotes([58875, 58872])
+
+        specs = [
+            ("nifty", "NIFTY", "NIFTY_FUT", "58875", "NIFTY DEC FUT", 5.0),
+            ("bank", "BANKNIFTY", "BANKNIFTY_FUT", "58872", "BANKNIFTY DEC FUT", 10.0),
+        ]
+
+        out: Dict[str, Any] = {
+            "status": "ok",
+            "dhan_connected": self.is_configured,
+            "timestamp_ist": datetime.now(ist_tz).strftime("%Y-%m-%d %H:%M:%S IST"),
+        }
+
+        for key, spot_sym, fut_key, sec_id, contract_label, bin_step in specs:
+            fut_res = self.fetch_dhan_candles(fut_key, interval="5m", range_str="10d")
+            spot_res = self.fetch_dhan_candles(spot_sym, interval="5m", range_str="10d")
+
+            fut_candles = (fut_res or {}).get("candles") or []
+            spot_candles = (spot_res or {}).get("candles") or []
+
+            # Group Futures candles by IST trading date
+            day_map: Dict[str, List[Dict[str, Any]]] = {}
+            for c in fut_candles:
+                d_str = datetime.fromtimestamp(int(c["time"]), tz=ist_tz).strftime("%Y-%m-%d")
+                day_map.setdefault(d_str, []).append(c)
+            day_keys = sorted(day_map.keys())
+            cur_day = day_keys[-1] if day_keys else None
+            prev_day = day_keys[-2] if len(day_keys) >= 2 else None
+
+            cur_bars = day_map.get(cur_day, []) if cur_day else []
+            prev_bars = day_map.get(prev_day, []) if prev_day else []
+
+            # Group Spot candles by IST trading date
+            s_day_map: Dict[str, List[Dict[str, Any]]] = {}
+            for c in spot_candles:
+                d_str = datetime.fromtimestamp(int(c["time"]), tz=ist_tz).strftime("%Y-%m-%d")
+                s_day_map.setdefault(d_str, []).append(c)
+            s_days = sorted(s_day_map.keys())
+            s_cur_bars = s_day_map.get(s_days[-1], []) if s_days else []
+            s_prev_bars = s_day_map.get(s_days[-2], []) if len(s_days) >= 2 else []
+
+            quote = quotes.get(sec_id, {})
+            q_ohlc = quote.get("ohlc") if isinstance(quote.get("ohlc"), dict) else {}
+            q_open = float(q_ohlc.get("open") or 0)
+            q_high = float(q_ohlc.get("high") or 0)
+            q_low = float(q_ohlc.get("low") or 0)
+            q_prev_close = float(q_ohlc.get("close") or 0)
+            q_ltp = float(quote.get("last_price") or 0)
+            q_vol = int(quote.get("volume") or 0)
+            q_oi = int(quote.get("oi") or 0)
+            q_atp = float(quote.get("average_price") or 0)
+
+            is_quote_intraday_live = q_open > 0 and q_ltp > 0
+
+            # Futures LTP & Prev Close
+            fut_price = q_ltp if q_ltp > 0 else (float(cur_bars[-1]["close"]) if cur_bars else 0.0)
+            if is_quote_intraday_live and q_prev_close > 0:
+                fut_prev_close = q_prev_close
+            elif prev_bars:
+                fut_prev_close = float(prev_bars[-1]["close"])
+            elif cur_bars:
+                fut_prev_close = float(cur_bars[0]["open"])
+            else:
+                fut_prev_close = fut_price
+
+            if is_quote_intraday_live and quote.get("net_change") not in (None, 0):
+                fut_change_pts = round(float(quote["net_change"]), 2)
+            else:
+                fut_change_pts = round(fut_price - fut_prev_close, 2) if fut_prev_close > 0 else 0.0
+            fut_change_pct = round((fut_change_pts / fut_prev_close) * 100.0, 2) if fut_prev_close > 0 else 0.0
+
+            # Futures Session OHLC & Range
+            if is_quote_intraday_live:
+                fut_open = round(q_open, 2)
+                fut_high = round(max(q_high, fut_price), 2)
+                fut_low = round(min(q_low, fut_price) if q_low > 0 else fut_price, 2)
+                fut_close = round(fut_price, 2)
+            elif cur_bars:
+                fut_open = round(float(cur_bars[0]["open"]), 2)
+                fut_high = round(max(float(c["high"]) for c in cur_bars), 2)
+                fut_low = round(min(float(c["low"]) for c in cur_bars), 2)
+                fut_close = round(float(cur_bars[-1]["close"]), 2)
+            else:
+                fut_open = fut_high = fut_low = fut_close = round(fut_price, 2)
+            fut_range = round(max(0.0, fut_high - fut_low), 2)
+
+            # Spot Price & Basis
+            spot_price = float(s_cur_bars[-1]["close"]) if s_cur_bars else 0.0
+            spot_prev_close = float(s_prev_bars[-1]["close"]) if s_prev_bars else (float(s_cur_bars[0]["open"]) if s_cur_bars else spot_price)
+            spot_change_pts = round(spot_price - spot_prev_close, 2) if spot_prev_close > 0 else 0.0
+            spot_change_pct = round((spot_change_pts / spot_prev_close) * 100.0, 2) if spot_prev_close > 0 else 0.0
+
+            basis_pts = round(fut_price - spot_price, 2) if (fut_price > 0 and spot_price > 0) else 0.0
+            basis_pct = round((basis_pts / spot_price) * 100.0, 2) if spot_price > 0 else 0.0
+            basis_status = "PREMIUM" if basis_pts > 0.5 else ("DISCOUNT" if basis_pts < -0.5 else "PARITY")
+
+            # Futures Volume & VWAP
+            session_vol = sum(int(c.get("volume") or 0) for c in cur_bars)
+            fut_volume = q_vol if q_vol > 0 else session_vol
+            last_bar_volume = int(cur_bars[-1].get("volume") or 0) if cur_bars else 0
+
+            if q_atp > 0:
+                fut_vwap = round(q_atp, 2)
+            elif cur_bars:
+                pv_sum = 0.0
+                v_sum = 0.0
+                for c in cur_bars:
+                    vol_c = float(c.get("volume") or 0)
+                    tp = (float(c["high"]) + float(c["low"]) + float(c["close"])) / 3.0
+                    pv_sum += tp * vol_c
+                    v_sum += vol_c
+                fut_vwap = round(pv_sum / v_sum, 2) if v_sum > 0 else fut_close
+            else:
+                fut_vwap = fut_close
+            vwap_diff = round(fut_price - fut_vwap, 2) if fut_vwap > 0 else 0.0
+
+            # Futures Open Interest & Buildup
+            fut_oi = q_oi if q_oi > 0 else (int(cur_bars[-1].get("oi") or 0) if cur_bars else 0)
+            prev_oi = int(prev_bars[-1].get("oi") or 0) if prev_bars else 0
+            if prev_oi <= 0 and self.is_configured:
+                # Fallback to daily historical bars for prior day OI
+                hist_res = self.fetch_dhan_candles(fut_key, interval="1d", range_str="10d")
+                hist_bars = (hist_res or {}).get("candles") or []
+                if len(hist_bars) >= 2:
+                    prev_oi = int(hist_bars[-2].get("oi") or 0)
+                    if fut_oi <= 0:
+                        fut_oi = int(hist_bars[-1].get("oi") or 0)
+
+            oi_change = (fut_oi - prev_oi) if (fut_oi > 0 and prev_oi > 0) else 0
+            oi_change_pct = round((oi_change / prev_oi) * 100.0, 2) if prev_oi > 0 else 0.0
+            oi_day_high = int(quote.get("oi_day_high") or 0) or (max((int(c.get("oi") or 0) for c in cur_bars), default=fut_oi))
+            oi_day_low = int(quote.get("oi_day_low") or 0) or (min((int(c.get("oi") or 0) for c in cur_bars if int(c.get("oi") or 0) > 0), default=fut_oi))
+
+            if fut_change_pts >= 0 and oi_change >= 0:
+                buildup = "LONG BUILDUP"
+                buildup_tone = "bull"
+            elif fut_change_pts < 0 and oi_change >= 0:
+                buildup = "SHORT BUILDUP"
+                buildup_tone = "bear"
+            elif fut_change_pts >= 0 and oi_change < 0:
+                buildup = "SHORT COVERING"
+                buildup_tone = "cover"
+            else:
+                buildup = "LONG UNWINDING"
+                buildup_tone = "unwind"
+
+            # Futures PDH / PDL / PDC & Pivots
+            if prev_bars:
+                pdh = round(max(float(c["high"]) for c in prev_bars), 2)
+                pdl = round(min(float(c["low"]) for c in prev_bars), 2)
+                pdc = round(float(prev_bars[-1]["close"]), 2)
+            else:
+                pdh, pdl, pdc = fut_high, fut_low, fut_close
+
+            piv_rng = pdh - pdl
+            pp = round((pdh + pdl + pdc) / 3.0, 2) if piv_rng > 0 else fut_close
+            r1 = round(2.0 * pp - pdl, 2)
+            r2 = round(pp + piv_rng, 2)
+            s1 = round(2.0 * pp - pdh, 2)
+            s2 = round(pp - piv_rng, 2)
+            bc = round((pdh + pdl) / 2.0, 2)
+            tc = round(2.0 * pp - bc, 2)
+            if tc < bc:
+                tc, bc = bc, tc
+
+            # Futures Volume Profile (Cur POC, Prev POC, VAL, VAH)
+            cur_vp = self._compute_fixed_step_vp(cur_bars, bin_step=bin_step) or {"poc": fut_close, "vah": fut_high, "val": fut_low}
+            prev_vp = self._compute_fixed_step_vp(prev_bars, bin_step=bin_step) if prev_bars else None
+
+            out[key] = {
+                "symbol": fut_key,
+                "contract": contract_label,
+                "session_date": cur_day or "",
+                "spot_symbol": spot_sym,
+                "spot_price": round(spot_price, 2),
+                "spot_change_pts": spot_change_pts,
+                "spot_change_pct": spot_change_pct,
+                "fut_price": round(fut_price, 2),
+                "fut_prev_close": round(fut_prev_close, 2),
+                "fut_change_pts": fut_change_pts,
+                "fut_change_pct": fut_change_pct,
+                "fut_open": fut_open,
+                "fut_high": fut_high,
+                "fut_low": fut_low,
+                "fut_close": fut_close,
+                "fut_range": fut_range,
+                "basis_pts": basis_pts,
+                "basis_pct": basis_pct,
+                "basis_status": basis_status,
+                "fut_volume": fut_volume,
+                "last_bar_volume": last_bar_volume,
+                "fut_oi": fut_oi,
+                "prev_oi": prev_oi,
+                "oi_change": oi_change,
+                "oi_change_pct": oi_change_pct,
+                "oi_day_high": oi_day_high,
+                "oi_day_low": oi_day_low,
+                "buildup": buildup,
+                "buildup_tone": buildup_tone,
+                "fut_vwap": fut_vwap,
+                "vwap_diff": vwap_diff,
+                "buy_qty": int(quote.get("buy_quantity") or 0),
+                "sell_qty": int(quote.get("sell_quantity") or 0),
+                "pdh": pdh,
+                "pdl": pdl,
+                "pdc": pdc,
+                "pivots": {
+                    "pp": pp, "r1": r1, "r2": r2, "s1": s1, "s2": s2, "tc": tc, "bc": bc,
+                },
+                "volume_profile": {
+                    "cur_poc": cur_vp["poc"],
+                    "vah": cur_vp["vah"],
+                    "val": cur_vp["val"],
+                    "prev_poc": prev_vp["poc"] if prev_vp else None,
+                },
+                "candles": fut_candles[-160:],
+            }
+
+        self._telemetry_cache = out
+        self._telemetry_cache_ts = now_ts
+        return out
 
 
 def get_dhan_futures_service() -> DhanFuturesService:
