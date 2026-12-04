@@ -136,6 +136,106 @@ DHAN_SECURITY_MAP: Dict[str, Tuple[str, str, str]] = {
 }
 
 
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
+
+
+def resample_candles_to_4h(
+    candles: List[Dict[str, Any]],
+    align_ist_market: bool = True,
+) -> List[Dict[str, Any]]:
+    """Aggregates 1h (or finer) OHLCV candles into 4-hour bars."""
+    if not candles:
+        return []
+
+    buckets: Dict[int, Dict[str, Any]] = {}
+    ordered_keys: List[int] = []
+    for c in sorted(candles, key=lambda x: int(x["time"])):
+        t_sec = int(c["time"])
+        o = float(c["open"])
+        h = float(c["high"])
+        l = float(c["low"])
+        cl = float(c["close"])
+        vol = int(c.get("volume") or 0)
+        oi_val = int(float(c.get("oi") or 0))
+
+        if align_ist_market:
+            dt_ist = datetime.fromtimestamp(t_sec, tz=IST_TZ)
+            # Skip flat post-market placeholder ticks emitted after NSE close
+            if (dt_ist.hour > 15 or (dt_ist.hour == 15 and dt_ist.minute > 35)) and vol == 0 and o == h == l == cl:
+                continue
+            day_anchor = int(dt_ist.replace(hour=9, minute=15, second=0, microsecond=0).timestamp())
+            offset = max(0, t_sec - day_anchor)
+            bucket_idx = offset // (4 * 3600)
+            bucket_ts = day_anchor + bucket_idx * (4 * 3600)
+        else:
+            bucket_ts = (t_sec // 14400) * 14400
+
+        if bucket_ts not in buckets:
+            buckets[bucket_ts] = {
+                "time": bucket_ts,
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(cl, 2),
+                "volume": vol,
+                "oi": oi_val,
+            }
+            ordered_keys.append(bucket_ts)
+        else:
+            b = buckets[bucket_ts]
+            b["high"] = round(max(b["high"], h), 2)
+            b["low"] = round(min(b["low"], l), 2)
+            b["close"] = round(cl, 2)
+            b["volume"] += vol
+            if oi_val > 0:
+                b["oi"] = oi_val
+
+    return [buckets[k] for k in ordered_keys]
+
+
+def resample_daily_to_weekly(candles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Aggregates daily OHLCV candles into weekly (ISO Mon-Sun IST) bars."""
+    if not candles:
+        return []
+
+    buckets: Dict[Tuple[int, int], Dict[str, Any]] = {}
+    ordered_keys: List[Tuple[int, int]] = []
+    for c in sorted(candles, key=lambda x: int(x["time"])):
+        t_sec = int(c["time"])
+        dt_ist = datetime.fromtimestamp(t_sec, tz=IST_TZ)
+        iso_year, iso_week, _ = dt_ist.isocalendar()
+        key = (iso_year, iso_week)
+
+        o = float(c["open"])
+        h = float(c["high"])
+        l = float(c["low"])
+        cl = float(c["close"])
+        vol = int(c.get("volume") or 0)
+        oi_val = int(float(c.get("oi") or 0))
+
+        if key not in buckets:
+            buckets[key] = {
+                "time": t_sec,
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(cl, 2),
+                "volume": vol,
+                "oi": oi_val,
+            }
+            ordered_keys.append(key)
+        else:
+            b = buckets[key]
+            b["high"] = round(max(b["high"], h), 2)
+            b["low"] = round(min(b["low"], l), 2)
+            b["close"] = round(cl, 2)
+            b["volume"] += vol
+            if oi_val > 0:
+                b["oi"] = oi_val
+
+    return [buckets[k] for k in ordered_keys]
+
+
 class DhanFuturesService:
     """Singleton service for Dhan HQ market data and chart synchronization."""
 
@@ -315,12 +415,18 @@ class DhanFuturesService:
 
         sec_id, exchange_seg, instrument = config
 
-        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60"}
-        days_map = {"1d": 1, "2d": 2, "5d": 5, "10d": 10, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
+        intv_lower = interval.lower().strip()
+        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60", "4h": "60"}
+        days_map = {"1d": 1, "2d": 2, "5d": 5, "10d": 10, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "90d": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
 
-        is_daily_or_longer = interval.lower() in ("1d", "1w", "1wk")
+        is_weekly = intv_lower in ("1w", "1wk")
+        is_daily_or_longer = intv_lower == "1d" or is_weekly
+        is_4h = intv_lower == "4h"
         now = datetime.now()
-        days = days_map.get(range_str.lower(), 5 if not is_daily_or_longer else 60)
+        default_days = 1825 if is_weekly else (730 if intv_lower == "1d" else (90 if is_4h else 5))
+        days = days_map.get(range_str.lower(), default_days)
+        if is_4h and days < 60:
+            days = 90
         from_dt = now - timedelta(days=days)
 
         headers = {
@@ -333,21 +439,21 @@ class DhanFuturesService:
 
         try:
             if is_daily_or_longer:
-                # Query historical endpoint
+                # Query historical endpoint (Dhan toDate is exclusive; +1 day includes today's session)
                 payload: Dict[str, Any] = {
                     "securityId": sec_id,
                     "exchangeSegment": exchange_seg,
                     "instrument": instrument,
                     "expiryCode": 0,
                     "fromDate": from_dt.strftime("%Y-%m-%d"),
-                    "toDate": now.strftime("%Y-%m-%d"),
+                    "toDate": (now + timedelta(days=1)).strftime("%Y-%m-%d"),
                 }
                 if include_oi:
                     payload["oi"] = True
                 resp = httpx.post(f"{self.base_url}/v2/charts/historical", headers=headers, json=payload, timeout=12.0)
             else:
                 # Query intraday endpoint
-                dhan_intv = intv_map.get(interval.lower(), "5")
+                dhan_intv = intv_map.get(intv_lower, "5")
                 payload = {
                     "securityId": sec_id,
                     "exchangeSegment": exchange_seg,
@@ -385,6 +491,28 @@ class DhanFuturesService:
                             "oi": int(float(oi_val or 0)),
                         })
 
+                    if is_daily_or_longer and candles:
+                        now_ist = datetime.now(IST_TZ)
+                        today_ist = now_ist.date()
+                        last_hist_date = datetime.fromtimestamp(candles[-1]["time"], tz=IST_TZ).date()
+                        if last_hist_date < today_ist and today_ist.weekday() < 5 and (now_ist.hour > 9 or (now_ist.hour == 9 and now_ist.minute >= 15)):
+                            today_bar = self._fetch_today_intraday_as_daily_bar(
+                                sec_id=sec_id,
+                                exchange_seg=exchange_seg,
+                                instrument=instrument,
+                                headers=headers,
+                                today_ist=today_ist,
+                                now_ist=now_ist,
+                                include_oi=include_oi,
+                            )
+                            if today_bar:
+                                candles.append(today_bar)
+
+                    if is_4h:
+                        candles = resample_candles_to_4h(candles, align_ist_market=True)
+                    elif is_weekly:
+                        candles = resample_daily_to_weekly(candles)
+
                     if candles:
                         logger.info("Successfully fetched %d live Dhan bars for %s (%s)", len(candles), symbol, interval)
                         return {
@@ -404,6 +532,77 @@ class DhanFuturesService:
             logger.error("Error fetching Dhan candles for %s: %s", symbol, e)
 
         return None
+
+    def _fetch_today_intraday_as_daily_bar(
+        self,
+        sec_id: str,
+        exchange_seg: str,
+        instrument: str,
+        headers: Dict[str, str],
+        today_ist: Any,
+        now_ist: datetime,
+        include_oi: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """Synthesizes today's live daily OHLCV bar from Dhan intraday bars when historical EOD lags."""
+        try:
+            payload: Dict[str, Any] = {
+                "securityId": sec_id,
+                "exchangeSegment": exchange_seg,
+                "instrument": instrument,
+                "interval": "15",
+                "fromDate": today_ist.strftime("%Y-%m-%d 09:00:00"),
+                "toDate": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            if include_oi:
+                payload["oi"] = True
+            resp = httpx.post(f"{self.base_url}/v2/charts/intraday", headers=headers, json=payload, timeout=6.0)
+            if resp.status_code == 429:
+                import time as _time
+                _time.sleep(0.6)
+                resp = httpx.post(f"{self.base_url}/v2/charts/intraday", headers=headers, json=payload, timeout=6.0)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            opens = data.get("open") or []
+            highs = data.get("high") or []
+            lows = data.get("low") or []
+            closes = data.get("close") or []
+            vols = data.get("volume") or [0] * len(opens)
+            ts = data.get("timestamp") or []
+            ois = data.get("open_interest") or [0] * len(opens)
+            if not opens or not ts:
+                return None
+            if len(ois) < len(opens):
+                ois = list(ois) + [0] * (len(opens) - len(ois))
+
+            session_bars = []
+            for o, h, l, c, v, t, oi_val in zip(opens, highs, lows, closes, vols, ts, ois):
+                dt_bar = datetime.fromtimestamp(int(t), tz=IST_TZ)
+                if dt_bar.date() != today_ist:
+                    continue
+                vol_i = int(v or 0)
+                o_f, h_f, l_f, c_f = float(o), float(h), float(l), float(c)
+                if (dt_bar.hour > 15 or (dt_bar.hour == 15 and dt_bar.minute > 35)) and vol_i == 0 and o_f == h_f == l_f == c_f:
+                    continue
+                session_bars.append((o_f, h_f, l_f, c_f, vol_i, int(float(oi_val or 0))))
+
+            if not session_bars:
+                return None
+
+            day_ts = int(datetime(today_ist.year, today_ist.month, today_ist.day, 0, 0, tzinfo=IST_TZ).timestamp())
+            last_oi = next((b[5] for b in reversed(session_bars) if b[5] > 0), 0)
+            return {
+                "time": day_ts,
+                "open": round(session_bars[0][0], 2),
+                "high": round(max(b[1] for b in session_bars), 2),
+                "low": round(min(b[2] for b in session_bars), 2),
+                "close": round(session_bars[-1][3], 2),
+                "volume": sum(b[4] for b in session_bars),
+                "oi": last_oi,
+            }
+        except Exception as ex:
+            logger.debug("Today intraday-to-daily synthesis notice: %s", ex)
+            return None
 
     def fetch_dhan_intraday_candles(
         self,
@@ -447,17 +646,13 @@ class DhanFuturesService:
 
         future_key, spot_symbol = res
 
-        intv_map = {"1m": "1", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60"}
-        dhan_intv = intv_map.get(interval.lower(), "5")
-
-        days_map = {"1d": 1, "2d": 2, "5d": 5, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90}
-        days = days_map.get(range_str.lower(), 5)
-
         candles: Optional[List[Dict[str, Any]]] = None
         source = "Dhan HQ API (Exclusive Feed)"
 
         if self.is_configured:
-            candles = self.fetch_dhan_intraday_candles(future_key, interval_min=dhan_intv, days=days)
+            dhan_res = self.fetch_dhan_candles(future_key, interval=interval, range_str=range_str)
+            if dhan_res and dhan_res.get("candles"):
+                candles = dhan_res["candles"]
 
         if not candles:
             source = "DHAN_MODELED_FUTURES" if not self.is_configured else "DHAN_FALLBACK_SYNTHETIC"

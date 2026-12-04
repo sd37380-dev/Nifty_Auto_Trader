@@ -473,6 +473,11 @@ def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict
             max_pe_oi = pe_oi
             max_pe_strike = stk
 
+    chain_strikes = chain.get("strikes", []) or []
+    chain_pcr = float(chain.get("pcr") or 0.0)
+    chain_sentiment = str(chain.get("sentiment") or "")
+    chain_valid = bool(len(chain_strikes) > 0 and chain_pcr > 0.0 and "Awaiting Dhan" not in chain_sentiment)
+
     return {
         "spot": round(spot, 2),
         "futures_price": round(futures_price, 2),
@@ -483,9 +488,10 @@ def compute_sr_matrix(symbol: str, futures_symbol: Optional[str] = None) -> Dict
         "pp": pp, "tc": tc, "bc": bc, "r1": r1, "r2": r2, "r3": r3, "r4": r4, "s1": s1, "s2": s2, "s3": s3, "s4": s4,
         "max_ce_strike": max_ce_strike, "max_ce_oi": max_ce_oi,
         "max_pe_strike": max_pe_strike, "max_pe_oi": max_pe_oi,
-        "pcr": chain.get("pcr", 1.0),
+        "pcr": chain_pcr,
         "max_pain": chain.get("max_pain", 0),
-        "sentiment": chain.get("sentiment", ""),
+        "sentiment": chain_sentiment,
+        "chain_valid": chain_valid,
     }
 
 
@@ -889,12 +895,14 @@ def get_deep_option_chain_analysis(symbol: str) -> Dict[str, Any]:
 class HermesTraderV2:
     """Full autonomous trading engine combining all 7 steps."""
 
-    def __init__(self, symbol: str = "NIFTY", sl: float = 20.0, tgt: float = 60.0, lots: int = 1, enable_reversal: bool = False):
+    def __init__(self, symbol: str = "NIFTY", sl: float = 20.0, tgt: float = 40.0, lots: int = 1, enable_reversal: bool = False, rr_ratio: float = 2.0, trail_step: float = 20.0):
         self.symbol = symbol.upper()
         self.futures_symbol = "BANKNIFTY_FUT" if "BANK" in self.symbol else "NIFTY_FUT"
         self.chart_symbol = self.futures_symbol  # Trade exclusively on Futures Chart
         self.sl = sl
         self.tgt = tgt
+        self.rr_ratio = rr_ratio
+        self.trail_step = trail_step
         self.lots = lots
         self.enable_reversal = enable_reversal
         self.ocs = get_option_chain_service(PROJECT_ROOT)
@@ -1106,7 +1114,13 @@ class HermesTraderV2:
             else "5M Futures candles unavailable"
         )
 
+        data_fresh_ok, data_fresh_reason = self._check_data_freshness(
+            sr=sr, m5=m5, deep_oc=deep_oc, call_wall=call_wall, put_floor=put_floor, today_5m=today_5m
+        )
         flow_ok, flow_reason = self._check_flow_gate(direction, m5)
+        vah_val_ok, vah_val_reason = self._check_vah_val_15m_confirmation(
+            direction, fut_px, vp, today_5m=today_5m, sr=sr
+        )
         br = self._assess_pivot_break_retest(direction, fut_px, sr, today_5m=today_5m)
         br_ok = bool(br.get("confirmed"))
         binfo = self._resolve_pillar2_barriers(
@@ -1145,26 +1159,32 @@ class HermesTraderV2:
         p4_rule = f">=3/6 OC buildup (ATM..{'+5' if direction == 'BULLISH' else '-5'}) + PCR {'>= 1.05' if direction == 'BULLISH' else '<= 0.90'}"
 
         requirements = [
+            {"key": "pre_data_freshness", "category": "PRE_GATE", "label": "Pre-Gate 0: Live Data Freshness", "rule": "Fresh Dhan OC (PCR>0, OI Walls) & live 5M feed", "passed": data_fresh_ok, "reason": data_fresh_reason},
             {"key": "pre_ema_vwap", "category": "PRE_GATE", "label": "Pre-Gate 1: 20 EMA & VWAP Gate", "rule": ema_dir_rule, "passed": ema_gate_ok, "reason": ema_gate_reason},
             {"key": "pre_flow", "category": "PRE_GATE", "label": "Pre-Gate 2: 5M Candle Flow", "rule": flow_rule, "passed": flow_ok, "reason": flow_reason},
             {"key": "pre_break_retest", "category": "PRE_GATE", "label": f"Pre-Gate 3: Pivot Break/Retest ({zone_lim}pt Zone)", "rule": f"Break & retest key Pivot within {zone_lim} pts", "passed": br_ok, "reason": br["reason"]},
             {"key": "pre_room", "category": "PRE_GATE", "label": f"Pre-Gate 4: Pivot Room >= {room_req}pt", "rule": f">={room_req} pts to next Pivot & PDH/PDL clear", "passed": room_ok, "reason": room_reason},
+            {"key": "pre_vah_val_15m", "category": "PRE_GATE", "label": "Pre-Gate 5: VAH/VAL 15M Confirmation", "rule": "Wait 15m (3x 5M closes) after VAH/VAL break", "passed": vah_val_ok, "reason": vah_val_reason},
             {"key": "p1", "category": "PILLAR", "label": "Pillar 1: Direction", "rule": p1_rule, "passed": p1_ok, "reason": p1_reason},
             {"key": "p2", "category": "PILLAR", "label": "Pillar 2: Location", "rule": f"PP/POC + 20 EMA & VWAP + Room + OI Wall >={oi_clr}pt (ATM±5)", "passed": p2_ok, "reason": p2_reason},
             {"key": "p3", "category": "PILLAR", "label": "Pillar 3: Alignment & Trigger", "rule": "NBN aligned + >=2/5 heavyweights + 5M vol candle", "passed": p3_ok, "reason": p3_reason},
             {"key": "p4", "category": "PILLAR", "label": "Pillar 4: Option Chain", "rule": p4_rule, "passed": p4_ok, "reason": p4_reason},
             {"key": "p5", "category": "PILLAR", "label": "Pillar 5: 20 EMA Chop Guard", "rule": f"|EMA20 d3| >= {d3_req} pts (not flat)", "passed": p5_ok, "reason": p5_reason},
         ]
-        pre_gates_ok = ema_gate_ok and flow_ok and br_ok and room_ok
+        pre_gates_ok = data_fresh_ok and ema_gate_ok and flow_ok and br_ok and room_ok and vah_val_ok
         pillars_passed = int(p1_ok) + int(p2_ok) + int(p3_ok) + int(p4_ok) + int(p5_ok)
-        pre_gates_passed = int(ema_gate_ok) + int(flow_ok) + int(br_ok) + int(room_ok)
+        pre_gates_passed = int(data_fresh_ok) + int(ema_gate_ok) + int(flow_ok) + int(br_ok) + int(room_ok) + int(vah_val_ok)
 
         return {
             "direction": direction,
+            "data_fresh_ok": data_fresh_ok,
+            "data_fresh_reason": data_fresh_reason,
             "ema_gate_ok": ema_gate_ok,
             "ema_gate_reason": ema_gate_reason,
             "flow_ok": flow_ok,
             "flow_reason": flow_reason,
+            "vah_val_ok": vah_val_ok,
+            "vah_val_reason": vah_val_reason,
             "br": br,
             "br_ok": br_ok,
             "binfo": binfo,
@@ -1226,7 +1246,7 @@ class HermesTraderV2:
             "active_strategy": active_strategy,
             "pre_gates_ok": primary["pre_gates_ok"],
             "pre_gates_passed": primary["pre_gates_passed"],
-            "pre_gates_total": 4,
+            "pre_gates_total": 6,
             "pillars_passed": primary["pillars_passed"],
             "pillars_total": 5,
             "requirements": primary["requirements"],
@@ -1410,10 +1430,16 @@ class HermesTraderV2:
 
         for direction in ("BULLISH", "BEARISH"):
             ev = self._evaluate_direction_gates(direction, analysis, call_wall, put_floor, atm)
+            if not ev["data_fresh_ok"]:
+                logger.warning(f"⛔ Stale/Incomplete Data Guard ({direction}): {ev['data_fresh_reason']} — skipping trade.")
+                continue
             if not ev["ema_gate_ok"]:
                 continue
             if not ev["flow_ok"]:
                 logger.info(f"⛔ Flow Guard ({direction}): {ev['flow_reason']} — do not swim opposite of flow.")
+                continue
+            if not ev["vah_val_ok"]:
+                logger.info(f"⏳ VAH/VAL 15M Guard ({direction}): {ev['vah_val_reason']}")
                 continue
             br = ev["br"]
             if not ev["br_ok"]:
@@ -1445,13 +1471,14 @@ class HermesTraderV2:
             premium, sec_id = self._lookup_contract_details(itm_strike, opt_type, strikes)
             delta = compute_option_delta(spot, itm_strike, opt_type, dte_days=10.0)
             abs_delta = max(0.50, min(0.75, abs(float(delta or 0.60))))
-            sl_fut_dist = abs(float(binfo["sl_futures_level"]) - fut_px)
-            is_bank = "BANK" in self.symbol.upper()
-            min_opt_sl = 20.0 if is_bank else 10.0
-            max_opt_sl = 60.0 if is_bank else 28.0
-            dyn_sl_pts = round(min(max_opt_sl, max(min_opt_sl, sl_fut_dist * abs_delta)), 2)
-            tgt_pts_focus = float(self.tgt or 60.0)
-            rr_focus_label = f"Dynamic SL (-{dyn_sl_pts:.1f} pts @ {binfo['sl_barrier_name']} ₹{binfo['sl_futures_level']:,.1f}) | +{tgt_pts_focus:.0f} pt Target Focus"
+            sl_pts = float(getattr(self, "sl", 20.0) or 20.0)
+            rr_mult = float(getattr(self, "rr_ratio", 2.0) or 2.0)
+            tgt_pts_focus = float(getattr(self, "tgt", 0.0) or round(sl_pts * rr_mult, 2))
+            trail_pts = float(getattr(self, "trail_step", 20.0) or 20.0)
+            rr_focus_label = (
+                f"20:40 (1:{rr_mult:.1f} R:R) | SL -{sl_pts:.0f} pts | +{tgt_pts_focus:.0f} pt Target | "
+                f"Trail {trail_pts:.0f} pts (Ref {binfo['sl_barrier_name']} ₹{binfo['sl_futures_level']:,.1f})"
+            )
 
             def _st(ok: bool, txt: str) -> str:
                 return f"{'PASS' if ok else 'SKIP'} ({txt})"
@@ -1503,7 +1530,7 @@ class HermesTraderV2:
                 "skipped_pillars": skipped_pillars,
                 "strategy_rationale": strat_rationale,
                 "risk_reward": rr_focus_label,
-                "sl_points": dyn_sl_pts,
+                "sl_points": sl_pts,
                 "tgt_points": tgt_pts_focus,
                 "trigger_barrier_name": binfo["trigger_barrier_name"],
                 "trigger_barrier_level": binfo["trigger_barrier_level"],
@@ -1531,9 +1558,10 @@ class HermesTraderV2:
                     "Pillar 5 - 20 EMA Chop Guard": _st(p5_ok, p5_reason),
                     "Target_Room": f"{binfo['target_room_pts']:.1f} pts (>= {binfo['min_runway']:.0f} Pivot req) before {binfo['next_obstacle_name']}",
                     "Trigger_Barrier": f"{binfo['trigger_barrier_name']} @ {binfo['trigger_barrier_level']:,.1f}",
-                    "SL_Barrier": f"{binfo['sl_barrier_name']} @ {binfo['sl_futures_level']:,.1f} (Dyn -{dyn_sl_pts:.1f} opt pts)",
+                    "SL_Barrier": f"{binfo['sl_barrier_name']} @ {binfo['sl_futures_level']:,.1f} (SL -{sl_pts:.0f} / Trail -{trail_pts:.0f} opt pts)",
                     "Key_Level": f"{br['key_level_name']} @ ₹{br['key_level_val']:,.1f}",
                     "Break_Retest": br["reason"],
+                    "VAH_VAL_15M": ev["vah_val_reason"],
                     "TF_Bias": bias, "H1_Bias": h1_bias, "News": news, "SR": sr_desc,
                     "5m": m5["pattern"], "EMA": m5["ema_cross"], "RSI": m5["rsi"], "VolRatio": m5["vol_ratio"],
                     "PCR": pcr, "Pivot_Loc": loc_desc, "VWAP": float(vwap_info.get("vwap") or 0.0),
@@ -1581,7 +1609,7 @@ class HermesTraderV2:
             pdh_ok = use_pdh_pdl and (pdh_bias == "BEARISH")
             tf_ok = h1_bias != "BULLISH" and m15_bias != "BULLISH" and ("BEARISH" in (h1_bias, m15_bias))
             trend_ok = pdh_ok or tf_ok
-            oc_ok = (pcr <= 0.90) and (news != "BULLISH")
+            oc_ok = (0.0 < pcr <= 0.90) and (news != "BULLISH")
             breadth_ok = (n50_pts <= 0.0) if (adv == 0 and dec == 0) else ((dec > adv) or (n50_pts < 0.0))
             sister_ok = alignment != "BOTH_BULLISH"
 
@@ -1614,6 +1642,49 @@ class HermesTraderV2:
         return (fut_px < ema20) and (ema20_trend == "FALLING") and vwap_ok
 
     @staticmethod
+    def _check_data_freshness(
+        sr: Dict[str, Any],
+        m5: Dict[str, Any],
+        deep_oc: Optional[Dict[str, Any]] = None,
+        call_wall: int = 0,
+        put_floor: int = 0,
+        today_5m: Optional[List[Dict[str, Any]]] = None,
+    ) -> tuple[bool, str]:
+        """Blocks trade evaluation whenever option chain, spot/futures, or 5M candle data is stale or degraded (e.g. HTTP 429)."""
+        spot = float((sr or {}).get("spot") or 0.0)
+        fut_px = float((sr or {}).get("futures_price") or 0.0)
+        pcr = float((sr or {}).get("pcr") or 0.0)
+        sentiment = str((sr or {}).get("sentiment") or "")
+
+        if spot <= 0.0 or fut_px <= 0.0:
+            return False, f"Invalid Spot/Futures price (Spot {spot}, Fut {fut_px})"
+        if not bool((sr or {}).get("chain_valid", True)) or "Awaiting Dhan" in sentiment:
+            return False, f"Option Chain degraded/unavailable ({sentiment or 'chain_valid=False'})"
+        if pcr <= 0.0:
+            return False, f"Invalid Option Chain PCR ({pcr}) — possible HTTP 429 fallback"
+        if call_wall <= 0 and put_floor <= 0 and not ((deep_oc or {}).get("strike_buildups")):
+            return False, "Missing Option Chain OI Walls and strike buildups"
+
+        if today_5m:
+            last_bar = today_5m[-1]
+            bar_ts = int(last_bar.get("time") or 0)
+            if bar_ts > 0:
+                now_ist = datetime.now(IST)
+                bar_dt = datetime.fromtimestamp(bar_ts, tz=IST)
+                in_live_window = (
+                    bar_dt.date() == now_ist.date()
+                    and now_ist.weekday() < 5
+                    and (now_ist.hour > 9 or (now_ist.hour == 9 and now_ist.minute >= 20))
+                    and (now_ist.hour < 15 or (now_ist.hour == 15 and now_ist.minute <= 30))
+                )
+                if in_live_window:
+                    age_sec = time.time() - bar_ts
+                    if age_sec > 600:
+                        return False, f"5M Futures candle feed stale ({int(age_sec)}s old > 600s)"
+
+        return True, f"Fresh Live Data (PCR {pcr:.2f} | Spot ₹{spot:,.1f} | Fut ₹{fut_px:,.1f})"
+
+    @staticmethod
     def _check_flow_gate(direction: str, m5: Dict[str, Any]) -> tuple[bool, str]:
         """Always trade WITH candle price-action flow (GREEN for CE, RED for PE; never counter-flow)."""
         last = m5.get("last_candle")
@@ -1624,6 +1695,99 @@ class HermesTraderV2:
                 return (c > o), f"Flow {'GREEN' if c > o else 'RED/DOJI'} (O {o:,.1f} -> C {c:,.1f})"
             return (c < o), f"Flow {'RED' if c < o else 'GREEN/DOJI'} (O {o:,.1f} -> C {c:,.1f})"
         return True, "Flow assumed (no candle OHLC)"
+
+    def _check_vah_val_15m_confirmation(
+        self,
+        direction: str,
+        fut_px: float,
+        vp: Dict[str, Any],
+        today_5m: Optional[List[Dict[str, Any]]] = None,
+        sr: Optional[Dict[str, Any]] = None,
+    ) -> tuple[bool, str]:
+        """
+        VAH / VAL 15-Minute Confirmation Guard (with post-VAH/VAL Pivot-Cross override):
+          - Never take a VAH/VAL breakout trade immediately just because price broke VAH or VAL.
+          - When Futures breaks above VAH (BULLISH) or below VAL (BEARISH), require >= 3
+            consecutive 5M candles (15 minutes) closing outside VAH/VAL, UNLESS price has also
+            crossed a Pivot level (PP / R1..R4 / S1..S4) positioned at/beyond VAH (for CE) or
+            at/beyond VAL (for PE) — in which case entry is allowed immediately if all other
+            strategy pillars pass.
+          - Inside Value Area (VAL <= fut_px <= VAH), this gate passes immediately.
+        """
+        vah = float((vp or {}).get("vah") or 0.0)
+        val = float((vp or {}).get("val") or 0.0)
+        if vah <= 0 or val <= 0 or vah <= val:
+            return True, "VAH/VAL unavailable"
+
+        if val <= fut_px <= vah:
+            return True, f"Inside Value Area (VAL ₹{val:,.1f} - VAH ₹{vah:,.1f})"
+
+        is_bank = "BANK" in getattr(self, "symbol", "NIFTY").upper()
+        touch_tol = 15.0 if is_bank else 5.0
+        loc_prox = 100.0 if is_bank else 40.0
+        pivot_levels: List[Tuple[str, float]] = []
+        if isinstance(sr, dict):
+            for key_nm in ("R4", "R3", "R2", "R1", "PP", "S1", "S2", "S3", "S4"):
+                pv = float(sr.get(key_nm.lower()) or 0.0)
+                if pv > 0:
+                    pivot_levels.append((key_nm, pv))
+
+        if direction == "BULLISH":
+            if fut_px <= vah:
+                return True, f"Fut ₹{fut_px:,.1f} not a VAH breakout (VAH ₹{vah:,.1f})"
+            if today_5m is None:
+                return True, f"Above VAH ₹{vah:,.1f} (no 5M series)"
+            streak = 0
+            for bar in reversed(today_5m):
+                if float(bar.get("close") or 0.0) > vah:
+                    streak += 1
+                else:
+                    break
+            if streak >= 3:
+                return True, f"VAH ₹{vah:,.1f} breakout confirmed ({streak}x 5M = {streak * 5}m >= 15m)"
+
+            # Pivot-Cross override: a Pivot line (PP/R1..R4/S1..S4) at/beyond VAH was just crossed
+            cur_c = float(today_5m[-1].get("close") or fut_px) if today_5m else fut_px
+            recent_bars = today_5m[-4:]
+            for nm, pv in sorted(pivot_levels, key=lambda x: x[1]):
+                if pv >= vah and fut_px > pv and cur_c > pv and (fut_px - pv) <= loc_prox:
+                    crossed = any(
+                        float(b.get("low") or b.get("open") or b.get("close") or 0.0) <= pv + touch_tol
+                        or float(b.get("open") or b.get("close") or 0.0) <= pv
+                        for b in recent_bars
+                    )
+                    if crossed:
+                        return True, f"VAH ₹{vah:,.1f} break + crossed {nm} ₹{pv:,.1f} (immediate Pivot-cross pass)"
+
+            return False, f"VAH ₹{vah:,.1f} break held only {streak * 5}/15 min ({streak}/3 5M bars) — waiting 15M confirmation"
+
+        if fut_px >= val:
+            return True, f"Fut ₹{fut_px:,.1f} not a VAL breakdown (VAL ₹{val:,.1f})"
+        if today_5m is None:
+            return True, f"Below VAL ₹{val:,.1f} (no 5M series)"
+        streak = 0
+        for bar in reversed(today_5m):
+            if float(bar.get("close") or 0.0) < val:
+                streak += 1
+            else:
+                break
+        if streak >= 3:
+            return True, f"VAL ₹{val:,.1f} breakdown confirmed ({streak}x 5M = {streak * 5}m >= 15m)"
+
+        # Pivot-Cross override: a Pivot line (PP/R1..R4/S1..S4) at/below VAL was just crossed
+        cur_c = float(today_5m[-1].get("close") or fut_px) if today_5m else fut_px
+        recent_bars = today_5m[-4:]
+        for nm, pv in sorted(pivot_levels, key=lambda x: x[1], reverse=True):
+            if pv <= val and fut_px < pv and cur_c < pv and (pv - fut_px) <= loc_prox:
+                crossed = any(
+                    float(b.get("high") or b.get("open") or b.get("close") or 0.0) >= pv - touch_tol
+                    or float(b.get("open") or b.get("close") or 0.0) >= pv
+                    for b in recent_bars
+                )
+                if crossed:
+                    return True, f"VAL ₹{val:,.1f} break + crossed {nm} ₹{pv:,.1f} (immediate Pivot-cross pass)"
+
+        return False, f"VAL ₹{val:,.1f} break held only {streak * 5}/15 min ({streak}/3 5M bars) — waiting 15M confirmation"
 
     def _is_parallel_vwap_ema20(
         self,
@@ -2205,7 +2369,7 @@ class HermesTraderV2:
             pcr_ok = pcr >= 1.05
         else:
             target_strikes = [atm_stk - i * step for i in range(0, 6)]
-            pcr_ok = pcr <= 0.90
+            pcr_ok = 0.0 < pcr <= 0.90
 
         bull_levels = 0
         bear_levels = 0
@@ -2353,7 +2517,7 @@ class HermesTraderV2:
             sl_points=sl_points,
             target_points=tgt_points,
             trailing_sl=True,
-            trail_step=15.0,
+            trail_step=float(getattr(self, "trail_step", 20.0) or 20.0),
             action="BUY",
             expiry=decision.get("expiry"),
             moneyness=moneyness_label,
@@ -2829,13 +2993,41 @@ class HermesTraderV2:
                 logger.error(f"Fallback PDF generation also failed for {trade_id}: {fb_err}")
 
     # ── Live Session Loop ─────────────────────────────────────────────────────
+    def _acquire_single_instance_lock(self) -> Optional[Path]:
+        """Prevents duplicate autonomous trader instances on the same symbol from causing Dhan 429 / Telegram 409 conflicts."""
+        lock_path = PROJECT_ROOT / "data" / "paper_trading" / f"autonomous_trader_{self.symbol}.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        cur_pid = os.getpid()
+        if lock_path.exists():
+            try:
+                old_pid = int(lock_path.read_text(encoding="utf-8").strip() or 0)
+                if old_pid > 0 and old_pid != cur_pid:
+                    alive = False
+                    try:
+                        os.kill(old_pid, 0)
+                        alive = True
+                    except OSError:
+                        alive = False
+                    if alive:
+                        logger.warning(
+                            f"⚠️ Another autonomous_price_action_trader instance (PID {old_pid}) is already running for {self.symbol}. Exiting duplicate."
+                        )
+                        return None
+            except Exception:
+                pass
+        lock_path.write_text(str(cur_pid), encoding="utf-8")
+        return lock_path
+
     def run_live(self, scan_interval: int = 15):
         """Full autonomous live session: market open → scan Futures chart → execute → monitor → repeat."""
+        lock_path = self._acquire_single_instance_lock()
+        if lock_path is None:
+            return
         logger.info("🚀" * 20)
         logger.info("  HERMES AUTONOMOUS TRADER v2.0 — LIVE SESSION STARTED")
-        logger.info(f"  Futures Chart: {self.futures_symbol} | Option Index: {self.symbol} | SL: {self.sl} pts | Target: {self.tgt} pts")
+        logger.info(f"  Futures Chart: {self.futures_symbol} | Option Index: {self.symbol} | SL: {self.sl} pts | Target: {self.tgt} pts (20:40 R:R) | Trail: {self.trail_step} pts")
         rev_tag = "ENABLED" if getattr(self, "enable_reversal", False) else "DISABLED"
-        logger.info(f"  Active Mode: DAY TRADE ONLY (Setup A Trend Continuation 1:3 R:R) | Setup B Reversal: {rev_tag} | Swing: DISABLED")
+        logger.info(f"  Active Mode: DAY TRADE ONLY (1:2 R:R + Dynamic Trail Extension) | Setup B Reversal: {rev_tag} | Swing: DISABLED")
         logger.info("  Strategy: Futures Price Action + Multi-TF S/R + Futures Volume + Option Chain + News")
         logger.info("🚀" * 20)
 
@@ -2968,6 +3160,12 @@ class HermesTraderV2:
 
         except KeyboardInterrupt:
             logger.info("\n🛑 Live session stopped by user. Positions preserved in simulator.")
+        finally:
+            try:
+                if lock_path.exists() and lock_path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+                    lock_path.unlink()
+            except Exception:
+                pass
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3018,7 +3216,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Hermes v2.0 — Autonomous Price Action + S/R + Volume Trader")
     parser.add_argument("--symbol", default="NIFTY", help="NIFTY or BANKNIFTY")
     parser.add_argument("--sl", type=float, default=20.0, help="Stop loss points")
-    parser.add_argument("--target", type=float, default=60.0, help="Target points")
+    parser.add_argument("--target", type=float, default=40.0, help="Target points")
+    parser.add_argument("--trail", type=float, default=20.0, help="Trailing SL step points")
     parser.add_argument("--lots", type=int, default=1, help="Contract lots")
     parser.add_argument("--mode", choices=["premarket", "live", "scan-once"], default="live")
     parser.add_argument("--loop", action="store_true", help="Alias for --mode live")
@@ -3032,7 +3231,7 @@ if __name__ == "__main__":
         print_premarket(args.symbol)
     elif args.mode == "scan-once":
         print_premarket(args.symbol)
-        trader = HermesTraderV2(symbol=args.symbol, sl=args.sl, tgt=args.target, lots=args.lots)
+        trader = HermesTraderV2(symbol=args.symbol, sl=args.sl, tgt=args.target, lots=args.lots, trail_step=args.trail)
         analysis = trader.run_full_analysis()
         decision = trader.decide_trade(analysis)
         if decision:
@@ -3041,5 +3240,5 @@ if __name__ == "__main__":
         else:
             print("\n⏳ No trade signal — gates not aligned.")
     elif args.mode == "live":
-        trader = HermesTraderV2(symbol=args.symbol, sl=args.sl, tgt=args.target, lots=args.lots)
+        trader = HermesTraderV2(symbol=args.symbol, sl=args.sl, tgt=args.target, lots=args.lots, trail_step=args.trail)
         trader.run_live(scan_interval=args.interval)

@@ -6957,6 +6957,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _quadVolumeSeries = [null, null, null, null];
   let _quadSymbols = ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'];
   let _quadIntervals = ['5m', '5m', '5m', '5m'];
+  let _quadFetchSeq = [0, 0, 0, 0];
   let _quadRefreshTimer = null;
 
   let _lwChart = null;
@@ -7011,6 +7012,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lwSymbol = 'NIFTY_FUT';
   let _lwInterval = '5m';
   let _lwRefreshTimer = null;
+  let _lwShouldFitOnLoad = true;
+  let _lwFetchSeq = 0;
 
   // --- REPLAY STATE ---
   let _isReplayActive = false;
@@ -10136,10 +10139,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       return;
     }
     const overlay = document.getElementById('nc-loading-overlay');
+    const reqSeq = ++_lwFetchSeq;
+    const reqInterval = _lwInterval;
     try {
-      const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(_lwInterval)}`);
+      const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(reqInterval)}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
+      if (reqSeq !== _lwFetchSeq) return;
       if (data.status !== 'ok' || !data.candles || data.candles.length === 0) {
         throw new Error(data.error || 'No candle records');
       }
@@ -10149,7 +10155,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _cachedCandles = data.candles;
       _lastCandle = data.candles[data.candles.length - 1];
 
+      const showIntradayTime = !(reqInterval === '1d' || reqInterval === '1w' || reqInterval === '1wk');
+      if (_lwChart) _lwChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+      if (_lwRsiChart) _lwRsiChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+      if (_lwAtrChart) _lwAtrChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+
       applyCandleDataToSeries();
+
+      if (_lwShouldFitOnLoad) {
+        _lwShouldFitOnLoad = false;
+        if (_lwChart) _lwChart.timeScale().fitContent();
+        if (_lwRsiChart) _lwRsiChart.timeScale().fitContent();
+        if (_lwAtrChart) _lwAtrChart.timeScale().fitContent();
+      }
 
       const last = _lastCandle;
       const prev = data.previousClose || _cachedCandles[0].open;
@@ -11772,6 +11790,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function selectChartSymbol(sym, btn) {
     if (_isReplayActive) exitReplayMode();
     _lwSymbol = sym;
+    _lwShouldFitOnLoad = true;
     document.querySelectorAll('.nc-sym-btn').forEach(b => {
       b.style.background = '#1e293b';
       b.style.color = 'var(--text-secondary)';
@@ -11854,6 +11873,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function selectChartInterval(intv, btn) {
     if (_isReplayActive) exitReplayMode();
     _lwInterval = intv;
+    _lwShouldFitOnLoad = true;
     document.querySelectorAll('.nc-int-btn').forEach(b => {
       b.style.background = '#1e293b';
       b.style.color = 'var(--text-secondary)';
@@ -11871,6 +11891,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       let label = intv.toUpperCase();
       if (intv === '1w' || intv === '1wk') label = '1 WEEK';
       intvBadge.innerText = label + ' TIMEFRAME';
+    }
+    const showIntradayTime = !(intv === '1d' || intv === '1w' || intv === '1wk');
+    if (_lwChart) _lwChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+    if (_lwRsiChart) _lwRsiChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+    if (_lwAtrChart) _lwAtrChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+    const overlay = document.getElementById('nc-loading-overlay');
+    if (overlay) {
+      overlay.innerHTML = `<span style="color:#38bdf8;">⏳ Loading ${intv.toUpperCase()} candles...</span>`;
+      overlay.style.display = 'flex';
     }
     fetchNativeCandles();
   }
@@ -12095,17 +12124,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const vSeries = _quadVolumeSeries[idx];
     const priceEl = document.getElementById(`quad-price-${idx}`);
     const overlay = document.getElementById(`quad-loading-${idx}`);
+    const reqSeq = ++_quadFetchSeq[idx];
 
     if (overlay) overlay.style.display = 'flex';
 
     try {
-      const resp = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(sym)}&interval=${intv}`);
+      const resp = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(intv)}`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
+      if (reqSeq !== _quadFetchSeq[idx]) return;
       if (!data.candles || data.candles.length === 0) throw new Error('No candle data returned');
 
+      const showIntradayTime = !(intv === '1d' || intv === '1w' || intv === '1wk');
+      if (chart) chart.timeScale().applyOptions({ timeVisible: showIntradayTime });
       if (cSeries) cSeries.setData(data.candles);
-      if (vSeries && data.volumes) vSeries.setData(data.volumes);
+      if (vSeries) {
+        const qVols = data.volumes || data.candles.map(c => ({
+          time: c.time,
+          value: Number(c.volume) || 0,
+          color: c.close >= c.open ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'
+        }));
+        vSeries.setData(qVols);
+      }
 
       const last = data.candles[data.candles.length - 1];
       const first = data.candles[0];
@@ -14601,8 +14641,10 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                         rng = "1d"
                     elif intv in {"5m", "15m", "30m"}:
                         rng = "5d"
-                    elif intv in {"60m", "1h", "4h"}:
+                    elif intv in {"60m", "1h"}:
                         rng = "1mo"
+                    elif intv == "4h":
+                        rng = "3mo"
                     elif intv == "1d":
                         rng = "2y"
                     elif intv in {"1w", "1wk"}:
@@ -14779,6 +14821,12 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                                 "close": round(c, 2),
                                 "volume": v or 0
                             })
+                    if intv == "4h" and candles:
+                        from nifty_trader.market_data.dhan_futures_service import resample_candles_to_4h
+                        candles = resample_candles_to_4h(
+                            candles,
+                            align_ist_market=(sym not in {"AAPL", "BTCUSD", "GOLD"}),
+                        )
                     if is_gift:
                         gift_spot = 0.0
                         try:

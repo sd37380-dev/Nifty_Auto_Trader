@@ -66,6 +66,8 @@ class OptionPosition:
     security_id: str = ""        # Dhan Option securityId for live LTP & OPTIDX candles
     entry_futures: float = 0.0   # Futures price at entry
     futures_symbol: str = ""     # e.g. "NIFTY_FUT"
+    initial_target_price: float = 0.0  # Original 1:2 target before dynamic extensions
+    target_extensions: int = 0         # Number of +25/+50 target extensions applied
 
 
 @dataclass

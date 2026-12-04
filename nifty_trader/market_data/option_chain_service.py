@@ -184,6 +184,9 @@ class NSEOptionChainService:
                 "UnderlyingSeg": "IDX_I",
             }
             resp = self.client.post(url, headers=headers, json=payload, timeout=8.0)
+            if resp.status_code == 429:
+                time.sleep(0.6)
+                resp = self.client.post(url, headers=headers, json=payload, timeout=8.0)
             if resp.status_code == 200:
                 data = resp.json()
                 raw_expiries = []
@@ -247,6 +250,9 @@ class NSEOptionChainService:
                     payload["Expiry"] = iso_exp
 
             resp = self.client.post(url, headers=headers, json=payload, timeout=8.0)
+            if resp.status_code == 429:
+                time.sleep(0.6)
+                resp = self.client.post(url, headers=headers, json=payload, timeout=8.0)
             if resp.status_code == 200:
                 data = resp.json()
                 if data and ("data" in data or "oc" in data or isinstance(data, dict)):
@@ -1058,7 +1064,7 @@ class NSEOptionChainService:
         sl_points: float = 20.0,
         target_points: float = 40.0,
         trailing_sl: bool = True,
-        trail_step: float = 15.0,
+        trail_step: float = 20.0,
         action: str = "BUY",
         expiry: Optional[str] = None,
         moneyness: str = "ITM",
@@ -1145,6 +1151,8 @@ class NSEOptionChainService:
             security_id=str(security_id or ""),
             entry_futures=round(float(entry_futures or 0.0), 2),
             futures_symbol=str(futures_symbol or ("BANKNIFTY_FUT" if is_bank else "NIFTY_FUT")),
+            initial_target_price=target_price,
+            target_extensions=0,
         )
 
         # Place into simulator

@@ -61,14 +61,14 @@ class SimulatorBackgroundService:
             "trail_step": 5.0,
         },
         "BALANCED_POINTS": {
-            "name": "Balanced 1:2 (20 pts SL, 40 pts Target, 1 Lot)",
+            "name": "Balanced 1:2 (20 pts SL, 40 pts Target, 20 pts Trail, 1 Lot)",
             "lots": 1,
             "sl_mode": "POINTS",
             "sl_val": 20.0,
             "target_mode": "POINTS",
             "target_val": 40.0,
             "trailing_sl": True,
-            "trail_step": 10.0,
+            "trail_step": 20.0,
         },
         "RUNNER_POINTS": {
             "name": "Momentum Runner 1:3 (25 pts SL, 75 pts Target, 2 Lots)",
@@ -209,7 +209,7 @@ class SimulatorBackgroundService:
                         target_mode TEXT NOT NULL DEFAULT 'POINTS',
                         target_val REAL NOT NULL DEFAULT 40.0,
                         trailing_sl INTEGER NOT NULL DEFAULT 1,
-                        trail_step REAL NOT NULL DEFAULT 10.0,
+                        trail_step REAL NOT NULL DEFAULT 20.0,
                         preset_name TEXT NOT NULL DEFAULT 'BALANCED_POINTS'
                     )
                 """)
@@ -869,6 +869,63 @@ class SimulatorBackgroundService:
             logger.debug("Active position DB sync notice: %s", e)
         return self.active_position
 
+    @staticmethod
+    def _should_extend_target(pos: OptionPosition, current_prem: float) -> Tuple[bool, float, str]:
+        """
+        When the initial 1:2 target is reached, checks live Futures 5M momentum to decide
+        whether to extend the target by +25 pts (NIFTY) / +50 pts (BANKNIFTY) with locked
+        trailing SL (up to 2 extensions), or book target immediately.
+        """
+        if not getattr(pos, "trailing_sl", False):
+            return False, 0.0, "Trailing SL disabled"
+        if int(getattr(pos, "target_extensions", 0) or 0) >= 2:
+            return False, 0.0, "Max target extensions (2) reached"
+
+        is_bank = "BANK" in str(pos.symbol or "").upper()
+        hold_tol = 12.0 if is_bank else 5.0
+        extend_pts = 50.0 if is_bank else 25.0
+        if current_prem < (pos.target_price - hold_tol):
+            return False, 0.0, f"Premium faded below target ({current_prem:.2f} < {pos.target_price:.2f})"
+
+        try:
+            from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+            dfs = get_dhan_futures_service()
+            if not dfs.is_configured:
+                return False, 0.0, "Dhan not configured"
+            fut_sym = str(getattr(pos, "futures_symbol", "") or ("BANKNIFTY_FUT" if is_bank else "NIFTY_FUT"))
+            res = dfs.fetch_dhan_candles(fut_sym, interval="5m", range_str="2d")
+            candles = (res or {}).get("candles") or []
+            if len(candles) < 9:
+                return False, 0.0, "Insufficient 5M Futures bars"
+
+            # Verify freshness if candles are from today's live session
+            last_bar = candles[-1]
+            now_ist = datetime.now(IST)
+            last_dt = datetime.fromtimestamp(int(last_bar["time"]), tz=IST)
+            if last_dt.date() == now_ist.date() and (now_ist.hour > 9 or (now_ist.hour == 9 and now_ist.minute >= 20)) and (now_ist.hour < 15 or (now_ist.hour == 15 and now_ist.minute <= 30)):
+                if (time.time() - int(last_bar["time"])) > 600:
+                    return False, 0.0, "Futures 5M data stale"
+
+            closes = [float(c["close"]) for c in candles]
+            k = 2.0 / (9 + 1)
+            ema9 = closes[0]
+            for c_val in closes[1:]:
+                ema9 = c_val * k + ema9 * (1.0 - k)
+
+            last_o = float(last_bar["open"])
+            last_c = float(last_bar["close"])
+            if pos.option_type == "CE":
+                if last_c > last_o and last_c > ema9:
+                    return True, extend_pts, f"Bullish 5M Fut momentum ({last_c:,.1f} > EMA9 {ema9:,.1f})"
+                return False, 0.0, f"Bullish momentum cooling ({last_c:,.1f} vs EMA9 {ema9:,.1f})"
+            else:
+                if last_c < last_o and last_c < ema9:
+                    return True, extend_pts, f"Bearish 5M Fut momentum ({last_c:,.1f} < EMA9 {ema9:,.1f})"
+                return False, 0.0, f"Bearish momentum cooling ({last_c:,.1f} vs EMA9 {ema9:,.1f})"
+        except Exception as ex:
+            logger.debug("Target extension momentum check notice: %s", ex)
+            return False, 0.0, "Momentum check unavailable"
+
     def update_active_position_with_spot(
         self,
         symbol: str,
@@ -987,6 +1044,44 @@ class SimulatorBackgroundService:
             exit_reason = ExitReason.STOP_LOSS
             exit_price = self.active_position.sl_price
         elif opt_high >= self.active_position.target_price:
+            should_ext, ext_pts, ext_reason = self._should_extend_target(self.active_position, current_prem)
+            if should_ext:
+                old_tgt = self.active_position.target_price
+                if getattr(self.active_position, "initial_target_price", 0.0) <= 0:
+                    self.active_position.initial_target_price = old_tgt
+                trail_step = max(5.0, float(self.active_position.trail_step or 10.0))
+                locked_sl = round(old_tgt - trail_step, 2)
+                self.active_position.sl_price = max(self.active_position.sl_price, locked_sl)
+                self.active_position.highest_premium = max(self.active_position.highest_premium, opt_high)
+                self.active_position.target_price = round(old_tgt + ext_pts, 2)
+                self.active_position.target_extensions = int(getattr(self.active_position, "target_extensions", 0)) + 1
+                self.last_chart_verdict = (
+                    f"1:2 TARGET REACHED (Rs. {old_tgt:.2f}) -> EXTENDED +{ext_pts:.0f} PTS "
+                    f"(New Tgt: Rs. {self.active_position.target_price:.2f} | Locked SL: Rs. {self.active_position.sl_price:.2f})"
+                )
+                now_ist_s = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+                self._append_log(
+                    f"[{now_ist_s}] 🚀 [TARGET EXTENDED #{self.active_position.target_extensions}] "
+                    f"{self.active_position.symbol} {self.active_position.strike} {self.active_position.option_type} | "
+                    f"Hit Rs. {old_tgt:.2f} -> Extended +{ext_pts:.0f} to Rs. {self.active_position.target_price:.2f} | "
+                    f"Trailing SL locked at Rs. {self.active_position.sl_price:.2f} ({ext_reason})"
+                )
+                try:
+                    from nifty_trader.notifications.telegram_service import get_telegram_service
+                    tele = get_telegram_service(self.root_dir)
+                    if tele.is_configured:
+                        tele.send_message(
+                            f"🚀 <b>[TARGET EXTENDED +{ext_pts:.0f} PTS]</b>\n"
+                            f"{self.active_position.symbol} {self.active_position.strike} {self.active_position.option_type}\n"
+                            f"✅ 1:2 Target Hit: ₹{old_tgt:.2f}\n"
+                            f"🎯 New Target: ₹{self.active_position.target_price:.2f}\n"
+                            f"🛡 Trailing SL Locked: ₹{self.active_position.sl_price:.2f}\n"
+                            f"📊 Reason: {ext_reason}"
+                        )
+                except Exception:
+                    pass
+                self._save_active_pos(self.active_position)
+                return None
             exit_reason = ExitReason.TARGET
             exit_price = self.active_position.target_price
 

@@ -689,7 +689,7 @@ def test_pillar5_vwap_and_session_vwap():
 def test_pillar2_precise_barrier_ordering_and_dynamic_sl():
     from autonomous_price_action_trader import HermesTraderV2
 
-    trader = HermesTraderV2(symbol="NIFTY", tgt=60.0)
+    trader = HermesTraderV2(symbol="NIFTY", sl=20.0, tgt=40.0, trail_step=20.0)
     trader.tele = MagicMock(is_configured=False)
     trader.ocs = MagicMock()
     trader._get_target_expiry_and_chain = MagicMock(return_value=("2026-12-15", []))
@@ -788,15 +788,15 @@ def test_pillar2_precise_barrier_ordering_and_dynamic_sl():
     assert dec["trigger_barrier_name"] == "IntradayRes"
     assert dec["sl_barrier_name"] == "EMA20"
     assert dec["sl_futures_level"] == 25760.7
-    assert 10.0 <= dec["sl_points"] < 20.0
-    assert dec["tgt_points"] == 60.0
-    assert "Dynamic SL" in dec["risk_reward"] and "60 pt Target" in dec["risk_reward"]
+    assert dec["sl_points"] == 20.0
+    assert dec["tgt_points"] == 40.0
+    assert "20:40" in dec["risk_reward"] and "Trail 20" in dec["risk_reward"]
 
 
 def test_pivot_break_retest_and_flow_guard():
     from autonomous_price_action_trader import HermesTraderV2
 
-    trader = HermesTraderV2(symbol="NIFTY", tgt=60.0)
+    trader = HermesTraderV2(symbol="NIFTY", sl=20.0, tgt=40.0, trail_step=20.0)
     sr = {
         "pp": 26075.0, "s1": 25957.0, "s2": 25848.0, "s3": 25730.3, "s4": 25621.4,
         "r1": 26184.0, "r2": 26293.0, "pdh": 26192.8, "pdl": 25966.0,
@@ -884,3 +884,250 @@ def test_pivot_break_retest_and_flow_guard():
     assert br_bull["mode"] == "BREAK_RETEST"
     assert br_bull["key_level_name"] == "R1"
     assert trader._check_flow_gate("BULLISH", {"last_candle": bull_bars[-1]})[0] is True
+
+
+def test_vah_val_15m_confirmation_guard():
+    from autonomous_price_action_trader import HermesTraderV2
+
+    trader = HermesTraderV2(symbol="NIFTY", sl=20.0, tgt=40.0, trail_step=20.0)
+    vp = {"poc": 25750.0, "val": 25700.0, "vah": 25820.0}
+
+    # Inside Value Area -> passes immediately
+    ok_inside, _ = trader._check_vah_val_15m_confirmation("BULLISH", 25780.0, vp, today_5m=[{"close": 25780.0}])
+    assert ok_inside is True
+
+    # VAH breakout held only 1 or 2 x 5M bars (5m / 10m < 15m) -> BLOCKED
+    bars_5m = [{"close": 25815.0}, {"close": 25830.0}]
+    ok_5m, msg_5m = trader._check_vah_val_15m_confirmation("BULLISH", 25835.0, vp, today_5m=bars_5m)
+    assert ok_5m is False
+    assert "5/15 min" in msg_5m
+
+    bars_10m = [{"close": 25815.0}, {"close": 25825.0}, {"close": 25835.0}]
+    ok_10m, msg_10m = trader._check_vah_val_15m_confirmation("BULLISH", 25840.0, vp, today_5m=bars_10m)
+    assert ok_10m is False
+    assert "10/15 min" in msg_10m
+
+    # VAH breakout held >= 3 consecutive 5M bars (15m) -> CONFIRMED
+    bars_15m = [{"close": 25815.0}, {"close": 25825.0}, {"close": 25830.0}, {"close": 25840.0}]
+    ok_15m, msg_15m = trader._check_vah_val_15m_confirmation("BULLISH", 25840.0, vp, today_5m=bars_15m)
+    assert ok_15m is True
+    assert "confirmed" in msg_15m
+
+    # VAL breakdown held only 2 x 5M bars -> BLOCKED; >= 3 x 5M bars -> CONFIRMED
+    bear_10m = [{"close": 25705.0}, {"close": 25695.0}, {"close": 25690.0}]
+    assert trader._check_vah_val_15m_confirmation("BEARISH", 25685.0, vp, today_5m=bear_10m)[0] is False
+
+    bear_15m = [{"close": 25705.0}, {"close": 25695.0}, {"close": 25690.0}, {"close": 25685.0}]
+    assert trader._check_vah_val_15m_confirmation("BEARISH", 25685.0, vp, today_5m=bear_15m)[0] is True
+
+    # Post-VAH Pivot cross (R1=25840 >= VAH=25820): immediate pass without waiting 15m
+    sr_piv = {"pp": 25740.0, "r1": 25840.0, "r2": 25970.0, "s1": 25680.0, "s2": 25540.0}
+    bars_vah_r1 = [
+        {"open": 25805.0, "high": 25822.0, "low": 25800.0, "close": 25818.0},
+        {"open": 25818.0, "high": 25852.0, "low": 25815.0, "close": 25848.0},
+    ]
+    ok_r1, msg_r1 = trader._check_vah_val_15m_confirmation("BULLISH", 25848.0, vp, today_5m=bars_vah_r1, sr=sr_piv)
+    assert ok_r1 is True and "crossed R1" in msg_r1
+
+    # Pivot BEFORE VAH (PP=25740 < VAH=25820, R1=25900 not crossed yet) does NOT bypass 15m wait
+    sr_no_cross = {"pp": 25740.0, "r1": 25900.0, "s1": 25680.0}
+    ok_no_piv, _ = trader._check_vah_val_15m_confirmation("BULLISH", 25848.0, vp, today_5m=bars_vah_r1, sr=sr_no_cross)
+    assert ok_no_piv is False
+
+    # Post-VAL Pivot cross (S1=25680 <= VAL=25700): immediate pass without waiting 15m
+    bars_val_s1 = [
+        {"open": 25710.0, "high": 25715.0, "low": 25695.0, "close": 25702.0},
+        {"open": 25702.0, "high": 25704.0, "low": 25670.0, "close": 25674.0},
+    ]
+    ok_s1, msg_s1 = trader._check_vah_val_15m_confirmation("BEARISH", 25674.0, vp, today_5m=bars_val_s1, sr=sr_piv)
+    assert ok_s1 is True and "crossed S1" in msg_s1
+
+    # Full decide_trade integration: 1 bar above VAH + R1 cross + all pillars passing -> executes
+    trader.tele = MagicMock(is_configured=False)
+    trader.ocs = MagicMock()
+    trader._get_target_expiry_and_chain = MagicMock(return_value=("2026-12-15", []))
+    trader._lookup_contract_details = MagicMock(return_value=(250.0, "12345"))
+    bull_oc = {
+        "atm_strike": 25750,
+        "strike_buildups": {
+            25750: {"ce_buildup": "Call Buying", "pe_buildup": "Put Writing"},
+            25800: {"ce_buildup": "Call Buying", "pe_buildup": "Put Writing"},
+            25850: {"ce_buildup": "Short Covering", "pe_buildup": "Put Writing"},
+        },
+    }
+    analysis_base = {
+        "bias": {"overall_bias": "BULLISH", "timeframes": {"1H": {"bias": "BULLISH"}, "15M": {"bias": "BULLISH"}}},
+        "pdh_pdl": {"bias": "BULLISH", "rule": "RULE_1_ABOVE_PDH", "reason": "ok"},
+        "vwap": {"valid": True, "vwap": 25790.0, "vwap_d3": 5.0},
+        "news": {"sentiment": "BULLISH"},
+        "sr": {
+            "spot": 25750.0, "futures_price": 25848.0, "basis": 98.0,
+            "pp": 25740.0, "r1": 25840.0, "r2": 25970.0, "s1": 25640.0, "s2": 25540.0,
+            "pdh": 25835.0, "pdl": 25600.0, "pcr": 1.15, "max_ce_strike": 26000, "max_pe_strike": 25600,
+        },
+        "m5": {
+            "valid": True, "pattern": "STRONG_BULL_CANDLE", "ema_cross": "ABOVE",
+            "rsi": 62.0, "vol_ratio": 1.4, "ema9": 25825.0,
+            "ema20": 25810.0, "ema20_prev": 25805.0, "ema20_d3": 12.0, "ema20_trend": "RISING",
+            "last_candle": bars_vah_r1[-1],
+        },
+        "today_5m": bars_vah_r1,
+        "vol_profile": vp,
+        "nifty_bn": {"alignment": "BOTH_BULLISH"},
+        "contributors": {"advances": 30, "declines": 15, "n50_pts": 80.0, "n50_major_pos": 4, "bn_major_pos": 4, "n50_major_neg": 0, "bn_major_neg": 0},
+        "chain_deep": bull_oc,
+    }
+    dec_cross = trader.decide_trade(analysis_base)
+    assert dec_cross is not None and "crossed R1" in dec_cross["gates"]["VAH_VAL_15M"]
+
+    # Without a Pivot beyond VAH (R1=25950 not crossed, only PP=25740 below VAH) -> waits 15m (None)
+    analysis_wait = {
+        **analysis_base,
+        "sr": {**analysis_base["sr"], "r1": 25970.0, "r2": 26090.0},
+    }
+    assert trader.decide_trade(analysis_wait) is None
+
+
+def test_stale_data_blocks_trade_and_pcr_zero_rejected():
+    from autonomous_price_action_trader import HermesTraderV2
+
+    trader = HermesTraderV2(symbol="NIFTY")
+    trader.tele = MagicMock(is_configured=False)
+    trader.ocs = MagicMock()
+    trader._get_target_expiry_and_chain = MagicMock(return_value=("2026-12-15", []))
+    trader._lookup_contract_details = MagicMock(return_value=(300.0, "12345"))
+
+    # PCR = 0.0 must NEVER pass Pillar 1 or Pillar 4 Bearish checks
+    bear_contrib = {"advances": 10, "declines": 30, "n50_pts": -90.0}
+    assert trader._check_pillar1_direction("BEARISH", "BEARISH", "BEARISH", pcr=0.0, news="BEARISH", contrib=bear_contrib, nbn={"alignment": "BOTH_BEARISH"})[0] is False
+    bear_oc = {
+        "atm_strike": 25600,
+        "strike_buildups": {
+            25600: {"ce_buildup": "Call Writing", "pe_buildup": "Put Buying"},
+            25550: {"ce_buildup": "Call Writing", "pe_buildup": "Put Buying"},
+            25500: {"ce_buildup": "Call Writing", "pe_buildup": "Put Buying"},
+        },
+    }
+    assert trader._check_pillar4_option_chain("BEARISH", pcr=0.0, deep_oc=bear_oc, atm=25600)[0] is False
+
+    # Stale / 429 fallback sr must fail _check_data_freshness and block decide_trade
+    stale_sr = {
+        "spot": 25619.65, "futures_price": 25621.0, "pcr": 0.0,
+        "sentiment": "DHAN EXCLUSIVE (Awaiting Dhan Connection)", "chain_valid": False,
+        "pp": 25778.0, "s1": 25627.5, "s2": 25470.5, "pdl": 25621.0, "pdh": 25928.6,
+    }
+    m5_ok = {
+        "valid": True, "pattern": "BEARISH_PIN_BAR", "ema_cross": "BELOW", "rsi": 30.0, "vol_ratio": 1.2,
+        "ema9": 25710.0, "ema20": 25736.0, "ema20_prev": 25740.0, "ema20_d3": -25.0, "ema20_trend": "FALLING",
+        "last_candle": {"open": 25638.0, "high": 25638.7, "low": 25610.0, "close": 25611.4},
+    }
+    ok_stale, msg_stale = trader._check_data_freshness(stale_sr, m5_ok, bear_oc, call_wall=0, put_floor=0)
+    assert ok_stale is False and ("PCR" in msg_stale or "degraded" in msg_stale)
+
+    stale_analysis = {
+        "bias": {"overall_bias": "BEARISH", "timeframes": {"1H": {"bias": "BEARISH"}, "15M": {"bias": "BEARISH"}}},
+        "pdh_pdl": {"bias": "BEARISH", "rule": "RULE_3_BREAK_PDL", "reason": "ok"},
+        "vwap": {"valid": True, "vwap": 25733.4, "vwap_d3": -20.0},
+        "news": {"sentiment": "MIXED"},
+        "sr": stale_sr,
+        "m5": m5_ok,
+        "vol_profile": {"poc": 25780.0, "val": 25715.0, "vah": 25802.0},
+        "nifty_bn": {"alignment": "BOTH_BEARISH"},
+        "contributors": {"advances": 10, "declines": 13, "n50_pts": -50.0, "n50_major_neg": 4, "bn_major_neg": 4},
+        "chain_deep": bear_oc,
+    }
+    assert trader.decide_trade(stale_analysis) is None
+
+
+def test_target_1_to_2_extension_with_trailing_sl(tmp_path: Path):
+    from nifty_trader.simulator.contracts import ExitReason, OptionPosition
+    from nifty_trader.simulator.service import SimulatorBackgroundService
+
+    sim = SimulatorBackgroundService.__new__(SimulatorBackgroundService)
+    sim.root_dir = tmp_path
+    sim.data_dir = tmp_path / "data"
+    sim.data_dir.mkdir(parents=True, exist_ok=True)
+    sim.db_path = sim.data_dir / "sim_test.db"
+    sim.lot_size = 65
+    sim.lots = 1
+    sim.initial_capital = 100000.0
+    sim.current_capital = 100000.0
+    sim.recent_trades = []
+    sim.sl_mode = "POINTS"
+    sim.sl_val = 15.0
+    sim.target_mode = "POINTS"
+    sim.target_val = 30.0
+    sim.trailing_sl = True
+    sim.trail_step = 10.0
+    sim.preset_name = "TEST"
+    sim.last_analysis_time = ""
+    sim.last_chart_verdict = ""
+    sim.total_observations_analyzed = 0
+    sim.last_screenshot_path = None
+    sim.is_running = True
+    import threading
+    sim._lock = threading.RLock()
+    from nifty_trader.simulator.service import CustomUserRule
+    sim.active_rule = CustomUserRule()
+    sim._init_db()
+
+    # Position with 1:2 target (+30 pts: entry 200, SL 185, target 230, trail_step 10)
+    pos = OptionPosition(
+        trade_id="test_ext_1",
+        symbol="NIFTY 50",
+        option_type="CE",
+        strike=25650,
+        qty=65,
+        lots=1,
+        entry_time="2026-12-04 10:15:00 IST",
+        entry_spot=25700.0,
+        entry_premium=200.0,
+        current_premium=200.0,
+        sl_price=185.0,
+        target_price=230.0,
+        highest_premium=200.0,
+        trailing_sl=True,
+        trail_step=10.0,
+        expiry="2026-12-15",
+        futures_symbol="NIFTY_FUT",
+        initial_target_price=230.0,
+        target_extensions=0,
+    )
+    sim.active_position = pos
+    sim._save_active_pos(pos)
+
+    # Strong bullish 5M Futures candles -> hitting 231.0 extends target by +25 to 255.0 and locks SL at 220.0
+    bull_fut_candles = [
+        {"time": 1796269500 + i * 300, "open": 25700 + i * 10, "high": 25715 + i * 10, "low": 25695 + i * 10, "close": 25712 + i * 10}
+        for i in range(12)
+    ]
+    mock_ocs = MagicMock()
+    mock_ocs.get_option_strike_snapshot.return_value = {"ltp": 231.0, "spot_price": 25755.0}
+    mock_ocs.fetch_option_intraday_candles.return_value = []
+    mock_dfs = MagicMock(is_configured=True)
+    mock_dfs.fetch_dhan_candles.return_value = {"candles": bull_fut_candles}
+
+    with patch("nifty_trader.market_data.option_chain_service.get_option_chain_service", return_value=mock_ocs), \
+         patch("nifty_trader.market_data.dhan_futures_service.get_dhan_futures_service", return_value=mock_dfs):
+        res1 = sim.update_active_position_with_spot("NIFTY 50", 25755.0)
+
+    assert res1 is None  # Position remains open to ride extended target!
+    assert sim.active_position.target_price == 255.0
+    assert sim.active_position.sl_price >= 220.0
+    assert sim.active_position.target_extensions == 1
+
+    # Momentum fades when 255.0 is reached -> exits cleanly at ExitReason.TARGET
+    cooling_candles = bull_fut_candles[:-1] + [
+        {"time": 1796269500 + 12 * 300, "open": 25820.0, "high": 25825.0, "low": 25800.0, "close": 25805.0}
+    ]
+    mock_ocs.get_option_strike_snapshot.return_value = {"ltp": 255.5, "spot_price": 25800.0}
+    mock_dfs.fetch_dhan_candles.return_value = {"candles": cooling_candles}
+
+    with patch("nifty_trader.market_data.option_chain_service.get_option_chain_service", return_value=mock_ocs), \
+         patch("nifty_trader.market_data.dhan_futures_service.get_dhan_futures_service", return_value=mock_dfs):
+        res2 = sim.update_active_position_with_spot("NIFTY 50", 25800.0)
+
+    assert res2 is not None
+    assert res2.exit_reason == ExitReason.TARGET
+    assert res2.exit_premium >= 254.0
+    assert res2.net_pnl > 0
