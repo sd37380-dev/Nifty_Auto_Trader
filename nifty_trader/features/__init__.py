@@ -27,6 +27,7 @@ from nifty_trader.features.cpr_levels import (
     calculate_cpr_with_levels,
     resolve_cpr_period,
 )
+from nifty_trader.features.chart_layouts import ChartLayoutStore
 
 __all__ = [
     "FeatureModule",
@@ -48,4 +49,5 @@ __all__ = [
     "identify_triple_candle_patterns",
     "calculate_cpr_with_levels",
     "resolve_cpr_period",
+    "ChartLayoutStore",
 ]

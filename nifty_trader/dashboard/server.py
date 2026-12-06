@@ -1114,6 +1114,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
   html[data-theme="light"] #chart-candle-pattern-panel,
   html[data-theme="light"] #chart-cpr-levels-panel,
+  html[data-theme="light"] #chart-layouts-panel,
   html[data-theme="light"] #chart-replay-panel,
   html[data-theme="light"] #chart-trade-setup-panel,
   html[data-theme="light"] #chart-drawing-panel,
@@ -2310,6 +2311,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             ⊞ 4-Chart Quad View
           </button>
         </div>
+        <div style="display: inline-flex; align-items: center; gap: 4px; background: var(--btn-muted-bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px;">
+          <select id="chart-layout-select" onchange="onSavedLayoutSelectChange(this.value)" style="background: transparent; color: var(--text-primary); border: none; font-size: 0.72rem; font-weight: 700; cursor: pointer; max-width: 170px; outline: none;" title="Select a saved Chart Layout to load">
+            <option value="">📂 Saved Layouts (0)</option>
+          </select>
+          <button type="button" id="btn-save-chart-layout" onclick="quickSaveChartLayout()" class="btn" style="background: #10b981; color: #ffffff; border: none; padding: 3px 9px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Save current chart workspace (view, symbols, timeframes, indicators, CPR &amp; candle patterns)">
+            💾 Save
+          </button>
+          <button type="button" id="btn-toggle-layouts-panel" onclick="toggleChartLayoutsPanel()" class="btn" style="background: transparent; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); padding: 3px 8px; font-size: 0.70rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Open Chart Layout Manager">
+            Layouts ▼
+          </button>
+        </div>
         <button type="button" onclick="toggleChartFullscreen()" class="btn" style="background: #1e293b; color: #38bdf8; padding: 5px 12px; font-size: 0.75rem; font-weight: 800; border: 1px solid #38bdf8; border-radius: 4px; cursor: pointer;" title="Toggle Fullscreen on chart view">
           ⛶ Fullscreen
         </button>
@@ -3053,6 +3065,41 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
       <div id="cpr-live-levels-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 6px; font-size: 0.72rem;">
         <span style="color: var(--text-secondary); font-style: italic;">Calculating CPR levels...</span>
+      </div>
+    </div>
+
+    <!-- Collapsible Chart Layout Manager (Save / Load / Update / Delete Workspaces) -->
+    <div id="chart-layouts-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.96); padding: 12px; border-radius: 6px; border: 1px solid #10b981; box-shadow: 0 4px 18px rgba(16, 185, 129, 0.18);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; font-weight: 800; color: #10b981;">💾 Chart Layout Manager</span>
+          <span class="badge badge-blue" id="active-chart-layout-badge" style="font-size: 0.68rem;">Unsaved Workspace</span>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#34d399; cursor:pointer;" title="Automatically remember your last chart workspace across browser reloads">
+            <input type="checkbox" id="chart-layout-autosave-chk" checked onchange="toggleLayoutAutoSavePref(this.checked)">
+            <span>Auto-Save Workspace</span>
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; cursor:pointer;" title="Also switch Dark/Light theme when loading a saved layout">
+            <input type="checkbox" id="chart-layout-sync-theme-chk" onchange="toggleLayoutSyncThemePref(this.checked)">
+            <span>Sync Theme</span>
+          </label>
+          <button type="button" onclick="toggleChartLayoutsPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px;">
+        <input type="text" id="chart-layout-name-input" placeholder="Layout name (e.g. Nifty 3m Scalp + Next CPR)" onkeydown="if(event.key==='Enter')saveNamedChartLayout(true)" style="flex: 1; min-width: 220px; background: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border); border-radius: 5px; padding: 6px 10px; font-size: 0.76rem; font-weight: 600;">
+        <button type="button" onclick="saveNamedChartLayout(true)" class="btn" style="background: #10b981; color: #ffffff; border: none; padding: 6px 12px; font-size: 0.74rem; font-weight: 800; border-radius: 5px; cursor: pointer;">
+          💾 Save New Layout
+        </button>
+        <button type="button" id="btn-update-active-layout" onclick="saveNamedChartLayout(false)" class="btn" style="display: none; background: #0284c7; color: #ffffff; border: none; padding: 6px 12px; font-size: 0.74rem; font-weight: 800; border-radius: 5px; cursor: pointer;">
+          🔄 Update Active
+        </button>
+      </div>
+
+      <div id="chart-layouts-list" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; font-size: 0.74rem;">
+        <span style="color: var(--text-secondary); font-style: italic;">No saved chart layouts yet. Save your current view, indicators, CPR &amp; candle settings above.</span>
       </div>
     </div>
 
@@ -7654,6 +7701,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _cachedVolumeProfile = null;
   let _srPriceLines = [];
 
+  // Saved Chart Layouts State
+  let _savedChartLayouts = [];
+  let _activeChartLayoutId = '';
+  let _chartLayoutAutoSave = true;
+  let _chartLayoutSyncTheme = false;
+  let _suppressLayoutAutoSave = false;
+
   let _lwSymbol = 'NIFTY_FUT';
   let _lwInterval = '5m';
   let _lwRefreshTimer = null;
@@ -9666,6 +9720,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       renderNextCprPriceLines();
     }
     setTimeout(renderCustomZones, 30);
+    autoSaveChartWorkspace();
   }
 
   function toggleIndicator(ind) {
@@ -11721,6 +11776,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
 
       loadIndicatorPreferences();
+      initChartLayoutsManager();
 
       _lwChart.subscribeCrosshairMove(param => {
         if (!param || !param.time || !param.seriesData) {
@@ -13653,6 +13709,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const overlay = document.getElementById('nc-loading-overlay');
     if (overlay) overlay.style.display = 'flex';
     loadDrawingsFromStorage(_lwSymbol);
+    autoSaveChartWorkspace();
     fetchNativeCandles();
   }
 
@@ -13738,6 +13795,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       overlay.innerHTML = `<span style="color:#38bdf8;">⏳ Loading ${intv.toUpperCase()} candles...</span>`;
       overlay.style.display = 'flex';
     }
+    autoSaveChartWorkspace();
     fetchNativeCandles();
   }
 
@@ -13789,6 +13847,517 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         _quadRefreshTimer = setInterval(fetchAllQuadCharts, 15000);
       }
     }
+    autoSaveChartWorkspace();
+  }
+
+  // =============================================================
+  // CHART LAYOUT SAVE / LOAD / AUTO-RESTORE CONTROLLER
+  // =============================================================
+  function loadLayoutControlPrefs() {
+    try {
+      const as = localStorage.getItem('nifty_trader_layout_autosave');
+      if (as === 'false') _chartLayoutAutoSave = false;
+      const st = localStorage.getItem('nifty_trader_layout_synctheme');
+      if (st === 'true') _chartLayoutSyncTheme = true;
+      const activeId = localStorage.getItem('nifty_trader_active_layout_id') || '';
+      _activeChartLayoutId = activeId;
+    } catch (e) {}
+    const asChk = document.getElementById('chart-layout-autosave-chk');
+    if (asChk) asChk.checked = _chartLayoutAutoSave;
+    const stChk = document.getElementById('chart-layout-sync-theme-chk');
+    if (stChk) stChk.checked = _chartLayoutSyncTheme;
+  }
+
+  function toggleLayoutAutoSavePref(checked) {
+    _chartLayoutAutoSave = !!checked;
+    try { localStorage.setItem('nifty_trader_layout_autosave', String(_chartLayoutAutoSave)); } catch (e) {}
+    if (_chartLayoutAutoSave) autoSaveChartWorkspace();
+  }
+
+  function toggleLayoutSyncThemePref(checked) {
+    _chartLayoutSyncTheme = !!checked;
+    try { localStorage.setItem('nifty_trader_layout_synctheme', String(_chartLayoutSyncTheme)); } catch (e) {}
+  }
+
+  function collectCurrentChartLayoutSnapshot(name, existingId) {
+    const indicators = {};
+    ALL_INDICATOR_IDS.forEach(id => {
+      const el = document.getElementById('nc-toggle-' + id);
+      if (el) indicators[id] = !!el.checked;
+    });
+    indicators.custom_ema_period = getCustomEmaPeriod();
+    indicators.orderFlowDelta = !!_orderFlowDeltaEnabled;
+    indicators.liquidityRadar = !!_liquidityRadarEnabled;
+    indicators.pocEngine = !!_pocEngineEnabled;
+
+    const threshInput = document.getElementById('nc-volcandle-thresh');
+    const volThresh = (threshInput && !isNaN(Number(threshInput.value)) && Number(threshInput.value) > 0)
+      ? parseInt(threshInput.value, 10)
+      : 10000;
+
+    return {
+      id: existingId || '',
+      name: name || '',
+      layoutView: _currentLayoutView || 'single',
+      symbol: _lwSymbol || 'NIFTY_FUT',
+      interval: _lwInterval || '5m',
+      chartType: _currentChartType || 'candles',
+      volCandleThresh: volThresh,
+      quadSymbols: Array.isArray(_quadSymbols) ? [..._quadSymbols] : ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'],
+      quadIntervals: Array.isArray(_quadIntervals) ? [..._quadIntervals] : ['5m', '5m', '5m', '5m'],
+      indicators,
+      cprPrefs: {
+        periodMode: _cprPeriodMode,
+        showBand: _cprShowBand,
+        showNext: _cprShowNext,
+        showR12: _cprShowR12,
+        showR34: _cprShowR34,
+        showPrevHL: _cprShowPrevHL,
+        showQuad: _cprShowQuad,
+      },
+      candlePatternPrefs: {
+        enabled: Array.from(_enabledCandlePatterns || []),
+        trendContext: !!_candlePatternTrendFilter,
+        quadEnabled: !!_candlePatternQuadEnabled,
+      },
+      theme: getDashboardTheme(),
+    };
+  }
+
+  function autoSaveChartWorkspace() {
+    if (_suppressLayoutAutoSave || !_chartLayoutAutoSave) return;
+    try {
+      const snap = collectCurrentChartLayoutSnapshot('__autosave__', '__autosave__');
+      localStorage.setItem('nifty_trader_autosave_workspace', JSON.stringify(snap));
+    } catch (e) {}
+  }
+
+  function syncIntervalButtonsUI(intv) {
+    document.querySelectorAll('.nc-int-btn').forEach(b => {
+      const oc = b.getAttribute('onclick') || '';
+      const active = oc.includes(`'${intv}'`);
+      b.style.background = active ? 'var(--accent)' : 'var(--btn-muted-bg)';
+      b.style.color = active ? 'white' : 'var(--text-secondary)';
+      b.style.border = active ? '1px solid var(--accent)' : '1px solid var(--border)';
+      b.style.fontWeight = active ? '700' : 'normal';
+    });
+    const intvBadge = document.getElementById('chart-interval-badge');
+    if (intvBadge) {
+      let label = String(intv || '5m').toUpperCase();
+      if (intv === '1w' || intv === '1wk') label = '1 WEEK';
+      intvBadge.innerText = label + ' TIMEFRAME';
+    }
+    const cpTfBadge = document.getElementById('candle-panel-tf-badge');
+    if (cpTfBadge) cpTfBadge.innerText = String(intv || '5m').toUpperCase();
+  }
+
+  function syncSymbolButtonsUI(sym) {
+    document.querySelectorAll('.nc-main-tab-btn').forEach(b => {
+      b.style.background = 'var(--btn-muted-bg)';
+      b.style.color = 'var(--text-secondary)';
+      b.style.border = '1px solid var(--border)';
+    });
+    const mapId = {
+      'NIFTY': 'tab-btn-nifty',
+      'BANKNIFTY': 'tab-btn-banknifty',
+      'NIFTY_FUT': 'tab-btn-niftyfut',
+      'BANKNIFTY_FUT': 'tab-btn-bankniftyfut',
+      'GIFT NIFTY': 'tab-btn-gift',
+    };
+    const activeBtn = document.getElementById(mapId[sym] || 'tab-btn-custom');
+    if (activeBtn) {
+      activeBtn.style.background = 'var(--accent)';
+      activeBtn.style.color = 'white';
+      activeBtn.style.border = '1px solid var(--accent)';
+    }
+    const dropdown = document.getElementById('single-chart-symbol-dropdown');
+    if (dropdown) {
+      for (let opt of dropdown.options) {
+        if (opt.value === sym) { dropdown.value = sym; break; }
+      }
+    }
+    const input = document.getElementById('chart-custom-symbol-input');
+    if (input) {
+      input.value = mapId[sym] ? '' : sym;
+    }
+    updateActiveContributorPill(sym);
+  }
+
+  function syncQuadButtonsUI() {
+    for (let i = 0; i < 4; i++) {
+      const symSel = document.getElementById(`quad-symbol-${i}`);
+      if (symSel && _quadSymbols[i]) symSel.value = _quadSymbols[i];
+      const targetIntv = _quadIntervals[i] || '5m';
+      document.querySelectorAll(`.quad-tf-btn-${i}`).forEach(b => {
+        const oc = b.getAttribute('onclick') || '';
+        const active = oc.includes(`'${targetIntv}'`);
+        b.style.background = active ? 'var(--accent)' : 'var(--btn-muted-bg)';
+        b.style.color = active ? 'white' : 'var(--text-secondary)';
+        b.style.border = active ? '1px solid var(--accent)' : '1px solid var(--border)';
+        b.style.fontWeight = active ? '700' : 'normal';
+      });
+    }
+  }
+
+  function applyChartLayoutSnapshot(layout, isInitialRestore = false) {
+    if (!layout) return;
+    _suppressLayoutAutoSave = true;
+    try {
+      if (_chartLayoutSyncTheme && !isInitialRestore && (layout.theme === 'light' || layout.theme === 'dark')) {
+        applyDashboardTheme(layout.theme, true);
+      }
+
+      // 1. Indicators
+      if (layout.indicators && typeof layout.indicators === 'object') {
+        const ind = layout.indicators;
+        if (ind.custom_ema_period && Number.isFinite(Number(ind.custom_ema_period))) {
+          const p = Math.min(500, Math.max(2, parseInt(ind.custom_ema_period, 10)));
+          syncCustomEmaInputs(p);
+          if (_lwEmaCustomSeries) _lwEmaCustomSeries.applyOptions({ title: `EMA ${p}` });
+        }
+        ALL_INDICATOR_IDS.forEach(id => {
+          if (typeof ind[id] === 'boolean') {
+            const el = document.getElementById('nc-toggle-' + id);
+            if (el) {
+              el.checked = ind[id];
+              toggleIndicator(id);
+            }
+          }
+        });
+        if (typeof ind.orderFlowDelta === 'boolean') toggleOrderFlowDelta(ind.orderFlowDelta);
+        if (typeof ind.liquidityRadar === 'boolean') toggleLiquidityRadar(ind.liquidityRadar);
+        if (typeof ind.pocEngine === 'boolean') togglePocEngine(ind.pocEngine);
+        saveIndicatorPreferences();
+      }
+
+      // 2. CPR Preferences
+      if (layout.cprPrefs && typeof layout.cprPrefs === 'object') {
+        const cp = layout.cprPrefs;
+        if (cp.periodMode) _cprPeriodMode = String(cp.periodMode).toLowerCase();
+        if (typeof cp.showBand === 'boolean') _cprShowBand = cp.showBand;
+        if (typeof cp.showNext === 'boolean') _cprShowNext = cp.showNext;
+        if (typeof cp.showR12 === 'boolean') _cprShowR12 = cp.showR12;
+        if (typeof cp.showR34 === 'boolean') _cprShowR34 = cp.showR34;
+        if (typeof cp.showPrevHL === 'boolean') _cprShowPrevHL = cp.showPrevHL;
+        if (typeof cp.showQuad === 'boolean') _cprShowQuad = cp.showQuad;
+        const sel = document.getElementById('cpr-period-select');
+        if (sel) sel.value = _cprPeriodMode;
+        const b = document.getElementById('cpr-show-band'); if (b) b.checked = _cprShowBand;
+        const nx = document.getElementById('cpr-show-next'); if (nx) nx.checked = _cprShowNext;
+        const r12 = document.getElementById('cpr-show-r12'); if (r12) r12.checked = _cprShowR12;
+        const r34 = document.getElementById('cpr-show-r34'); if (r34) r34.checked = _cprShowR34;
+        const phl = document.getElementById('cpr-show-prevhl'); if (phl) phl.checked = _cprShowPrevHL;
+        const q = document.getElementById('cpr-show-quad'); if (q) q.checked = _cprShowQuad;
+        saveCprPreferences();
+        updateCprVisibility();
+      }
+
+      // 3. Candle Pattern Preferences
+      if (layout.candlePatternPrefs && typeof layout.candlePatternPrefs === 'object') {
+        const cpp = layout.candlePatternPrefs;
+        if (Array.isArray(cpp.enabled)) {
+          _enabledCandlePatterns = new Set(cpp.enabled);
+          document.querySelectorAll('.cp-filter-chk').forEach(chk => {
+            chk.checked = _enabledCandlePatterns.has(chk.value);
+          });
+        }
+        if (typeof cpp.trendContext === 'boolean') {
+          _candlePatternTrendFilter = cpp.trendContext;
+          const tc = document.getElementById('candle-trend-context-chk');
+          if (tc) tc.checked = _candlePatternTrendFilter;
+        }
+        if (typeof cpp.quadEnabled === 'boolean') {
+          _candlePatternQuadEnabled = cpp.quadEnabled;
+          const qc = document.getElementById('candle-quad-sync-chk');
+          if (qc) qc.checked = _candlePatternQuadEnabled;
+        }
+        syncCandleSelectionTypeUI();
+        saveCandlePatternPreferences();
+      }
+
+      // 4. Chart Type & Volume Threshold
+      const threshInput = document.getElementById('nc-volcandle-thresh');
+      if (threshInput && layout.volCandleThresh) {
+        threshInput.value = layout.volCandleThresh;
+      }
+      if (layout.chartType) {
+        let matchedTypeBtn = null;
+        document.querySelectorAll('.nc-style-btn').forEach(btn => {
+          if ((btn.getAttribute('onclick') || '').includes(`'${layout.chartType}'`)) {
+            matchedTypeBtn = btn;
+          }
+        });
+        setChartType(layout.chartType, matchedTypeBtn);
+      }
+
+      // 5. Quad Symbols & Intervals
+      if (Array.isArray(layout.quadSymbols) && layout.quadSymbols.length === 4) {
+        _quadSymbols = [...layout.quadSymbols];
+      }
+      if (Array.isArray(layout.quadIntervals) && layout.quadIntervals.length === 4) {
+        _quadIntervals = [...layout.quadIntervals];
+      }
+      syncQuadButtonsUI();
+
+      // 6. Single Symbol & Interval
+      if (layout.symbol) _lwSymbol = layout.symbol;
+      if (layout.interval) _lwInterval = layout.interval;
+      syncSymbolButtonsUI(_lwSymbol);
+      syncIntervalButtonsUI(_lwInterval);
+      const showIntradayTime = !(_lwInterval === '1d' || _lwInterval === '1w' || _lwInterval === '1wk');
+      if (_lwChart) _lwChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+      if (_lwRsiChart) _lwRsiChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+      if (_lwAtrChart) _lwAtrChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
+      loadDrawingsFromStorage(_lwSymbol);
+
+      // 7. Single vs Quad View
+      const targetView = layout.layoutView === 'quad' ? 'quad' : 'single';
+      if (!isInitialRestore) {
+        setChartLayoutView(targetView);
+        if (targetView === 'single') {
+          fetchNativeCandles();
+        }
+      } else if (targetView === 'quad') {
+        setChartLayoutView('quad');
+      }
+      updateActiveIndicatorCount();
+    } finally {
+      _suppressLayoutAutoSave = false;
+    }
+    autoSaveChartWorkspace();
+  }
+
+  function renderSavedLayoutsUI() {
+    const sel = document.getElementById('chart-layout-select');
+    const list = document.getElementById('chart-layouts-list');
+    const badge = document.getElementById('active-chart-layout-badge');
+    const updBtn = document.getElementById('btn-update-active-layout');
+
+    if (sel) {
+      let opts = `<option value="">📂 Saved Layouts (${_savedChartLayouts.length})</option>`;
+      _savedChartLayouts.forEach(l => {
+        const viewIcon = l.layoutView === 'quad' ? '⊞' : '🔲';
+        const desc = l.layoutView === 'quad' ? 'Quad 4x' : `${l.symbol} • ${String(l.interval || '5m').toUpperCase()}`;
+        const selected = l.id === _activeChartLayoutId ? 'selected' : '';
+        opts += `<option value="${l.id}" ${selected}>${viewIcon} ${l.name} (${desc})</option>`;
+      });
+      sel.innerHTML = opts;
+    }
+
+    const activeObj = _savedChartLayouts.find(l => l.id === _activeChartLayoutId);
+    if (badge) {
+      badge.innerText = activeObj ? `Active: ${activeObj.name}` : 'Unsaved Workspace';
+    }
+    if (updBtn) {
+      updBtn.style.display = activeObj ? 'inline-block' : 'none';
+    }
+
+    if (!list) return;
+    if (_savedChartLayouts.length === 0) {
+      list.innerHTML = '<span style="color: var(--text-secondary); font-style: italic;">No saved chart layouts yet. Save your current view, indicators, CPR &amp; candle settings above.</span>';
+      return;
+    }
+
+    list.innerHTML = _savedChartLayouts.map(l => {
+      const isActive = l.id === _activeChartLayoutId;
+      const viewLbl = l.layoutView === 'quad' ? '⊞ 4-Chart Quad' : '🔲 Single View';
+      const symSummary = l.layoutView === 'quad'
+        ? (l.quadSymbols || []).join(' | ')
+        : `${l.symbol} (${String(l.interval || '5m').toUpperCase()})`;
+      const indCount = l.indicators ? Object.entries(l.indicators).filter(([k, v]) => v === true && ALL_INDICATOR_IDS.includes(k)).length : 0;
+      const nextCprOn = l.cprPrefs ? l.cprPrefs.showNext !== false : true;
+      const updTime = l.updatedAt ? String(l.updatedAt).replace('T', ' ').replace('Z', ' UTC') : '';
+      return `<div style="background: var(--bg-surface); border: 1px solid ${isActive ? '#10b981' : 'var(--border)'}; border-left: 3px solid ${isActive ? '#10b981' : '#38bdf8'}; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+          <strong style="color: var(--text-primary); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${l.name}</strong>
+          <span style="font-size: 0.64rem; font-weight: 700; color: #38bdf8; white-space: nowrap;">${viewLbl}</span>
+        </div>
+        <div style="font-size: 0.68rem; color: var(--text-secondary); line-height: 1.35;">
+          <div><b>Feed:</b> ${symSummary}</div>
+          <div><b>Style:</b> ${l.chartType || 'candles'} • <b>Ind:</b> ${indCount} • <b>Next CPR:</b> ${nextCprOn ? 'ON' : 'OFF'}</div>
+          ${updTime ? `<div style="font-size: 0.62rem; opacity: 0.75;">Saved: ${updTime}</div>` : ''}
+        </div>
+        <div style="display: flex; gap: 5px; margin-top: 2px;">
+          <button type="button" onclick="loadSavedChartLayout('${l.id}')" class="btn" style="flex: 1; background: var(--accent); color: #ffffff; border: none; padding: 4px 8px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">📂 Load</button>
+          <button type="button" onclick="overwriteSavedChartLayout('${l.id}', '${String(l.name).replace(/'/g, "\\'")}')" class="btn" style="background: var(--btn-muted-bg); color: #38bdf8; border: 1px solid var(--border); padding: 4px 8px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Update this layout with current chart state">🔄</button>
+          <button type="button" onclick="deleteSavedChartLayout('${l.id}')" class="btn" style="background: var(--btn-muted-bg); color: var(--red); border: 1px solid var(--border); padding: 4px 8px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Delete layout">🗑️</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function mirrorLayoutsToLocalStorage() {
+    try {
+      localStorage.setItem('nifty_trader_saved_layouts', JSON.stringify(_savedChartLayouts));
+      localStorage.setItem('nifty_trader_active_layout_id', _activeChartLayoutId || '');
+    } catch (e) {}
+  }
+
+  async function fetchSavedChartLayouts() {
+    try {
+      const resp = await fetch('/api/chart/layouts');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.status === 'ok' && Array.isArray(data.layouts)) {
+          _savedChartLayouts = data.layouts;
+          mirrorLayoutsToLocalStorage();
+          renderSavedLayoutsUI();
+          return;
+        }
+      }
+    } catch (e) {}
+    try {
+      const raw = localStorage.getItem('nifty_trader_saved_layouts');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) _savedChartLayouts = parsed;
+      }
+    } catch (e) {}
+    renderSavedLayoutsUI();
+  }
+
+  function toggleChartLayoutsPanel(forceState) {
+    const p = document.getElementById('chart-layouts-panel');
+    const b = document.getElementById('btn-toggle-layouts-panel');
+    if (!p) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : (p.style.display === 'none' || !p.style.display);
+    p.style.display = willOpen ? 'block' : 'none';
+    if (b) {
+      b.innerText = willOpen ? 'Layouts ▲' : 'Layouts ▼';
+      b.style.background = willOpen ? '#0284c7' : 'transparent';
+      b.style.color = willOpen ? '#ffffff' : '#38bdf8';
+    }
+    if (willOpen) renderSavedLayoutsUI();
+  }
+
+  async function saveNamedChartLayout(asNew) {
+    const nameInput = document.getElementById('chart-layout-name-input');
+    const activeObj = _savedChartLayouts.find(l => l.id === _activeChartLayoutId);
+    let name = nameInput ? nameInput.value.trim() : '';
+    let targetId = '';
+    if (!asNew && activeObj) {
+      targetId = activeObj.id;
+      if (!name) name = activeObj.name;
+    }
+    if (!name) {
+      const defName = _currentLayoutView === 'quad'
+        ? `Quad ${(_quadSymbols || []).slice(0, 2).join('+')}`
+        : `${_lwSymbol} ${String(_lwInterval || '5m').toUpperCase()}`;
+      name = defName;
+      if (nameInput) nameInput.value = name;
+    }
+
+    const snap = collectCurrentChartLayoutSnapshot(name, targetId);
+    try {
+      const resp = await fetch('/api/chart/layouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(snap),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.status === 'ok' && data.layout) {
+          const saved = data.layout;
+          _activeChartLayoutId = saved.id;
+          const idx = _savedChartLayouts.findIndex(l => l.id === saved.id);
+          if (idx >= 0) _savedChartLayouts[idx] = saved;
+          else _savedChartLayouts.unshift(saved);
+          mirrorLayoutsToLocalStorage();
+          renderSavedLayoutsUI();
+          if (nameInput) nameInput.value = '';
+          if (typeof showGotoToast === 'function') showGotoToast(`💾 Saved Layout: ${saved.name}`);
+          return;
+        }
+      }
+    } catch (e) {}
+
+    // Offline localStorage fallback
+    if (!snap.id) snap.id = 'local-' + Date.now();
+    snap.updatedAt = new Date().toISOString();
+    _activeChartLayoutId = snap.id;
+    const idx = _savedChartLayouts.findIndex(l => l.id === snap.id);
+    if (idx >= 0) _savedChartLayouts[idx] = snap;
+    else _savedChartLayouts.unshift(snap);
+    mirrorLayoutsToLocalStorage();
+    renderSavedLayoutsUI();
+    if (typeof showGotoToast === 'function') showGotoToast(`💾 Saved Layout Locally: ${snap.name}`);
+  }
+
+  async function overwriteSavedChartLayout(id, name) {
+    _activeChartLayoutId = id;
+    const nameInput = document.getElementById('chart-layout-name-input');
+    if (nameInput) nameInput.value = name;
+    await saveNamedChartLayout(false);
+  }
+
+  async function quickSaveChartLayout() {
+    const activeObj = _savedChartLayouts.find(l => l.id === _activeChartLayoutId);
+    if (activeObj) {
+      await saveNamedChartLayout(false);
+      const btn = document.getElementById('btn-save-chart-layout');
+      if (btn) {
+        btn.innerText = '✅ Saved!';
+        setTimeout(() => { btn.innerText = '💾 Save'; }, 1400);
+      }
+    } else {
+      toggleChartLayoutsPanel(true);
+      const inp = document.getElementById('chart-layout-name-input');
+      if (inp) {
+        if (!inp.value.trim()) {
+          inp.value = _currentLayoutView === 'quad'
+            ? `Quad ${(_quadSymbols || []).slice(0, 2).join('+')}`
+            : `${_lwSymbol} ${String(_lwInterval || '5m').toUpperCase()}`;
+        }
+        inp.focus();
+        inp.select();
+      }
+    }
+  }
+
+  function onSavedLayoutSelectChange(id) {
+    if (!id) return;
+    loadSavedChartLayout(id);
+  }
+
+  function loadSavedChartLayout(id) {
+    const layout = _savedChartLayouts.find(l => l.id === id);
+    if (!layout) return;
+    _activeChartLayoutId = layout.id;
+    mirrorLayoutsToLocalStorage();
+    applyChartLayoutSnapshot(layout, false);
+    renderSavedLayoutsUI();
+    if (typeof showGotoToast === 'function') showGotoToast(`📂 Loaded Layout: ${layout.name}`);
+  }
+
+  async function deleteSavedChartLayout(id) {
+    try {
+      await fetch('/api/chart/layouts/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+    } catch (e) {}
+    _savedChartLayouts = _savedChartLayouts.filter(l => l.id !== id);
+    if (_activeChartLayoutId === id) _activeChartLayoutId = '';
+    mirrorLayoutsToLocalStorage();
+    renderSavedLayoutsUI();
+    if (typeof showGotoToast === 'function') showGotoToast('🗑️ Layout Deleted');
+  }
+
+  function initChartLayoutsManager() {
+    loadLayoutControlPrefs();
+    if (_chartLayoutAutoSave) {
+      try {
+        const raw = localStorage.getItem('nifty_trader_autosave_workspace');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            applyChartLayoutSnapshot(parsed, true);
+          }
+        }
+      } catch (e) {}
+    }
+    fetchSavedChartLayouts();
   }
 
   function toggleChartFullscreen() {
@@ -13926,6 +14495,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (selectEl) selectEl.value = _quadSymbols[i];
       fetchQuadCandles(i);
     }
+    autoSaveChartWorkspace();
     if (typeof showGotoToast === 'function') {
       showGotoToast(`⚡ Quad Layout: ${type.toUpperCase().replace('_', ' ')}`);
     }
@@ -13933,6 +14503,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   function changeQuadSymbol(idx, sym) {
     _quadSymbols[idx] = sym;
+    autoSaveChartWorkspace();
     fetchQuadCandles(idx);
   }
 
@@ -13950,6 +14521,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       btn.style.border = '1px solid var(--accent)';
       btn.style.fontWeight = '700';
     }
+    autoSaveChartWorkspace();
     fetchQuadCandles(idx);
   }
 
@@ -16162,6 +16734,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
 class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
     aggregator = DashboardDataAggregator()
+    layout_store = None
+
+    @classmethod
+    def get_layout_store(cls):
+        if cls.layout_store is None:
+            from nifty_trader.features.chart_layouts import ChartLayoutStore
+            cls.layout_store = ChartLayoutStore(cls.aggregator.data_dir / "market" / "chart_layouts.json")
+        return cls.layout_store
 
     def do_GET(self):
         if self.path == "/health":
@@ -16565,6 +17145,25 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     "timeframes": ["1m", "2m", "3m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"],
                     "selection_types": ["single", "double", "triple"],
                     "catalog": PATTERN_CATALOG,
+                }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path.startswith("/api/chart/layouts"):
+            try:
+                store = self.get_layout_store()
+                layouts = store.list_layouts()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok",
+                    "count": len(layouts),
+                    "layouts": layouts,
                 }).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
@@ -17751,6 +18350,46 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     "patterns": matches,
                     "catalog": PATTERN_CATALOG,
                 }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/layouts":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                store = self.get_layout_store()
+                saved = store.save_layout(data)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "layout": saved}).encode("utf-8"))
+            except ValueError as vex:
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(vex)}).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/layouts/delete":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                layout_id = str(data.get("id") or "")
+                store = self.get_layout_store()
+                deleted = store.delete_layout(layout_id)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "deleted": deleted, "id": layout_id}).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")

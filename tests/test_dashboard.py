@@ -85,6 +85,11 @@ def test_dashboard_server_endpoints():
                 "cpr-show-next",
                 "renderNextCprPriceLines",
                 "toggleNextCprSwitch",
+                "chart-layout-select",
+                "btn-save-chart-layout",
+                "chart-layouts-panel",
+                "saveNamedChartLayout",
+                "loadSavedChartLayout",
             ]:
                 assert theme_token in content
 
@@ -263,6 +268,50 @@ def test_dashboard_server_endpoints():
             assert cpr_res["effective_period"] == "daily"
             assert cpr_res["current"]["tc"] >= cpr_res["current"]["pivot"] >= cpr_res["current"]["bc"]
             assert "r4" in cpr_res["current"] and "s4" in cpr_res["current"]
+
+        # 14. Test Chart Layouts Save, List & Delete endpoints
+        url_layouts = "http://127.0.0.1:8899/api/chart/layouts"
+        save_layout_body = json.dumps({
+            "name": "__test_layout_scalp_3m__",
+            "layoutView": "single",
+            "symbol": "NIFTY_FUT",
+            "interval": "3m",
+            "chartType": "candles",
+            "indicators": {"cpr": True, "nextcpr": True, "ema20": True},
+            "cprPrefs": {"periodMode": "auto", "showNext": True},
+            "theme": "light",
+        }).encode("utf-8")
+        req_save_layout = urllib.request.Request(
+            url_layouts,
+            data=save_layout_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_save_layout, timeout=5.0) as res:
+            assert res.status == 200
+            save_res = json.loads(res.read().decode("utf-8"))
+            assert save_res["status"] == "ok"
+            saved_id = save_res["layout"]["id"]
+            assert save_res["layout"]["interval"] == "3m"
+
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url_layouts), timeout=5.0) as res:
+                assert res.status == 200
+                list_res = json.loads(res.read().decode("utf-8"))
+                assert list_res["status"] == "ok"
+                assert any(l["id"] == saved_id for l in list_res["layouts"])
+        finally:
+            req_del_layout = urllib.request.Request(
+                "http://127.0.0.1:8899/api/chart/layouts/delete",
+                data=json.dumps({"id": saved_id}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_del_layout, timeout=5.0) as res:
+                assert res.status == 200
+                del_res = json.loads(res.read().decode("utf-8"))
+                assert del_res["status"] == "ok"
+                assert del_res["deleted"] is True
     finally:
         server.shutdown()
         server.server_close()
