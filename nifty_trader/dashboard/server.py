@@ -2679,6 +2679,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Auto Sup/Res Rays + HTF</span>
               </label>
 
+              <!-- Left-Side OI Scale Horizontal Bars (Max Call / Put Walls) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-oiscale" checked onchange="toggleIndicator('oiscale')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #fb923c;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #fb923c;">📊 OI Scale Bars (Left Max CE/PE)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Left Call/Put Walls</span>
+              </label>
+
               <!-- Section: Trend, Volume & Momentum -->
               <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 5px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">⚡ Trend, Volume &amp; Momentum</div>
 
@@ -2864,6 +2874,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </select>
         <button type="button" class="btn" id="btn-toggle-trendline-panel" onclick="toggleTrendlinePanel()" style="background: #1e293b; color: #7dd3fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer;" title="Open Multi-Timeframe Auto Trendline &amp; Prediction Studio">
           📏 TL Studio ▼
+        </button>
+        <button type="button" class="btn" id="btn-toggle-oiscale" onclick="toggleOiScaleBar()" style="background: rgba(249, 115, 22, 0.22); color: #fb923c; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #f97316; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Left-Side Horizontal OI Scale Bars on Max Call &amp; Max Put OI Levels">
+          <span>📊 OI Scale</span>
+          <span id="nc-oiscale-status-badge" style="background: rgba(249, 115, 22, 0.25); color: #fb923c; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
         </button>
         <button type="button" class="btn" id="btn-broker-connect" onclick="openBrokerModal()" style="background: #1e1b4b; color: #a5b4fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6366f1; cursor: pointer;" title="Broker Live / Paper Mode Settings">
           🏦 Broker
@@ -3420,6 +3434,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </span>
         <span id="nc-tl-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(2, 132, 199, 0.22); border: 1px solid rgba(56, 189, 248, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-tl-text" style="color: #38bdf8;">📈 TL: Scanning...</span>
+        </span>
+        <span id="nc-oi-wall-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(249, 115, 22, 0.20); border: 1px solid rgba(251, 146, 60, 0.45); font-size: 0.70rem; font-weight: 700;">
+          <span id="nc-oi-wall-text" style="color: #fb923c;">📊 OI Walls: Loading...</span>
         </span>
         <span id="nc-legend-atr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ATR(14): <b id="nc-atr-legend" style="color: #f43f5e;">--</b></span>
         <span id="nc-legend-cpr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">CPR: <b id="nc-cpr-legend" style="color: #38bdf8;">--</b></span>
@@ -7208,7 +7225,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const data = await res.json();
       if (data.status === 'ok' && data.chain) {
         window._currentOcData = data.chain;
+        window._chartOiCache = window._chartOiCache || {};
+        window._chartOiFetchTs = window._chartOiFetchTs || {};
+        const cacheKey = (data.chain.symbol && String(data.chain.symbol).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
+        window._chartOiCache[cacheKey] = data.chain;
+        window._chartOiFetchTs[cacheKey] = Date.now();
         renderOptionChain(data.chain);
+        if (typeof updateOiWallLegendPill === 'function') updateOiWallLegendPill();
+        if (typeof renderCustomZones === 'function') setTimeout(renderCustomZones, 20);
         if (badge) badge.innerText = data.chain.data_source || 'LIVE NSE FEED';
         if (syncTime) syncTime.innerText = `Updated: ${data.chain.updated_at || 'Just now'}`;
       }
@@ -7847,6 +7871,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _orderFlowDeltaEnabled = true;
   let _liquidityRadarEnabled = true;
   let _pocEngineEnabled = true;
+  let _oiScaleBarEnabled = true;
+  window._chartOiCache = window._chartOiCache || {};
+  window._chartOiFetchTs = window._chartOiFetchTs || {};
+  window._chartOiFetching = window._chartOiFetching || {};
   let _candleIdentifierEnabled = true;
   let _candlePatternTrendFilter = true;
   let _candlePatternQuadEnabled = true;
@@ -9654,8 +9682,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
-  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'supertrend', 'atr'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'supertrend', 'atr'];
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -9740,6 +9768,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'dow') label = 'Dow Theory';
         else if (id === 'dowpredict') label = 'Dow Predict';
         else if (id === 'trendline') label = 'Auto TL';
+        else if (id === 'oiscale') label = 'OI Scale';
         else if (id === 'atr') label = 'ATR';
         else if (id === 'ema9') label = 'EMA9';
         else if (id === 'ema20') label = 'EMA20';
@@ -9778,6 +9807,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'dow') col = '#e879f9';
           else if (item.id === 'dowpredict') col = '#2dd4bf';
           else if (item.id === 'trendline') col = '#38bdf8';
+          else if (item.id === 'oiscale') col = '#fb923c';
           else if (item.id === 'supertrend' || item.id === 'vol') col = '#10b981';
           return `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(30, 41, 59, 0.85); border: 1px solid ${col}; color: ${col}; font-size: 0.64rem; font-weight: 700; padding: 1px 7px; border-radius: 4px;">` +
                  item.label +
@@ -9807,7 +9837,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function resetDefaultIndicators() {
-    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, nextcpr: true, dow: true, dowpredict: true, trendline: true, supertrend: true };
+    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, nextcpr: true, dow: true, dowpredict: true, trendline: true, oiscale: true, supertrend: true };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) {
@@ -9818,7 +9848,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function saveIndicatorPreferences() {
-    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2, schemaVersion_dow: 1, schemaVersion_tl: 1 };
+    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2, schemaVersion_dow: 1, schemaVersion_tl: 1, schemaVersion_oi: 1 };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) prefs[id] = el.checked;
@@ -9848,6 +9878,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (prefs.schemaVersion_tl !== 1) {
           prefs.trendline = true;
         }
+        if (prefs.schemaVersion_oi !== 1) {
+          prefs.oiscale = true;
+        }
         Object.keys(prefs).forEach(id => {
           const el = document.getElementById('nc-toggle-' + id);
           if (el && typeof prefs[id] === 'boolean') {
@@ -9873,6 +9906,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     loadCprPreferences();
     loadDowPreferences();
     loadTrendlinePreferences();
+    const chkOi = document.getElementById('nc-toggle-oiscale');
+    if (chkOi) {
+      _oiScaleBarEnabled = !!chkOi.checked;
+      syncOiScaleButton(_oiScaleBarEnabled);
+    }
+    updateOiWallLegendPill();
     updateActiveIndicatorCount();
   }
 
@@ -10160,6 +10199,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     if (_cachedCandles && _cachedCandles.length > 0) {
       applyCandleDataToSeries();
+      ensureChartOiData(_lwSymbol, false);
     } else {
       renderNextCprPriceLines();
       renderDowPredictPriceLines();
@@ -10257,6 +10297,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       syncTrendlineButtons();
       updateTrendlineVisibility();
       refreshAllQuadTrendlines();
+    }
+
+    if (ind === 'oiscale') {
+      _oiScaleBarEnabled = show;
+      syncOiScaleButton(show);
+      if (_oiScaleBarEnabled) ensureChartOiData(_lwSymbol, false);
+      updateOiWallLegendPill();
+      setTimeout(renderCustomZones, 20);
     }
 
     if (ind === 'supertrend' || ind === 'st') {
@@ -10746,6 +10794,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
     if (_cachedCandles && _cachedCandles.length > 0) {
       applyCandleDataToSeries();
+      ensureChartOiData(_lwSymbol, false);
     }
     refreshAllQuadCpr();
   }
@@ -10997,6 +11046,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     saveDowPreferences();
     if (_cachedCandles && _cachedCandles.length > 0) {
       applyCandleDataToSeries();
+      ensureChartOiData(_lwSymbol, false);
     }
     refreshAllQuadDow();
     autoSaveChartWorkspace();
@@ -11830,6 +11880,176 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_lastCandle) {
       updateOhlcvDisplay(_lastCandle.open, _lastCandle.high, _lastCandle.low, _lastCandle.close, _lastCandle.volume);
     }
+  }
+
+  function resolveOptionChainSymbolForChart(sym) {
+    const s = String(sym || '').toUpperCase().trim();
+    if (!s) return null;
+    if (s === 'BANKNIFTY' || s === 'BANKNIFTY_FUT') return 'BANKNIFTY';
+    if (s === 'NIFTY' || s === 'NIFTY_FUT' || s === 'GIFT NIFTY') return 'NIFTY';
+    return null;
+  }
+
+  function getChartOiStats(sym) {
+    const ocSym = resolveOptionChainSymbolForChart(sym || _lwSymbol);
+    if (!ocSym) return null;
+    const cache = window._chartOiCache || {};
+    let chain = cache[ocSym];
+    if (!chain && window._currentOcData) {
+      const curSym = String(window._currentOcData.symbol || '').toUpperCase();
+      if ((ocSym === 'BANKNIFTY' && curSym.includes('BANK')) || (ocSym === 'NIFTY' && !curSym.includes('BANK'))) {
+        chain = window._currentOcData;
+      }
+    }
+    if (!chain || !Array.isArray(chain.strikes) || chain.strikes.length === 0) return null;
+
+    let maxCallOi = 0, maxCallStrike = null, maxCallChg = 0;
+    let maxPutOi = 0, maxPutStrike = null, maxPutChg = 0;
+    const rows = [];
+
+    for (let i = 0; i < chain.strikes.length; i++) {
+      const r = chain.strikes[i];
+      const strike = Number(r.strike);
+      if (!Number.isFinite(strike) || strike <= 0) continue;
+      const ceOi = (r.ce && r.ce.oi != null) ? Number(r.ce.oi) : 0;
+      const peOi = (r.pe && r.pe.oi != null) ? Number(r.pe.oi) : 0;
+      const ceChg = (r.ce && r.ce.oi_change != null) ? Number(r.ce.oi_change) : 0;
+      const peChg = (r.pe && r.pe.oi_change != null) ? Number(r.pe.oi_change) : 0;
+      if (ceOi > maxCallOi) {
+        maxCallOi = ceOi;
+        maxCallStrike = strike;
+        maxCallChg = ceChg;
+      }
+      if (peOi > maxPutOi) {
+        maxPutOi = peOi;
+        maxPutStrike = strike;
+        maxPutChg = peChg;
+      }
+      if (ceOi > 0 || peOi > 0) {
+        rows.push({ strike, ceOi, peOi, ceChg, peChg });
+      }
+    }
+    if (rows.length === 0) return null;
+    rows.sort((a, b) => a.strike - b.strike);
+
+    let strikeStep = ocSym === 'BANKNIFTY' ? 100 : 50;
+    for (let i = 1; i < rows.length; i++) {
+      const d = rows[i].strike - rows[i - 1].strike;
+      if (d > 0 && d < strikeStep) strikeStep = d;
+    }
+
+    const globalMaxOi = Math.max(maxCallOi, maxPutOi, 1);
+    return {
+      symbol: ocSym,
+      expiry: chain.expiry || '',
+      pcr: chain.pcr != null ? Number(chain.pcr) : null,
+      spotPrice: chain.spot_price != null ? Number(chain.spot_price) : null,
+      maxCallStrike,
+      maxCallOi,
+      maxCallChg,
+      maxPutStrike,
+      maxPutOi,
+      maxPutChg,
+      globalMaxOi,
+      strikeStep,
+      rows,
+    };
+  }
+
+  function updateOiWallLegendPill() {
+    const pill = document.getElementById('nc-oi-wall-pill');
+    const txt = document.getElementById('nc-oi-wall-text');
+    if (!pill || !txt) return;
+    if (!_oiScaleBarEnabled) {
+      pill.style.display = 'none';
+      return;
+    }
+    const ocSym = resolveOptionChainSymbolForChart(_lwSymbol);
+    if (!ocSym) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = 'inline-flex';
+    const stats = getChartOiStats(_lwSymbol);
+    if (!stats || stats.maxCallStrike == null || stats.maxPutStrike == null) {
+      txt.innerText = `📊 ${ocSym} OI Walls: Syncing...`;
+      return;
+    }
+    const ceStr = formatDhanOi(stats.maxCallOi);
+    const peStr = formatDhanOi(stats.maxPutOi);
+    txt.innerText = `📊 Max CE ${stats.maxCallStrike} (${ceStr}) | Max PE ${stats.maxPutStrike} (${peStr})`;
+  }
+
+  async function ensureChartOiData(sym, force = false) {
+    const ocSym = resolveOptionChainSymbolForChart(sym || _lwSymbol);
+    if (!ocSym) {
+      updateOiWallLegendPill();
+      return null;
+    }
+    window._chartOiCache = window._chartOiCache || {};
+    window._chartOiFetchTs = window._chartOiFetchTs || {};
+    window._chartOiFetching = window._chartOiFetching || {};
+
+    const now = Date.now();
+    const lastTs = window._chartOiFetchTs[ocSym] || 0;
+    if (!force && window._chartOiCache[ocSym] && (now - lastTs) < 15000) {
+      updateOiWallLegendPill();
+      return window._chartOiCache[ocSym];
+    }
+    if (window._chartOiFetching[ocSym]) return window._chartOiCache[ocSym] || null;
+    window._chartOiFetching[ocSym] = true;
+    try {
+      const url = `/api/option_chain?symbol=${encodeURIComponent(ocSym)}${force ? '&refresh=1' : ''}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.status === 'ok' && data.chain) {
+          window._chartOiCache[ocSym] = data.chain;
+          window._chartOiFetchTs[ocSym] = Date.now();
+          updateOiWallLegendPill();
+          if (typeof renderCustomZones === 'function') setTimeout(renderCustomZones, 20);
+        }
+      }
+    } catch (e) {
+      // keep existing cache on transient network error
+    } finally {
+      window._chartOiFetching[ocSym] = false;
+    }
+    return window._chartOiCache[ocSym] || null;
+  }
+
+  function syncOiScaleButton(show) {
+    const btn = document.getElementById('btn-toggle-oiscale');
+    const badge = document.getElementById('nc-oiscale-status-badge');
+    const ddChk = document.getElementById('nc-toggle-oiscale');
+    const pill = document.getElementById('nc-oi-wall-pill');
+    if (ddChk) ddChk.checked = !!show;
+    if (badge) {
+      badge.innerText = show ? 'ON' : 'OFF';
+      badge.style.background = show ? 'rgba(249, 115, 22, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      badge.style.color = show ? '#fb923c' : '#94a3b8';
+    }
+    if (btn) {
+      btn.style.background = show ? 'rgba(249, 115, 22, 0.22)' : 'var(--btn-muted-bg)';
+      btn.style.borderColor = show ? '#f97316' : '#64748b';
+      btn.style.color = show ? '#fb923c' : 'var(--text-secondary)';
+    }
+    if (pill && !show) {
+      pill.style.display = 'none';
+    }
+  }
+
+  function toggleOiScaleBar(forceState) {
+    _oiScaleBarEnabled = typeof forceState === 'boolean' ? forceState : !_oiScaleBarEnabled;
+    syncOiScaleButton(_oiScaleBarEnabled);
+    if (_oiScaleBarEnabled) {
+      ensureChartOiData(_lwSymbol, false);
+    }
+    updateOiWallLegendPill();
+    updateActiveIndicatorCount();
+    saveIndicatorPreferences();
+    renderCustomZones();
+    autoSaveChartWorkspace();
   }
 
   function togglePocEngine(forceState) {
@@ -12689,6 +12909,166 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           ctx.fill();
           ctx.restore();
         }
+      }
+    }
+
+    // Left-Side Option Chain OI Scale Horizontal Bars (Max Call OI & Max Put OI Walls)
+    if (_oiScaleBarEnabled && _lwCandleSeries) {
+      const oiStats = getChartOiStats(_lwSymbol);
+      if (oiStats && oiStats.rows.length > 0 && oiStats.globalMaxOi > 0) {
+        const maxOiBarW = Math.min(138, Math.max(84, Math.round(chartWidth * 0.14)));
+        const firstY = _lwCandleSeries.priceToCoordinate(oiStats.rows[0].strike);
+        const stepY = _lwCandleSeries.priceToCoordinate(oiStats.rows[0].strike + oiStats.strikeStep);
+        const strikeGapPx = (firstY !== null && stepY !== null) ? Math.abs(firstY - stepY) : 22;
+        const barH = Math.max(4, Math.min(13, Math.round(strikeGapPx * 0.30)));
+
+        const legendEl = document.getElementById('tv-ohlcv-legend');
+        const safeTopY = legendEl ? (legendEl.offsetTop + legendEl.offsetHeight + 8) : 44;
+        const safeBottomY = rect.height - 26;
+
+        ctx.save();
+
+        // 1. Subtle Left-Side Vertical OI Scale Guide Lines (50% and 100% of Max OI)
+        let minVisibleBarY = rect.height;
+        let maxVisibleBarY = 0;
+        oiStats.rows.forEach(r => {
+          const yS = _lwCandleSeries.priceToCoordinate(r.strike);
+          if (yS !== null && yS >= -12 && yS <= rect.height + 12) {
+            if (yS - barH < minVisibleBarY) minVisibleBarY = yS - barH;
+            if (yS + barH > maxVisibleBarY) maxVisibleBarY = yS + barH;
+          }
+        });
+        if (maxVisibleBarY > minVisibleBarY) {
+          const gTop = Math.max(4, minVisibleBarY - 6);
+          const gBot = Math.min(rect.height - 24, maxVisibleBarY + 6);
+          if (gBot > gTop) {
+            ctx.strokeStyle = isLightTheme ? 'rgba(100, 116, 139, 0.22)' : 'rgba(148, 163, 184, 0.16)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([2, 3]);
+            [0.5, 1.0].forEach(frac => {
+              const gx = Math.round(maxOiBarW * frac) + 0.5;
+              ctx.beginPath();
+              ctx.moveTo(gx, gTop);
+              ctx.lineTo(gx, gBot);
+              ctx.stroke();
+            });
+            ctx.setLineDash([]);
+          }
+        }
+
+        // 2. Strike-by-Strike Left-Anchored Horizontal Call (top) & Put (bottom) OI Bars
+        for (let i = 0; i < oiStats.rows.length; i++) {
+          const r = oiStats.rows[i];
+          const yS = _lwCandleSeries.priceToCoordinate(r.strike);
+          if (yS === null || yS < -18 || yS > rect.height + 18) continue;
+
+          const isMaxCall = (r.strike === oiStats.maxCallStrike);
+          const isMaxPut = (r.strike === oiStats.maxPutStrike);
+
+          // Call OI Horizontal Bar (above strike center)
+          if (r.ceOi > 0) {
+            const ceW = Math.max(3, Math.round((r.ceOi / oiStats.globalMaxOi) * maxOiBarW));
+            const ceY = yS - barH - 0.5;
+            ctx.fillStyle = isMaxCall
+              ? (isLightTheme ? 'rgba(220, 38, 38, 0.78)' : 'rgba(239, 68, 68, 0.78)')
+              : (isLightTheme ? 'rgba(220, 38, 38, 0.22)' : 'rgba(239, 68, 68, 0.24)');
+            ctx.fillRect(0, ceY, ceW, barH);
+            if (isMaxCall) {
+              ctx.strokeStyle = isLightTheme ? '#b91c1c' : '#fca5a5';
+              ctx.lineWidth = 1.3;
+              ctx.strokeRect(0.5, ceY, Math.max(2, ceW - 0.5), barH);
+            }
+          }
+
+          // Put OI Horizontal Bar (below strike center)
+          if (r.peOi > 0) {
+            const peW = Math.max(3, Math.round((r.peOi / oiStats.globalMaxOi) * maxOiBarW));
+            const peY = yS + 0.5;
+            ctx.fillStyle = isMaxPut
+              ? (isLightTheme ? 'rgba(5, 150, 105, 0.78)' : 'rgba(16, 185, 129, 0.78)')
+              : (isLightTheme ? 'rgba(5, 150, 105, 0.22)' : 'rgba(16, 185, 129, 0.24)');
+            ctx.fillRect(0, peY, peW, barH);
+            if (isMaxPut) {
+              ctx.strokeStyle = isLightTheme ? '#047857' : '#6ee7b7';
+              ctx.lineWidth = 1.3;
+              ctx.strokeRect(0.5, peY, Math.max(2, peW - 0.5), barH);
+            }
+          }
+        }
+
+        // 3. Highlighted Max Call OI Wall & Max Put OI Floor Reference Lines + Left Badges
+        const drawMaxOiWallLevel = (strike, oiVal, kind) => {
+          if (strike == null || oiVal <= 0) return;
+          const yS = _lwCandleSeries.priceToCoordinate(strike);
+          if (yS === null || yS < 4 || yS > rect.height - 4) return;
+          const isCall = kind === 'CE';
+          const lineCol = isCall ? (isLightTheme ? '#dc2626' : '#f87171') : (isLightTheme ? '#059669' : '#34d399');
+          const textCol = isCall ? (isLightTheme ? '#b91c1c' : '#fca5a5') : (isLightTheme ? '#047857' : '#6ee7b7');
+          const barW = Math.max(4, Math.round((oiVal / oiStats.globalMaxOi) * maxOiBarW));
+          const yLine = isCall ? (yS - barH / 2 - 0.5) : (yS + barH / 2 + 0.5);
+
+          // Horizontal level line from end of left OI bar across the chart
+          ctx.strokeStyle = lineCol;
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(barW, yLine);
+          ctx.lineTo(chartWidth, yLine);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Compact callout badge right next to the left-side horizontal bar
+          const lbl = isCall
+            ? `MAX CE ${strike} (${formatDhanOi(oiVal)})`
+            : `MAX PE ${strike} (${formatDhanOi(oiVal)})`;
+          ctx.font = 'bold 9.5px Inter, sans-serif';
+          const tw = ctx.measureText(lbl).width;
+          const lx = Math.min(Math.max(4, chartWidth - tw - 16), barW + 6);
+          let ly = isCall ? (yS - barH - 3) : (yS + barH + 11);
+          if (ly < safeTopY + 12) ly = yS + barH + 12;
+          if (ly > safeBottomY - 4) ly = yS - barH - 4;
+
+          ctx.fillStyle = isLightTheme ? 'rgba(255, 255, 255, 0.92)' : 'rgba(15, 23, 42, 0.92)';
+          ctx.fillRect(lx - 4, ly - 10, tw + 8, 14);
+          ctx.strokeStyle = lineCol;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(lx - 4, ly - 10, tw + 8, 14);
+          ctx.fillStyle = textCol;
+          ctx.fillText(lbl, lx, ly);
+        };
+
+        drawMaxOiWallLevel(oiStats.maxCallStrike, oiStats.maxCallOi, 'CE');
+        drawMaxOiWallLevel(oiStats.maxPutStrike, oiStats.maxPutOi, 'PE');
+
+        // 4. Calibrated Bottom-Left OI Scale Ruler (0 -- 50% -- Max OI)
+        const rulerY = rect.height - 10;
+        const maxOiLbl = `OI Scale (${oiStats.symbol}): Max ${formatDhanOi(oiStats.globalMaxOi)}`;
+        ctx.font = 'bold 9px Inter, sans-serif';
+        const rulerTextW = ctx.measureText(maxOiLbl).width;
+        const boxW = Math.max(maxOiBarW + 10, rulerTextW + 12);
+        ctx.fillStyle = isLightTheme ? 'rgba(255, 255, 255, 0.88)' : 'rgba(15, 23, 42, 0.86)';
+        ctx.fillRect(2, rulerY - 18, boxW, 18);
+        ctx.strokeStyle = isLightTheme ? 'rgba(100, 116, 139, 0.45)' : 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(2, rulerY - 18, boxW, 18);
+
+        // Scale tick baseline inside the ruler box
+        ctx.strokeStyle = isLightTheme ? '#64748b' : '#94a3b8';
+        ctx.beginPath();
+        ctx.moveTo(4, rulerY - 3);
+        ctx.lineTo(maxOiBarW, rulerY - 3);
+        ctx.moveTo(4, rulerY - 6);
+        ctx.lineTo(4, rulerY - 1);
+        ctx.moveTo(Math.round(maxOiBarW * 0.5), rulerY - 5);
+        ctx.lineTo(Math.round(maxOiBarW * 0.5), rulerY - 1);
+        ctx.moveTo(maxOiBarW, rulerY - 6);
+        ctx.lineTo(maxOiBarW, rulerY - 1);
+        ctx.stroke();
+
+        ctx.fillStyle = isLightTheme ? '#0f172a' : '#e2e8f0';
+        ctx.fillText(maxOiLbl, 6, rulerY - 8);
+
+        ctx.restore();
       }
     }
 
@@ -13625,6 +14005,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (_lwAtrChart) _lwAtrChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
 
       applyCandleDataToSeries();
+      ensureChartOiData(_lwSymbol, false);
 
       if (_lwShouldFitOnLoad) {
         _lwShouldFitOnLoad = false;
@@ -13778,6 +14159,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _cachedCandles = [..._replayFullCandles];
       _lastCandle = _cachedCandles[_cachedCandles.length - 1];
       applyCandleDataToSeries();
+      ensureChartOiData(_lwSymbol, false);
       updateHeaderFromCandle(_lastCandle, _cachedCandles[0]);
     }
   }
@@ -14161,6 +14543,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           _lastCandle = _cachedCandles[_cachedCandles.length - 1];
           pool = data.candles;
           applyCandleDataToSeries();
+      ensureChartOiData(_lwSymbol, false);
           const slider = document.getElementById('replay-timeline-slider');
           if (slider) slider.max = String(pool.length);
         }
@@ -15282,6 +15665,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const overlay = document.getElementById('nc-loading-overlay');
     if (overlay) overlay.style.display = 'flex';
     loadDrawingsFromStorage(_lwSymbol);
+    ensureChartOiData(_lwSymbol, false);
     autoSaveChartWorkspace();
     fetchNativeCandles();
   }
@@ -15462,6 +15846,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     indicators.orderFlowDelta = !!_orderFlowDeltaEnabled;
     indicators.liquidityRadar = !!_liquidityRadarEnabled;
     indicators.pocEngine = !!_pocEngineEnabled;
+    indicators.oiScale = !!_oiScaleBarEnabled;
 
     const threshInput = document.getElementById('nc-volcandle-thresh');
     const volThresh = (threshInput && !isNaN(Number(threshInput.value)) && Number(threshInput.value) > 0)
@@ -15603,6 +15988,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (typeof ind.orderFlowDelta === 'boolean') toggleOrderFlowDelta(ind.orderFlowDelta);
         if (typeof ind.liquidityRadar === 'boolean') toggleLiquidityRadar(ind.liquidityRadar);
         if (typeof ind.pocEngine === 'boolean') togglePocEngine(ind.pocEngine);
+        if (typeof ind.oiScale === 'boolean') toggleOiScaleBar(ind.oiScale);
         saveIndicatorPreferences();
       }
 

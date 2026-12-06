@@ -102,6 +102,12 @@ def test_dashboard_server_endpoints():
                 "trendline-mtf-select",
                 "chart-trendline-panel",
                 "calculateAutoTrendlinesJS",
+                "btn-toggle-oiscale",
+                "nc-toggle-oiscale",
+                "nc-oi-wall-pill",
+                "toggleOiScaleBar",
+                "getChartOiStats",
+                "drawMaxOiWallLevel",
             ]:
                 assert theme_token in content
 
