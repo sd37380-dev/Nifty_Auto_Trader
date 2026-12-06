@@ -2625,6 +2625,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">TC, P, BC, R1-R4, S1-S4</span>
               </label>
 
+              <!-- Next-Day / Projected CPR -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-nextcpr" checked onchange="toggleIndicator('nextcpr')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f59e0b;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #fbbf24;">🔮 Next-Day CPR (Projected)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Next TC, P, BC, R1/S1</span>
+              </label>
+
               <!-- Section: Trend, Volume & Momentum -->
               <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 5px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">⚡ Trend, Volume &amp; Momentum</div>
 
@@ -9161,8 +9171,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
-  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'supertrend', 'atr'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -9243,6 +9253,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'supertrend') label = 'ST(10,3)';
         else if (id === 'pivot') label = 'Pivot';
         else if (id === 'cpr') label = 'CPR';
+        else if (id === 'nextcpr') label = 'Next CPR';
         else if (id === 'atr') label = 'ATR';
         else if (id === 'ema9') label = 'EMA9';
         else if (id === 'ema20') label = 'EMA20';
@@ -9277,6 +9288,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'vwap' || item.id === 'atr') col = '#f43f5e';
           else if (item.id === 'bb') col = '#60a5fa';
           else if (item.id === 'rsi') col = '#a855f7';
+          else if (item.id === 'nextcpr') col = '#f59e0b';
           else if (item.id === 'supertrend' || item.id === 'vol') col = '#10b981';
           return `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(30, 41, 59, 0.85); border: 1px solid ${col}; color: ${col}; font-size: 0.64rem; font-weight: 700; padding: 1px 7px; border-radius: 4px;">` +
                  item.label +
@@ -9714,6 +9726,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       renderCprLevelsPanel();
     }
 
+    if (ind === 'nextcpr') {
+      toggleNextCprSwitch(show);
+    }
+
     if (ind === 'supertrend' || ind === 'st') {
       if (_lwSupertrendBullSeries) _lwSupertrendBullSeries.applyOptions({ visible: show });
       if (_lwSupertrendBearSeries) _lwSupertrendBearSeries.applyOptions({ visible: show });
@@ -10077,7 +10093,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function syncNextCprButton(isOn) {
     const btn = document.getElementById('btn-toggle-next-cpr');
     const badge = document.getElementById('nc-nextcpr-status-badge');
-    const effectiveOn = _cprEnabled && isOn;
+    const ddChk = document.getElementById('nc-toggle-nextcpr');
+    const pnlChk = document.getElementById('cpr-show-next');
+    const effectiveOn = !!isOn;
+    if (ddChk) ddChk.checked = effectiveOn;
+    if (pnlChk) pnlChk.checked = effectiveOn;
     if (badge) {
       badge.innerText = effectiveOn ? 'ON' : 'OFF';
       badge.style.background = effectiveOn ? 'rgba(245, 158, 11, 0.25)' : 'rgba(148, 163, 184, 0.2)';
@@ -10093,15 +10113,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function toggleNextCprSwitch(forceState) {
     const nextState = typeof forceState === 'boolean' ? forceState : !_cprShowNext;
     _cprShowNext = nextState;
-    const chk = document.getElementById('cpr-show-next');
-    if (chk) chk.checked = nextState;
-    if (nextState && !_cprEnabled) {
-      toggleCprSwitch(true);
-    }
     saveCprPreferences();
     syncNextCprButton(_cprShowNext);
-    updateCprVisibility();
+    renderNextCprPriceLines();
     refreshAllQuadCpr();
+    setTimeout(renderCustomZones, 20);
+    updateActiveIndicatorCount();
   }
 
   function clearNextCprPriceLinesOnSeries(series, linesArr) {
@@ -10128,7 +10145,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     });
     _lwCprNextPriceLines = [];
 
-    if (!_cprEnabled || !_cprShowNext || !_cachedCprData || !_cachedCprData.nextCpr) return;
+    if (!_cprShowNext || !_cachedCprData || !_cachedCprData.nextCpr) return;
     if (typeof LightweightCharts === 'undefined') return;
     const series = getActiveMainChartSeries();
     if (!series) return;
@@ -10220,6 +10237,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     saveCprPreferences();
     updateCprVisibility();
     refreshAllQuadCpr();
+    updateActiveIndicatorCount();
   }
 
   function toggleCprLevelsPanel(forceState) {
@@ -11064,7 +11082,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     // Render Projected Next-Day / Next-Period CPR Shaded Band [nextCpr.bc .. nextCpr.tc]
-    if (_cprEnabled && _cprShowNext && _cachedCprData && _cachedCprData.nextCpr && _lwCandleSeries && _lwChart) {
+    if (_cprShowNext && _cachedCprData && _cachedCprData.nextCpr && _lwCandleSeries && _lwChart) {
       const nxtCpr = _cachedCprData.nextCpr;
       const yNxtTc = _lwCandleSeries.priceToCoordinate(nxtCpr.tc);
       const yNxtBc = _lwCandleSeries.priceToCoordinate(nxtCpr.bc);
@@ -14023,7 +14041,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const qCSeries = _quadCandleSeries[idx];
     if (qCSeries) {
       clearNextCprPriceLinesOnSeries(qCSeries, _quadCprNextPriceLines[idx]);
-      if (vis && _cprShowNext && cpr.nextCpr && typeof LightweightCharts !== 'undefined') {
+      if (_cprShowQuad && _cprShowNext && cpr.nextCpr && typeof LightweightCharts !== 'undefined') {
         const n = cpr.nextCpr;
         [
           { price: n.tc, color: '#06b6d4', lineWidth: 1, title: 'N-TC' },

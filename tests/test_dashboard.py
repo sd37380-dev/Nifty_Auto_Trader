@@ -81,6 +81,7 @@ def test_dashboard_server_endpoints():
                 "getChartThemeOptions",
                 "applyChartThemeToInstances",
                 "btn-toggle-next-cpr",
+                "nc-toggle-nextcpr",
                 "cpr-show-next",
                 "renderNextCprPriceLines",
                 "toggleNextCprSwitch",
