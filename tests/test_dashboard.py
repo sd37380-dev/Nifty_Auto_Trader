@@ -115,6 +115,15 @@ def test_dashboard_server_endpoints():
                 "openCustomStrikeChart",
                 "openStrikeChartFromOc",
                 "openStrikeQuadPreset",
+                "chart-workspace-tabs-bar",
+                "chart-ws-tabs-list",
+                "btn-new-chart-ws-tab",
+                "btn-open-new-browser-tab",
+                "createNewChartWorkspaceTab",
+                "switchChartWorkspaceTab",
+                "openIndependentBrowserTab",
+                "popOutChartWorkspaceTab",
+                "sessionStorage",
             ]:
                 assert theme_token in content
 

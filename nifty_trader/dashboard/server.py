@@ -1186,6 +1186,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   html[data-theme="light"] [style*="color: #ffffff"] {
     color: #0f172a !important;
   }
+  html[data-theme="light"] #chart-workspace-tabs-bar {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+  }
+  html[data-theme="light"] .chart-ws-tab-pill {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-color: #cbd5e1 !important;
+  }
+  html[data-theme="light"] .chart-ws-tab-pill.active {
+    background: var(--accent) !important;
+    color: #ffffff !important;
+    border-color: var(--accent) !important;
+  }
   /* Preserve crisp white text on solid dark/accent buttons and badges */
   html[data-theme="light"] .nav-tab.active,
   html[data-theme="light"] #btn-toggle-trader,
@@ -1519,6 +1533,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </button>
   <button class="nav-tab" onclick="switchTab('tab-broker', this)" id="nav-btn-broker" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.25) 0%, rgba(79, 70, 229, 0.35) 100%); color: #a5b4fc; border: 1px solid #6366f1; font-weight: 800; cursor: pointer; margin-left: auto;" title="Click to open Dhan HQ Broker API Credentials & Live Sync">
     🏦 Broker Connection (Dhan)
+  </button>
+  <button type="button" class="nav-tab" id="btn-open-new-browser-tab" onclick="openIndependentBrowserTab()" style="background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); font-weight: 800; cursor: pointer;" title="Open an independent parallel Browser Tab (work on Charts, BankNifty, or Option Chain separately without affecting this tab)">
+    🪟 + New Browser Tab ↗
   </button>
 </div>
 
@@ -2336,8 +2353,30 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <!-- Multi-Tab Independent Chart Workspaces Bar -->
+    <div id="chart-workspace-tabs-bar" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; background: rgba(15, 23, 42, 0.92); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(56, 189, 248, 0.3); flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 240px;">
+        <span style="font-size: 0.70rem; font-weight: 800; color: #38bdf8; white-space: nowrap;" title="Each Chart Tab preserves its own Symbol, Timeframe, Indicators, Style &amp; Zoom independently">🗂️ CHART TABS:</span>
+        <div id="chart-ws-tabs-list" style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;"></div>
+        <button type="button" id="btn-new-chart-ws-tab" onclick="createNewChartWorkspaceTab()" class="btn" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; padding: 3px 9px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open a fresh independent Chart Tab without disturbing existing tabs">
+          ➕ New Tab
+        </button>
+        <button type="button" onclick="createNewChartWorkspaceTab('BANKNIFTY', '5m')" class="btn" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); padding: 3px 8px; font-size: 0.70rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Open BANKNIFTY in its own independent Chart Tab">
+          🏦 + BN Tab
+        </button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+        <button type="button" id="btn-duplicate-chart-ws-tab" onclick="duplicateActiveChartWorkspaceTab()" class="btn" style="background: #1e293b; color: #cbd5e1; border: 1px solid var(--border); padding: 3px 8px; font-size: 0.70rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Duplicate current chart tab into a new independent tab">
+          📋 Clone Tab
+        </button>
+        <button type="button" id="btn-popout-chart-ws-tab" onclick="popOutChartWorkspaceTab()" class="btn" style="background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid #f59e0b; padding: 3px 9px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Pop out active chart into an independent Browser Tab">
+          🪟 Pop Out Browser Tab ↗
+        </button>
+      </div>
+    </div>
+
     <!-- Quick Tabs Row: NIFTY 50, BANKNIFTY, NIFTY FUT, BANKNIFTY FUT, GIFT NIFTY, Dropdown -->
-    <div id="single-chart-tabs-bar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; border-bottom: 2px solid rgba(255,255,255,0.08); padding-bottom: 8px;">
+    <div id="single-chart-tabs-bar" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; border-bottom: 2px solid rgba(255,255,255,0.08); padding-bottom: 8px;">
       <!-- The Tabs -->
       <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
         <button type="button" id="tab-btn-nifty" class="btn nc-main-tab-btn" onclick="selectSingleTab('NIFTY', this)" style="background: #1e293b; color: var(--text-secondary); padding: 5px 12px; font-size: 0.78rem; font-weight: 700; border-radius: 6px; border: 1px solid var(--border); cursor: pointer;">
@@ -2490,6 +2529,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
         <button type="button" id="btn-open-strike-chart" onclick="openCustomStrikeChart()" class="btn" style="background: #0284c7; color: #ffffff; border: 1px solid #38bdf8; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open Candlestick Chart for selected Strike + Expiry">
           📈 Open Strike Chart
+        </button>
+        <button type="button" onclick="openCustomStrikeInNewTab()" class="btn" style="background: rgba(16, 185, 129, 0.22); color: #34d399; border: 1px solid #10b981; padding: 3px 8px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open selected Strike Chart in a NEW independent Chart Tab">
+          ➕ Strike Tab
         </button>
         <button type="button" onclick="openQuickStrikeSide('CE')" class="btn" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; padding: 3px 8px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open Call (CE) Chart for this Strike">
           📗 CE Chart
@@ -5457,7 +5499,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     try { 
-      localStorage.setItem('nt_active_tab', tabId); 
+      window._currentDashboardTabId = tabId;
+      try { sessionStorage.setItem('nt_active_tab', tabId); } catch (e2) {}
+      if (typeof updateDocumentTitleForTab === 'function') updateDocumentTitleForTab(tabId);
       if (tabId === 'tab-option-chain' && typeof fetchOptionChain === 'function') {
         fetchOptionChain();
       }
@@ -7923,12 +7967,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _cachedVolumeProfile = null;
   let _srPriceLines = [];
 
-  // Saved Chart Layouts State
+  // Saved Chart Layouts & Independent Multi-Tab Workspaces State
   let _savedChartLayouts = [];
   let _activeChartLayoutId = '';
   let _chartLayoutAutoSave = true;
   let _chartLayoutSyncTheme = false;
   let _suppressLayoutAutoSave = false;
+  let _chartWorkspaceTabs = [];
+  let _activeChartWorkspaceTabId = '';
+  let _pendingRestoreLogicalRange = null;
 
   let _lwSymbol = 'NIFTY_FUT';
   let _lwInterval = '5m';
@@ -9893,13 +9940,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (el) prefs[id] = el.checked;
     });
     try {
+      sessionStorage.setItem('nt_tab_indicator_prefs', JSON.stringify(prefs));
       localStorage.setItem('nifty_trader_indicator_prefs', JSON.stringify(prefs));
     } catch (e) {}
   }
 
   function loadIndicatorPreferences() {
     try {
-      const saved = localStorage.getItem('nifty_trader_indicator_prefs');
+      const saved = sessionStorage.getItem('nt_tab_indicator_prefs') || localStorage.getItem('nifty_trader_indicator_prefs');
       if (saved) {
         const prefs = JSON.parse(saved);
         if (prefs.custom_ema_period && Number.isFinite(Number(prefs.custom_ema_period))) {
@@ -14047,12 +14095,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       applyCandleDataToSeries();
       ensureChartOiData(_lwSymbol, false);
 
-      if (_lwShouldFitOnLoad) {
+      if (_pendingRestoreLogicalRange && _lwChart) {
+        const lr = _pendingRestoreLogicalRange;
+        _pendingRestoreLogicalRange = null;
+        _lwShouldFitOnLoad = false;
+        try { _lwChart.timeScale().setVisibleLogicalRange(lr); } catch (e) {}
+      } else if (_lwShouldFitOnLoad) {
         _lwShouldFitOnLoad = false;
         if (_lwChart) _lwChart.timeScale().fitContent();
         if (_lwRsiChart) _lwRsiChart.timeScale().fitContent();
         if (_lwAtrChart) _lwAtrChart.timeScale().fitContent();
       }
+      if (typeof syncActiveWorkspaceTabLabel === 'function') syncActiveWorkspaceTabLabel();
+      if (typeof updateDocumentTitleForTab === 'function') updateDocumentTitleForTab();
 
       const last = _lastCandle;
       const prev = data.previousClose || _cachedCandles[0].open;
@@ -15973,6 +16028,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     openCustomStrikeChart(optType);
   }
 
+  function openCustomStrikeInNewTab() {
+    const symStr = buildStrikeChartSymbolString();
+    createNewChartWorkspaceTab(symStr, _lwInterval || '5m');
+    if (typeof showGotoToast === 'function') {
+      showGotoToast(`🎯 Opened Strike in New Tab: ${symStr.replace(/_/g, ' ').replace('|', ' • Exp ')}`);
+    }
+  }
+
   function openStrikeChartFromOc(sym, strike, optType, expiry) {
     const underlying = (sym && String(sym).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
     syncStrikeBuilderControls(underlying, strike, optType, expiry || '');
@@ -15980,10 +16043,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (typeof switchTab === 'function') {
       switchTab('tab-charts', document.getElementById('nav-btn-charts'));
     }
-    setChartLayoutView('single');
-    onSymbolDropdownChange(symStr);
+    const existing = (_chartWorkspaceTabs || []).find(t => t && t.snapshot && t.snapshot.symbol === symStr);
+    if (existing) {
+      switchChartWorkspaceTab(existing.id);
+    } else {
+      createNewChartWorkspaceTab(symStr, _lwInterval || '5m');
+    }
     if (typeof showGotoToast === 'function') {
-      showGotoToast(`🎯 Opened Strike Chart: ${underlying} ${strike} ${optType}${expiry ? ' (' + expiry + ')' : ''}`);
+      showGotoToast(`🎯 Opened Strike Tab: ${underlying} ${strike} ${optType}${expiry ? ' (' + expiry + ')' : ''}`);
     }
   }
 
@@ -16103,6 +16170,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       ? parseInt(threshInput.value, 10)
       : 10000;
 
+    let visibleRange = null;
+    try {
+      if (_lwChart) visibleRange = _lwChart.timeScale().getVisibleLogicalRange();
+    } catch (e) {}
+
     return {
       id: existingId || '',
       name: name || '',
@@ -16131,6 +16203,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         trendContext: !!_candlePatternTrendFilter,
         quadEnabled: !!_candlePatternQuadEnabled,
       },
+      visibleLogicalRange: visibleRange,
       theme: getDashboardTheme(),
     };
   }
@@ -16139,8 +16212,252 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_suppressLayoutAutoSave || !_chartLayoutAutoSave) return;
     try {
       const snap = collectCurrentChartLayoutSnapshot('__autosave__', '__autosave__');
-      localStorage.setItem('nifty_trader_autosave_workspace', JSON.stringify(snap));
+      // Per-browser-tab session isolation: writing to sessionStorage prevents Tab B from overwriting Tab A
+      sessionStorage.setItem('nifty_trader_tab_workspace', JSON.stringify(snap));
+      if (typeof syncActiveWorkspaceTabSnapshot === 'function') syncActiveWorkspaceTabSnapshot(snap);
+      if (typeof updateDocumentTitleForTab === 'function') updateDocumentTitleForTab();
     } catch (e) {}
+  }
+
+  // =============================================================
+  // MULTI-TAB INDEPENDENT WORKSPACE ENGINE (IN-APP + BROWSER TABS)
+  // =============================================================
+  function formatWorkspaceTabTitle(sym, intv, viewMode) {
+    if (viewMode === 'quad') return `Quad 4-View`;
+    const cleanSym = String(sym || 'NIFTY_FUT').replace(/_/g, ' ').replace('|', ' ');
+    return `${cleanSym} • ${String(intv || '5m').toUpperCase()}`;
+  }
+
+  function updateDocumentTitleForTab(tabIdOverride) {
+    const activeTab = tabIdOverride || window._currentDashboardTabId || 'tab-overview';
+    const tabLabels = {
+      'tab-overview': 'Overview',
+      'tab-simulator': 'Paper Simulator',
+      'tab-option-chain': 'Option Chain',
+      'tab-charts': formatWorkspaceTabTitle(_lwSymbol, _lwInterval, _currentLayoutView),
+      'tab-news': 'Market News',
+      'tab-swing': 'Swing Trade',
+      'tab-multi-function': 'Multi-Function',
+      'tab-broker': 'Broker (Dhan)',
+    };
+    const prefix = tabLabels[activeTab] || 'Dashboard';
+    document.title = `${prefix} — NIFTY Autonomous Trader`;
+  }
+
+  function openIndependentBrowserTab(targetTabId, extraParams = {}) {
+    const tabId = targetTabId || window._currentDashboardTabId || 'tab-overview';
+    const qp = new URLSearchParams();
+    qp.set('tab', tabId);
+    if (tabId === 'tab-charts') {
+      const sym = extraParams.symbol || _lwSymbol || 'NIFTY_FUT';
+      const intv = extraParams.interval || _lwInterval || '5m';
+      const view = extraParams.view || _currentLayoutView || 'single';
+      qp.set('symbol', sym);
+      qp.set('interval', intv);
+      qp.set('view', view);
+    }
+    const theme = getDashboardTheme();
+    if (theme) qp.set('theme', theme);
+    const url = `${window.location.origin}/?${qp.toString()}`;
+    window.open(url, '_blank');
+  }
+
+  function saveChartWorkspaceTabsToSession() {
+    try {
+      sessionStorage.setItem('nt_chart_ws_tabs_v1', JSON.stringify(_chartWorkspaceTabs || []));
+      sessionStorage.setItem('nt_chart_ws_active_v1', String(_activeChartWorkspaceTabId || ''));
+    } catch (e) {}
+  }
+
+  function syncActiveWorkspaceTabSnapshot(snapArg) {
+    if (!_chartWorkspaceTabs || _chartWorkspaceTabs.length === 0 || !_activeChartWorkspaceTabId) return;
+    const tab = _chartWorkspaceTabs.find(t => t.id === _activeChartWorkspaceTabId);
+    if (!tab) return;
+    const snap = snapArg || collectCurrentChartLayoutSnapshot(tab.title, tab.id);
+    tab.snapshot = snap;
+    if (!tab.customTitle) {
+      tab.title = formatWorkspaceTabTitle(snap.symbol, snap.interval, snap.layoutView);
+    }
+    saveChartWorkspaceTabsToSession();
+    renderChartWorkspaceTabsBar();
+  }
+
+  function syncActiveWorkspaceTabLabel() {
+    if (!_chartWorkspaceTabs || !_activeChartWorkspaceTabId) return;
+    const tab = _chartWorkspaceTabs.find(t => t.id === _activeChartWorkspaceTabId);
+    if (tab && !tab.customTitle) {
+      const nextTitle = formatWorkspaceTabTitle(_lwSymbol, _lwInterval, _currentLayoutView);
+      if (tab.title !== nextTitle) {
+        tab.title = nextTitle;
+        saveChartWorkspaceTabsToSession();
+        renderChartWorkspaceTabsBar();
+      }
+    }
+  }
+
+  function renderChartWorkspaceTabsBar() {
+    const listEl = document.getElementById('chart-ws-tabs-list');
+    if (!listEl) return;
+    if (!_chartWorkspaceTabs || _chartWorkspaceTabs.length === 0) {
+      listEl.innerHTML = '';
+      return;
+    }
+    const canClose = _chartWorkspaceTabs.length > 1;
+    listEl.innerHTML = _chartWorkspaceTabs.map(tab => {
+      const isActive = tab.id === _activeChartWorkspaceTabId;
+      const safeId = String(tab.id).replace(/'/g, '');
+      const bg = isActive ? 'var(--accent)' : 'var(--btn-muted-bg)';
+      const col = isActive ? '#ffffff' : 'var(--text-secondary)';
+      const border = isActive ? '1px solid #38bdf8' : '1px solid var(--border)';
+      return `<div class="chart-ws-tab-pill ${isActive ? 'active' : ''}" onclick="switchChartWorkspaceTab('${safeId}')" ondblclick="renameChartWorkspaceTab('${safeId}', event)" style="display: inline-flex; align-items: center; gap: 5px; background: ${bg}; color: ${col}; border: ${border}; border-radius: 5px; padding: 3px 8px; font-size: 0.72rem; font-weight: ${isActive ? '800' : '600'}; cursor: pointer; user-select: none; max-width: 220px;" title="Click to switch to ${tab.title} (Double-click to rename)">` +
+        `<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${tab.title}</span>` +
+        `<button type="button" onclick="event.stopPropagation(); popOutChartWorkspaceTab('${safeId}')" style="background: transparent; border: none; color: inherit; cursor: pointer; font-size: 0.68rem; padding: 0 2px; opacity: 0.85;" title="Open this tab in a separate Browser Tab">↗</button>` +
+        (canClose ? `<button type="button" onclick="event.stopPropagation(); closeChartWorkspaceTab('${safeId}')" style="background: transparent; border: none; color: ${isActive ? '#fecaca' : '#f87171'}; cursor: pointer; font-size: 0.75rem; font-weight: 900; padding: 0 2px; line-height: 1;" title="Close tab">×</button>` : '') +
+        `</div>`;
+    }).join('');
+  }
+
+  function createNewChartWorkspaceTab(symbolArg, intervalArg, cloneCurrent = false) {
+    // Persist outgoing tab state first so switching never clobbers it
+    if (_activeChartWorkspaceTabId) {
+      syncActiveWorkspaceTabSnapshot();
+    }
+    const baseSnap = collectCurrentChartLayoutSnapshot('New Tab', '');
+    const targetSym = symbolArg || (cloneCurrent ? baseSnap.symbol : (_lwSymbol === 'BANKNIFTY' ? 'NIFTY_FUT' : 'BANKNIFTY'));
+    const targetIntv = intervalArg || baseSnap.interval || '5m';
+    const newId = 'ws_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    const newSnap = {
+      ...baseSnap,
+      id: newId,
+      layoutView: cloneCurrent ? baseSnap.layoutView : 'single',
+      symbol: targetSym,
+      interval: targetIntv,
+      visibleLogicalRange: null,
+    };
+    const newTab = {
+      id: newId,
+      title: formatWorkspaceTabTitle(targetSym, targetIntv, newSnap.layoutView),
+      customTitle: false,
+      snapshot: newSnap,
+    };
+    _chartWorkspaceTabs.push(newTab);
+    _activeChartWorkspaceTabId = newId;
+    saveChartWorkspaceTabsToSession();
+    _pendingRestoreLogicalRange = null;
+    applyChartLayoutSnapshot(newSnap, false);
+    renderChartWorkspaceTabsBar();
+    updateDocumentTitleForTab();
+  }
+
+  function duplicateActiveChartWorkspaceTab() {
+    syncActiveWorkspaceTabSnapshot();
+    createNewChartWorkspaceTab(_lwSymbol, _lwInterval, true);
+  }
+
+  function switchChartWorkspaceTab(tabId) {
+    if (!tabId || tabId === _activeChartWorkspaceTabId) return;
+    const target = _chartWorkspaceTabs.find(t => t.id === tabId);
+    if (!target) return;
+
+    // Save current tab's full state (indicators, style, zoom/scroll range, symbol, timeframe)
+    syncActiveWorkspaceTabSnapshot();
+
+    _activeChartWorkspaceTabId = target.id;
+    saveChartWorkspaceTabsToSession();
+    _pendingRestoreLogicalRange = (target.snapshot && target.snapshot.visibleLogicalRange) ? target.snapshot.visibleLogicalRange : null;
+    applyChartLayoutSnapshot(target.snapshot, false);
+    renderChartWorkspaceTabsBar();
+    updateDocumentTitleForTab();
+  }
+
+  function closeChartWorkspaceTab(tabId) {
+    if (!_chartWorkspaceTabs || _chartWorkspaceTabs.length <= 1) return;
+    const idx = _chartWorkspaceTabs.findIndex(t => t.id === tabId);
+    if (idx === -1) return;
+    const wasActive = (_activeChartWorkspaceTabId === tabId);
+    _chartWorkspaceTabs.splice(idx, 1);
+    if (wasActive) {
+      const nextTab = _chartWorkspaceTabs[Math.max(0, idx - 1)] || _chartWorkspaceTabs[0];
+      _activeChartWorkspaceTabId = nextTab.id;
+      _pendingRestoreLogicalRange = (nextTab.snapshot && nextTab.snapshot.visibleLogicalRange) ? nextTab.snapshot.visibleLogicalRange : null;
+      applyChartLayoutSnapshot(nextTab.snapshot, false);
+    }
+    saveChartWorkspaceTabsToSession();
+    renderChartWorkspaceTabsBar();
+    updateDocumentTitleForTab();
+  }
+
+  function renameChartWorkspaceTab(tabId, e) {
+    if (e) e.stopPropagation();
+    const tab = (_chartWorkspaceTabs || []).find(t => t.id === tabId);
+    if (!tab) return;
+    const next = prompt('Rename Chart Workspace Tab (leave blank to auto-sync with symbol):', tab.title || '');
+    if (next === null) return;
+    const trimmed = next.trim();
+    if (!trimmed) {
+      tab.customTitle = false;
+      tab.title = formatWorkspaceTabTitle(tab.snapshot?.symbol || _lwSymbol, tab.snapshot?.interval || _lwInterval, tab.snapshot?.layoutView || _currentLayoutView);
+    } else {
+      tab.customTitle = true;
+      tab.title = trimmed;
+    }
+    saveChartWorkspaceTabsToSession();
+    renderChartWorkspaceTabsBar();
+  }
+
+  function popOutChartWorkspaceTab(tabId) {
+    const tab = tabId ? (_chartWorkspaceTabs || []).find(t => t.id === tabId) : (_chartWorkspaceTabs || []).find(t => t.id === _activeChartWorkspaceTabId);
+    const snap = (tab && tab.snapshot) ? tab.snapshot : collectCurrentChartLayoutSnapshot('pop', 'pop');
+    openIndependentBrowserTab('tab-charts', {
+      symbol: snap.symbol || _lwSymbol,
+      interval: snap.interval || _lwInterval,
+      view: snap.layoutView || _currentLayoutView,
+    });
+  }
+
+  function initChartWorkspaceTabsManager() {
+    try {
+      const urlParams = new URLSearchParams(window.location.search || '');
+      const urlSym = urlParams.get('symbol');
+      const urlIntv = urlParams.get('interval');
+      const urlView = urlParams.get('view');
+
+      const rawTabs = sessionStorage.getItem('nt_chart_ws_tabs_v1');
+      const rawActive = sessionStorage.getItem('nt_chart_ws_active_v1');
+      if (rawTabs) {
+        const parsedTabs = JSON.parse(rawTabs);
+        if (Array.isArray(parsedTabs) && parsedTabs.length > 0) {
+          _chartWorkspaceTabs = parsedTabs;
+          _activeChartWorkspaceTabId = parsedTabs.some(t => t.id === rawActive) ? rawActive : parsedTabs[0].id;
+        }
+      }
+
+      if (_chartWorkspaceTabs.length === 0) {
+        const snap = collectCurrentChartLayoutSnapshot('Default', 'ws_default_1');
+        snap.id = 'ws_default_1';
+        if (urlSym) snap.symbol = urlSym.toUpperCase();
+        if (urlIntv) snap.interval = urlIntv;
+        if (urlView === 'quad' || urlView === 'single') snap.layoutView = urlView;
+        _chartWorkspaceTabs = [{
+          id: 'ws_default_1',
+          title: formatWorkspaceTabTitle(snap.symbol, snap.interval, snap.layoutView),
+          customTitle: false,
+          snapshot: snap,
+        }];
+        _activeChartWorkspaceTabId = 'ws_default_1';
+        saveChartWorkspaceTabsToSession();
+      } else if (urlSym || urlIntv || urlView) {
+        const activeTab = _chartWorkspaceTabs.find(t => t.id === _activeChartWorkspaceTabId);
+        if (activeTab && activeTab.snapshot) {
+          if (urlSym) activeTab.snapshot.symbol = urlSym.toUpperCase();
+          if (urlIntv) activeTab.snapshot.interval = urlIntv;
+          if (urlView === 'quad' || urlView === 'single') activeTab.snapshot.layoutView = urlView;
+          activeTab.title = formatWorkspaceTabTitle(activeTab.snapshot.symbol, activeTab.snapshot.interval, activeTab.snapshot.layoutView);
+          saveChartWorkspaceTabsToSession();
+        }
+      }
+    } catch (e) {}
+    renderChartWorkspaceTabsBar();
   }
 
   function syncIntervalButtonsUI(intv) {
@@ -16364,6 +16681,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (!isInitialRestore) {
         setChartLayoutView(targetView);
         if (targetView === 'single') {
+          ensureChartOiData(_lwSymbol, false);
+          _lwShouldFitOnLoad = !_pendingRestoreLogicalRange;
           fetchNativeCandles();
         }
       } else if (targetView === 'quad') {
@@ -16595,7 +16914,34 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   function initChartLayoutsManager() {
     loadLayoutControlPrefs();
-    if (_chartLayoutAutoSave) {
+    let restoredFromSession = false;
+    try {
+      const urlParams = new URLSearchParams(window.location.search || '');
+      const urlSym = urlParams.get('symbol');
+      const urlIntv = urlParams.get('interval');
+      const urlView = urlParams.get('view');
+
+      const tabRaw = sessionStorage.getItem('nifty_trader_tab_workspace');
+      if (tabRaw) {
+        const parsedTab = JSON.parse(tabRaw);
+        if (parsedTab && typeof parsedTab === 'object') {
+          if (urlSym) parsedTab.symbol = urlSym.toUpperCase();
+          if (urlIntv) parsedTab.interval = urlIntv;
+          if (urlView === 'quad' || urlView === 'single') parsedTab.layoutView = urlView;
+          applyChartLayoutSnapshot(parsedTab, true);
+          restoredFromSession = true;
+        }
+      } else if (urlSym || urlIntv || urlView) {
+        const snap = collectCurrentChartLayoutSnapshot('__url__', '__url__');
+        if (urlSym) snap.symbol = urlSym.toUpperCase();
+        if (urlIntv) snap.interval = urlIntv;
+        if (urlView === 'quad' || urlView === 'single') snap.layoutView = urlView;
+        applyChartLayoutSnapshot(snap, true);
+        restoredFromSession = true;
+      }
+    } catch (e) {}
+
+    if (!restoredFromSession && _chartLayoutAutoSave) {
       try {
         const raw = localStorage.getItem('nifty_trader_autosave_workspace');
         if (raw) {
@@ -16606,6 +16952,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }
       } catch (e) {}
     }
+    initChartWorkspaceTabsManager();
     fetchSavedChartLayouts();
   }
 
@@ -17495,10 +17842,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }, 1000);
 
-  // Restore previously active tab from URL hash or localStorage if present
+  // Restore active tab per browser tab (URL ?tab=... > URL hash > sessionStorage > first tab)
   try {
+    const qpTab = new URLSearchParams(window.location.search || '').get('tab');
     const hashTab = (window.location.hash && window.location.hash.length > 1) ? window.location.hash.substring(1) : null;
-    const savedTab = (hashTab && document.getElementById(hashTab)) ? hashTab : localStorage.getItem('nt_active_tab');
+    const sessTab = sessionStorage.getItem('nt_active_tab');
+    const savedTab = (qpTab && document.getElementById(qpTab))
+      ? qpTab
+      : ((hashTab && document.getElementById(hashTab)) ? hashTab : sessTab);
     if (savedTab && document.getElementById(savedTab)) {
       switchTab(savedTab);
     }
@@ -18515,7 +18866,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (oc.includes(subId)) b.classList.add('active');
       });
     }
-    try { localStorage.setItem('nt_mf_subtab', subId); } catch(e) {}
+    try {
+      sessionStorage.setItem('nt_mf_subtab', subId);
+    } catch(e) {}
   }
 
   function sendMfCopilotMessage() {
