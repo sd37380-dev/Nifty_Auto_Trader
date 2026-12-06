@@ -207,25 +207,77 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b0f19">
+<meta name="theme-color" id="meta-theme-color" content="#0b0f19">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
 <title>NIFTY Autonomous Trader — Live Webview Dashboard</title>
+<script>
+  (function() {
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var qp = params.get('theme');
+      var saved = (qp === 'light' || qp === 'dark') ? qp : localStorage.getItem('nifty_dashboard_theme');
+      var theme = (saved === 'light') ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', theme);
+      var meta = document.getElementById('meta-theme-color');
+      if (meta) meta.setAttribute('content', theme === 'light' ? '#f1f5f9' : '#0b0f19');
+    } catch (e) {}
+  })();
+</script>
 <style>
   :root {
     --bg-main: #0b0f19;
     --bg-card: #131b2e;
     --bg-card-hover: #19233c;
+    --bg-surface: #0f172a;
+    --bg-surface-alt: #162038;
+    --btn-muted-bg: #1e293b;
+    --btn-muted-hover: #334155;
     --border: #1f2b48;
     --text-primary: #f8fafc;
     --text-secondary: #94a3b8;
+    --text-muted: #cbd5e1;
     --accent: #3b82f6;
     --accent-glow: rgba(59, 130, 246, 0.15);
     --green: #10b981;
     --red: #ef4444;
     --yellow: #f59e0b;
     --purple: #8b5cf6;
+    --chart-bg: #0f172a;
+    --chart-sub-bg: #0b0f19;
+    --chart-quad-bg: #090d16;
+    --chart-text: #94a3b8;
+    --chart-grid: rgba(30, 41, 59, 0.5);
+    --chart-quad-grid: rgba(255, 255, 255, 0.04);
+    --chart-border: #1e293b;
+  }
+
+  html[data-theme="light"] {
+    --bg-main: #f1f5f9;
+    --bg-card: #ffffff;
+    --bg-card-hover: #e2e8f0;
+    --bg-surface: #f8fafc;
+    --bg-surface-alt: #e2e8f0;
+    --btn-muted-bg: #e2e8f0;
+    --btn-muted-hover: #cbd5e1;
+    --border: #cbd5e1;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #334155;
+    --accent: #2563eb;
+    --accent-glow: rgba(37, 99, 235, 0.14);
+    --green: #059669;
+    --red: #dc2626;
+    --yellow: #d97706;
+    --purple: #7c3aed;
+    --chart-bg: #ffffff;
+    --chart-sub-bg: #ffffff;
+    --chart-quad-bg: #ffffff;
+    --chart-text: #334155;
+    --chart-grid: rgba(148, 163, 184, 0.25);
+    --chart-quad-grid: rgba(148, 163, 184, 0.22);
+    --chart-border: #cbd5e1;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -354,7 +406,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.82rem; }
   th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); }
-  th { background: #162038; color: var(--text-secondary); font-weight: 700; text-transform: uppercase; font-size: 0.72rem; }
+  th { background: var(--bg-surface-alt); color: var(--text-secondary); font-weight: 700; text-transform: uppercase; font-size: 0.72rem; }
   tr:hover td { background: var(--bg-card-hover); }
 
   .tab-content { display: none; }
@@ -942,6 +994,250 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     box-shadow: 0 0 12px rgba(139, 92, 246, 0.35);
   }
 
+  /* ==============================================================================
+     LIGHT THEME OVERRIDES (Preserves readability across inline-styled panels)
+     ============================================================================== */
+  html[data-theme="light"] body {
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+  }
+  html[data-theme="light"] .card {
+    background: var(--bg-card) !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+  }
+  html[data-theme="light"] .card:hover {
+    border-color: #94a3b8;
+  }
+  html[data-theme="light"] .news-ticker-container {
+    background: linear-gradient(90deg, #ffffff 0%, #f8fafc 50%, #ffffff 100%);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  }
+  html[data-theme="light"] .contributors-ticker-container {
+    background: linear-gradient(90deg, #ffffff 0%, #f1f5f9 50%, #ffffff 100%);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  }
+  html[data-theme="light"] .news-ticker-badge { color: #dc2626; }
+  html[data-theme="light"] .contrib-ticker-badge { color: #1d4ed8; }
+  html[data-theme="light"] .ticker-pill-item,
+  html[data-theme="light"] .contrib-pill-item {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #0f172a;
+  }
+  html[data-theme="light"] .ticker-pill-item:hover {
+    background: #dbeafe;
+    border-color: #2563eb;
+    color: #0f172a;
+  }
+  html[data-theme="light"] .contrib-pill-item:hover {
+    background: #e0f2fe;
+    border-color: #0284c7;
+    color: #0f172a;
+  }
+  html[data-theme="light"] .contrib-weight-tag,
+  html[data-theme="light"] .weight-badge {
+    background: rgba(15, 23, 42, 0.08);
+    color: #b45309;
+  }
+  html[data-theme="light"] .contrib-impact-up { color: #047857; }
+  html[data-theme="light"] .contrib-impact-down { color: #b91c1c; }
+  html[data-theme="light"] .contrib-impact-flat { color: #475569; }
+  html[data-theme="light"] .nc-contrib-pill {
+    background: #e2e8f0;
+    color: #0f172a;
+    border-color: #cbd5e1;
+  }
+  html[data-theme="light"] .nc-contrib-pill:hover {
+    background: #cbd5e1;
+    color: #0369a1;
+    border-color: #0284c7;
+  }
+  html[data-theme="light"] .nc-contrib-pill.active {
+    background: #0284c7;
+    color: #ffffff;
+  }
+  html[data-theme="light"] .nc-contrib-pill.active .weight-badge {
+    background: rgba(255, 255, 255, 0.25);
+    color: #ffffff;
+  }
+  html[data-theme="light"] #persistent-market-bar {
+    background: rgba(255, 255, 255, 0.96) !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
+  }
+  html[data-theme="light"] #level-action-ticker-bar {
+    background: #ffffff !important;
+  }
+  html[data-theme="light"] #persistent-market-cards [style*="background: rgba(19, 27, 46"],
+  html[data-theme="light"] #persistent-market-cards [style*="background: rgba(15, 23, 42"] {
+    background: #ffffff !important;
+  }
+  html[data-theme="light"] #persistent-market-cards [style*="background: rgba(0,0,0"],
+  html[data-theme="light"] #persistent-market-cards [style*="background: rgba(0, 0, 0"] {
+    background: #f1f5f9 !important;
+  }
+  html[data-theme="light"] #header-trader-control-container,
+  html[data-theme="light"] #master-mode-switch-container {
+    background: #e2e8f0 !important;
+  }
+  html[data-theme="light"] .swing-subtab,
+  html[data-theme="light"] .mf-subtab {
+    background: #ffffff;
+    color: #334155;
+  }
+  html[data-theme="light"] .swing-subtab.active,
+  html[data-theme="light"] .mf-subtab.active {
+    color: #ffffff;
+  }
+  html[data-theme="light"] #main-charts-viewport:fullscreen,
+  html[data-theme="light"] #main-charts-viewport:-webkit-full-screen,
+  html[data-theme="light"] .viewport-fullscreen-fallback {
+    background: #f1f5f9 !important;
+  }
+  html[data-theme="light"] #native-chart-wrapper,
+  html[data-theme="light"] #tv-rsi-container,
+  html[data-theme="light"] #tv-atr-container,
+  html[data-theme="light"] .quad-cell,
+  html[data-theme="light"] #bt-chart-viewport,
+  html[data-theme="light"] #bt-equity-viewport {
+    background: #ffffff !important;
+  }
+  html[data-theme="light"] #tv-ohlcv-legend {
+    background: rgba(255, 255, 255, 0.92) !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  }
+  html[data-theme="light"] #nc-loading-overlay,
+  html[data-theme="light"] [id^="quad-loading-"] {
+    background: rgba(248, 250, 252, 0.88) !important;
+    color: #0284c7 !important;
+  }
+  html[data-theme="light"] #chart-candle-pattern-panel,
+  html[data-theme="light"] #chart-cpr-levels-panel,
+  html[data-theme="light"] #chart-replay-panel,
+  html[data-theme="light"] #chart-trade-setup-panel,
+  html[data-theme="light"] #chart-drawing-panel,
+  html[data-theme="light"] #indicators-dropdown-menu,
+  html[data-theme="light"] #chart-contributor-pills-bar,
+  html[data-theme="light"] #chart-goto-date-modal .card {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1) !important;
+  }
+  html[data-theme="light"] #chart-candle-pattern-panel [style*="background: rgba(0,0,0"],
+  html[data-theme="light"] #chart-candle-pattern-panel [style*="background: rgba(30, 41, 59"] {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+  }
+  html[data-theme="light"] #trader-logs-container {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+  }
+  html[data-theme="light"] #trader-logs-pre {
+    color: #1e293b !important;
+  }
+  html[data-theme="light"] #ai-chat-window,
+  html[data-theme="light"] #ai-chat-messages {
+    background: #f8fafc !important;
+    color: #0f172a !important;
+  }
+  html[data-theme="light"] #ai-chat-window [style*="background: rgba(15, 23, 42"],
+  html[data-theme="light"] #ai-chat-window [style*="background: linear-gradient(135deg, rgba(15, 23, 42"],
+  html[data-theme="light"] #ai-chat-window [style*="background: rgba(30, 41, 59"] {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+  html[data-theme="light"] input,
+  html[data-theme="light"] select,
+  html[data-theme="light"] textarea {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+  html[data-theme="light"] optgroup,
+  html[data-theme="light"] option {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+  html[data-theme="light"] [style*="background: rgba(0,0,0"],
+  html[data-theme="light"] [style*="background: rgba(0, 0, 0"],
+  html[data-theme="light"] [style*="background: rgba(15, 23, 42"],
+  html[data-theme="light"] [style*="background: rgba(15,23,42"],
+  html[data-theme="light"] [style*="background: #0f172a"],
+  html[data-theme="light"] [style*="background: #090d16"],
+  html[data-theme="light"] [style*="background: #0b0f19"],
+  html[data-theme="light"] [style*="background: #1e293b"] {
+    background: var(--bg-surface-alt) !important;
+  }
+  html[data-theme="light"] #oc-trade-modal,
+  html[data-theme="light"] #chart-goto-date-modal,
+  html[data-theme="light"] #add-news-modal,
+  html[data-theme="light"] #broker-modal {
+    background: rgba(15, 23, 42, 0.45) !important;
+  }
+  html[data-theme="light"] [style*="color: #f8fafc"],
+  html[data-theme="light"] [style*="color: #e2e8f0"],
+  html[data-theme="light"] [style*="color: #cbd5e1"],
+  html[data-theme="light"] [style*="color: #fff"],
+  html[data-theme="light"] [style*="color: #ffffff"] {
+    color: #0f172a !important;
+  }
+  /* Preserve crisp white text on solid dark/accent buttons and badges */
+  html[data-theme="light"] .nav-tab.active,
+  html[data-theme="light"] #btn-toggle-trader,
+  html[data-theme="light"] #btn-card-toggle-trader,
+  html[data-theme="light"] #btn-execute-chart-trade,
+  html[data-theme="light"] #ai-chat-bubble,
+  html[data-theme="light"] #ai-chat-btn-send,
+  html[data-theme="light"] .oc-btn-pe:hover,
+  html[data-theme="light"] .oc-btn-sell:hover,
+  html[data-theme="light"] [style*="background: var(--accent)"],
+  html[data-theme="light"] [style*="background: #0284c7"],
+  html[data-theme="light"] [style*="background: #0891b2"],
+  html[data-theme="light"] [style*="background: #10b981"],
+  html[data-theme="light"] [style*="background: #ef4444"],
+  html[data-theme="light"] [style*="background: #a855f7"],
+  html[data-theme="light"] [style*="background: linear-gradient(135deg, #0284c7"],
+  html[data-theme="light"] [style*="background: linear-gradient(135deg, #10b981"] {
+    color: #ffffff !important;
+  }
+  html[data-theme="light"] [style*="color: #38bdf8"] { color: #0284c7 !important; }
+  html[data-theme="light"] [style*="color: #22d3ee"],
+  html[data-theme="light"] [style*="color: #67e8f9"] { color: #0e7490 !important; }
+  html[data-theme="light"] [style*="color: #7dd3fc"],
+  html[data-theme="light"] [style*="color: #60a5fa"] { color: #1d4ed8 !important; }
+  html[data-theme="light"] [style*="color: #34d399"],
+  html[data-theme="light"] [style*="color: #6ee7b7"] { color: #047857 !important; }
+  html[data-theme="light"] [style*="color: #f87171"],
+  html[data-theme="light"] [style*="color: #fca5a5"],
+  html[data-theme="light"] [style*="color: #fb7185"] { color: #b91c1c !important; }
+  html[data-theme="light"] [style*="color: #facc15"],
+  html[data-theme="light"] [style*="color: #fde047"],
+  html[data-theme="light"] [style*="color: #fef08a"],
+  html[data-theme="light"] [style*="color: #fbbf24"] { color: #b45309 !important; }
+  html[data-theme="light"] [style*="color: #a5b4fc"],
+  html[data-theme="light"] [style*="color: #a78bfa"],
+  html[data-theme="light"] [style*="color: #c084fc"],
+  html[data-theme="light"] [style*="color: #e9d5ff"],
+  html[data-theme="light"] [style*="color: #d8b4fe"] { color: #6d28d9 !important; }
+  html[data-theme="light"] [style*="color: #f0abfc"],
+  html[data-theme="light"] [style*="color: #e879f9"] { color: #a21caf !important; }
+  html[data-theme="light"] [style*="color: #fcd34d"],
+  html[data-theme="light"] [style*="color: #fb923c"] { color: #c2410c !important; }
+  html[data-theme="light"] [style*="color: #2dd4bf"] { color: #0f766e !important; }
+  html[data-theme="light"] .bias-pill-bull,
+  html[data-theme="light"] .level-action-blink-bull { color: #047857 !important; }
+  html[data-theme="light"] .bias-pill-bear,
+  html[data-theme="light"] .level-action-blink-bear { color: #b91c1c !important; }
+  html[data-theme="light"] .bias-pill-sideways,
+  html[data-theme="light"] .level-action-blink-respect { color: #b45309 !important; }
+  html[data-theme="light"] #theme-toggle-btn {
+    background: #fef3c7 !important;
+    color: #92400e !important;
+    border-color: #f59e0b !important;
+  }
+
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -976,6 +1272,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </button>
     </div>
     <span class="badge badge-red" id="header-broker-badge" onclick="openBrokerModal()" style="cursor: pointer; padding: 4px 10px; font-weight: 800;" title="Click to connect Dhan HQ Broker API credentials">🏦 Live Broker: DISABLED (Click to Connect)</span>
+    <button type="button" id="theme-toggle-btn" class="btn" onclick="toggleDashboardTheme()" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700;" title="Switch between Dark and Light Theme">☀️ Light</button>
     <button class="btn" onclick="fetchData()">🔄 Refresh</button>
     <a href="/report" target="_blank" class="btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 10px; border-radius: 4px; font-weight: 700; font-size: 0.72rem;" title="Open Latest 15-Minute Trade Intelligence Report in new tab">📄 15M Report</a>
   </div>
@@ -4763,6 +5060,120 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 </div>
 
 <script>
+  function getDashboardTheme() {
+    try {
+      const attr = document.documentElement.getAttribute('data-theme');
+      if (attr === 'light' || attr === 'dark') return attr;
+      const saved = localStorage.getItem('nifty_dashboard_theme');
+      return saved === 'light' ? 'light' : 'dark';
+    } catch (e) {
+      return 'dark';
+    }
+  }
+
+  function getChartThemeOptions(kind) {
+    const isLight = getDashboardTheme() === 'light';
+    const bgColor = isLight
+      ? '#ffffff'
+      : (kind === 'quad' || kind === 'backtest' || kind === 'equity'
+          ? '#090d16'
+          : (kind === 'sub' ? '#0b0f19' : '#0f172a'));
+    const gridColor = isLight
+      ? 'rgba(148, 163, 184, 0.25)'
+      : (kind === 'quad' || kind === 'backtest'
+          ? 'rgba(255, 255, 255, 0.04)'
+          : (kind === 'equity' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(30, 41, 59, 0.5)'));
+    const borderColor = isLight
+      ? '#cbd5e1'
+      : (kind === 'quad'
+          ? 'rgba(255, 255, 255, 0.1)'
+          : (kind === 'backtest' || kind === 'equity' ? '#1f2b48' : '#1e293b'));
+    const textColor = isLight ? '#334155' : '#94a3b8';
+    const crosshairColor = isLight ? 'rgba(37, 99, 235, 0.45)' : 'rgba(56, 189, 248, 0.4)';
+    return {
+      layout: {
+        background: { type: 'solid', color: bgColor },
+        textColor: textColor,
+      },
+      grid: {
+        vertLines: { color: gridColor },
+        horzLines: { color: gridColor },
+      },
+      rightPriceScale: { borderColor: borderColor },
+      timeScale: { borderColor: borderColor },
+      crosshairColor: crosshairColor,
+    };
+  }
+
+  function applyChartThemeToInstances() {
+    if (typeof LightweightCharts === 'undefined') return;
+    if (typeof _lwChart !== 'undefined' && _lwChart) {
+      const t = getChartThemeOptions('main');
+      _lwChart.applyOptions({ layout: t.layout, grid: t.grid, rightPriceScale: t.rightPriceScale, timeScale: t.timeScale });
+    }
+    if (typeof _lwRsiChart !== 'undefined' && _lwRsiChart) {
+      const t = getChartThemeOptions('sub');
+      _lwRsiChart.applyOptions({ layout: t.layout, grid: t.grid, rightPriceScale: t.rightPriceScale, timeScale: t.timeScale });
+    }
+    if (typeof _lwAtrChart !== 'undefined' && _lwAtrChart) {
+      const t = getChartThemeOptions('sub');
+      _lwAtrChart.applyOptions({ layout: t.layout, grid: t.grid, rightPriceScale: t.rightPriceScale, timeScale: t.timeScale });
+    }
+    if (typeof _quadCharts !== 'undefined' && Array.isArray(_quadCharts)) {
+      const t = getChartThemeOptions('quad');
+      _quadCharts.forEach(c => {
+        if (c) c.applyOptions({
+          layout: t.layout,
+          grid: t.grid,
+          rightPriceScale: t.rightPriceScale,
+          timeScale: t.timeScale,
+          crosshair: {
+            vertLine: { color: t.crosshairColor, width: 1, style: 2 },
+            horzLine: { color: t.crosshairColor, width: 1, style: 2 },
+          },
+        });
+      });
+    }
+    if (typeof _btChart !== 'undefined' && _btChart) {
+      const t = getChartThemeOptions('backtest');
+      _btChart.applyOptions({
+        layout: t.layout,
+        grid: t.grid,
+        rightPriceScale: t.rightPriceScale,
+        timeScale: t.timeScale,
+        crosshair: {
+          vertLine: { color: t.crosshairColor, width: 1, style: 2 },
+          horzLine: { color: t.crosshairColor, width: 1, style: 2 },
+        },
+      });
+    }
+    if (typeof _btEquityChart !== 'undefined' && _btEquityChart) {
+      const t = getChartThemeOptions('equity');
+      _btEquityChart.applyOptions({ layout: t.layout, grid: t.grid, rightPriceScale: t.rightPriceScale, timeScale: t.timeScale });
+    }
+  }
+
+  function applyDashboardTheme(theme, persist) {
+    const next = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) meta.setAttribute('content', next === 'light' ? '#f1f5f9' : '#0b0f19');
+    const btn = document.getElementById('theme-toggle-btn');
+    if (btn) {
+      btn.innerHTML = next === 'light' ? '🌙 Dark' : '☀️ Light';
+      btn.title = next === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme';
+    }
+    if (persist) {
+      try { localStorage.setItem('nifty_dashboard_theme', next); } catch (e) {}
+    }
+    applyChartThemeToInstances();
+  }
+
+  function toggleDashboardTheme() {
+    const next = getDashboardTheme() === 'light' ? 'dark' : 'light';
+    applyDashboardTheme(next, true);
+  }
+
   function switchTab(tabId, btn) {
     const mfAliasMap = {
       'tab-backtest': 'mf-backtest',
@@ -6941,17 +7352,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <!-- CE PCR -->
           <td class="${ceItmClass}" style="color: ${pcrColor}; font-weight: 700;">${pcrVal}</td>
           <!-- CE LTP -->
-          <td class="${ceItmClass}" style="font-weight: 800; color: #f8fafc; font-size: 0.88rem; border-right: 2px solid #374151;">
+          <td class="${ceItmClass}" style="font-weight: 800; color: var(--text-primary); font-size: 0.88rem; border-right: 2px solid var(--border);">
             ₹${(ce.ltp || 0).toFixed(2)}
           </td>
 
           <!-- Center Strike Column (ATM Highlighted) -->
-          <td style="background: #1e293b; color: #ffffff; font-weight: 800; font-size: 0.92rem; border-left: 1px solid #374151; border-right: 1px solid #374151;">
+          <td style="background: var(--btn-muted-bg); color: var(--text-primary); font-weight: 800; font-size: 0.92rem; border-left: 1px solid var(--border); border-right: 1px solid var(--border);">
             ${isAtm ? `<span class="oc-atm-strike">⚡ ${strike}</span>` : strike}
           </td>
 
           <!-- PE LTP -->
-          <td class="${peItmClass}" style="font-weight: 800; color: #f8fafc; font-size: 0.88rem; border-left: 2px solid #374151;">
+          <td class="${peItmClass}" style="font-weight: 800; color: var(--text-primary); font-size: 0.88rem; border-left: 2px solid var(--border);">
             ₹${(pe.ltp || 0).toFixed(2)}
           </td>
           <!-- PE PCR -->
@@ -8700,28 +9111,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (!container || _lwAtrChart) return;
     if (typeof LightweightCharts === 'undefined') return;
 
+    const atrTheme = getChartThemeOptions('sub');
     _lwAtrChart = LightweightCharts.createChart(container, {
       width: container.clientWidth || 1000,
       height: container.clientHeight || 130,
       layout: {
-        background: { color: '#0b0f19' },
-        textColor: '#94a3b8',
+        ...atrTheme.layout,
         fontSize: 11,
       },
-      grid: {
-        vertLines: { color: 'rgba(30, 41, 59, 0.4)' },
-        horzLines: { color: 'rgba(30, 41, 59, 0.4)' },
-      },
+      grid: atrTheme.grid,
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
       },
       rightPriceScale: {
-        borderColor: '#1e293b',
+        ...atrTheme.rightPriceScale,
         scaleMargins: { top: 0.1, bottom: 0.1 },
       },
       localization: IST_CHART_LOCALIZATION,
       timeScale: {
-        borderColor: '#1e293b',
+        ...atrTheme.timeScale,
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: formatIstTickMark,
@@ -8808,8 +9216,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (!btn || !chk) return;
       const meta = QUICK_EMA_META[id];
       const active = !!chk.checked;
-      btn.style.background = active ? meta.bg : '#0f172a';
-      btn.style.color = active ? meta.color : '#64748b';
+      btn.style.background = active ? meta.bg : 'var(--bg-surface)';
+      btn.style.color = active ? meta.color : 'var(--text-secondary)';
       btn.style.border = `1px solid ${active ? meta.color : 'rgba(148, 163, 184, 0.25)'}`;
     });
   }
@@ -9167,7 +9575,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const bgCol = primaryBias === 'BULLISH' ? 'rgba(16, 185, 129, 0.25)' : (primaryBias === 'BEARISH' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(250, 204, 21, 0.2)');
           cpPill.style.background = bgCol;
           cpPill.style.border = `1px solid ${borderCol}`;
-          cpText.style.color = '#f8fafc';
+          cpText.style.color = 'var(--text-primary)';
           cpText.innerHTML = names;
         } else if (_candlePatternMatches && _candlePatternMatches.length > 0) {
           const lastHit = _candlePatternMatches[_candlePatternMatches.length - 1];
@@ -9209,7 +9617,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function setChartType(type, btn) {
     _currentChartType = type;
     document.querySelectorAll('.nc-style-btn').forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
       b.style.fontWeight = 'normal';
@@ -9369,9 +9777,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       badge.style.color = isOn ? '#fbbf24' : '#94a3b8';
     }
     if (btn) {
-      btn.style.background = isOn ? 'rgba(245, 158, 11, 0.25)' : '#1e293b';
+      btn.style.background = isOn ? 'rgba(245, 158, 11, 0.25)' : 'var(--btn-muted-bg)';
       btn.style.borderColor = isOn ? '#f59e0b' : '#64748b';
-      btn.style.color = isOn ? '#fbbf24' : '#94a3b8';
+      btn.style.color = isOn ? 'var(--yellow)' : 'var(--text-secondary)';
     }
   }
 
@@ -9393,9 +9801,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       badge.style.color = isOn ? '#22d3ee' : '#94a3b8';
     }
     if (btn) {
-      btn.style.background = isOn ? 'rgba(6, 182, 212, 0.28)' : '#1e293b';
+      btn.style.background = isOn ? 'rgba(6, 182, 212, 0.28)' : 'var(--btn-muted-bg)';
       btn.style.borderColor = isOn ? '#06b6d4' : '#64748b';
-      btn.style.color = isOn ? '#22d3ee' : '#94a3b8';
+      btn.style.color = isOn ? '#22d3ee' : 'var(--text-secondary)';
     }
   }
 
@@ -9409,7 +9817,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const cntEl = document.getElementById('nc-candleid-hits-count');
       const cnt = cntEl ? cntEl.innerText : (_candlePatternMatches ? _candlePatternMatches.length : 0);
       b.innerHTML = `🔍 Patterns (<span id="nc-candleid-hits-count">${cnt}</span>) ${willOpen ? '▲' : '▼'}`;
-      b.style.background = willOpen ? '#0891b2' : '#1e293b';
+      b.style.background = willOpen ? '#0891b2' : 'var(--btn-muted-bg)';
       b.style.color = willOpen ? '#fff' : '#67e8f9';
     }
     if (willOpen) renderCandlePatternHits();
@@ -9626,8 +10034,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const timeLbl = (_lwInterval === '1d' || _lwInterval === '1w' || _lwInterval === '1wk')
         ? `${day} ${mon}`
         : `${day} ${mon} ${hh}:${mm}`;
-      const col = m.bias === 'BULLISH' ? '#10b981' : (m.bias === 'BEARISH' ? '#ef4444' : '#facc15');
-      const bg = m.bias === 'BULLISH' ? 'rgba(16, 185, 129, 0.14)' : (m.bias === 'BEARISH' ? 'rgba(239, 68, 68, 0.14)' : 'rgba(250, 204, 21, 0.14)');
+      const col = m.bias === 'BULLISH' ? 'var(--green)' : (m.bias === 'BEARISH' ? 'var(--red)' : 'var(--yellow)');
+      const bg = m.bias === 'BULLISH' ? 'rgba(16, 185, 129, 0.14)' : (m.bias === 'BEARISH' ? 'rgba(239, 68, 68, 0.14)' : 'rgba(245, 158, 11, 0.14)');
       return `<button type="button" onclick="scrollToCandlePatternTime(${m.unixSec})" class="btn" style="background: ${bg}; border: 1px solid ${col}; color: ${col}; padding: 2px 8px; border-radius: 4px; font-size: 0.68rem; font-weight: 700; cursor: pointer;" title="${m.name} (${m.category === 'triple' ? 'Triple-Stick' : (m.category === 'double' ? 'Double-Stick' : 'Single-Stick')} • ${m.bias}) @ ₹${m.price}">${m.icon} ${m.name} • ${timeLbl}</button>`;
     }).join('');
   }
@@ -9641,9 +10049,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       badge.style.color = isOn ? '#38bdf8' : '#94a3b8';
     }
     if (btn) {
-      btn.style.background = isOn ? 'rgba(56, 189, 248, 0.25)' : '#1e293b';
+      btn.style.background = isOn ? 'rgba(56, 189, 248, 0.25)' : 'var(--btn-muted-bg)';
       btn.style.borderColor = isOn ? '#38bdf8' : '#64748b';
-      btn.style.color = isOn ? '#38bdf8' : '#94a3b8';
+      btn.style.color = isOn ? '#38bdf8' : 'var(--text-secondary)';
     }
   }
 
@@ -9718,7 +10126,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     p.style.display = willOpen ? 'block' : 'none';
     if (b) {
       b.innerText = willOpen ? '🎚️ Levels ▲' : '🎚️ Levels ▼';
-      b.style.background = willOpen ? '#0284c7' : '#1e293b';
+      b.style.background = willOpen ? '#0284c7' : 'var(--btn-muted-bg)';
       b.style.color = willOpen ? '#fff' : '#7dd3fc';
     }
     if (willOpen) renderCprLevelsPanel();
@@ -9812,9 +10220,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     ];
 
     let html = items.map(it =>
-      `<div style="background: rgba(15,23,42,0.85); border: 1px solid ${it.col}55; border-left: 3px solid ${it.col}; border-radius: 5px; padding: 5px 8px;">` +
+      `<div style="background: var(--bg-surface); border: 1px solid ${it.col}55; border-left: 3px solid ${it.col}; border-radius: 5px; padding: 5px 8px;">` +
       `<div style="font-size: 0.64rem; color: ${it.col}; font-weight: 800;">${it.lbl}</div>` +
-      `<div style="font-size: 0.78rem; color: #f8fafc; font-weight: 800; font-family: monospace;">₹${fmt(it.val)}</div>` +
+      `<div style="font-size: 0.78rem; color: var(--text-primary); font-weight: 800; font-family: monospace;">₹${fmt(it.val)}</div>` +
       `<div style="font-size: 0.62rem; color: var(--text-secondary);">Dist: ${dist(it.val)} pts</div>` +
       `</div>`
     ).join('');
@@ -9823,7 +10231,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const n = cpr.nextCpr;
       html += `<div style="grid-column: span 2; background: rgba(56, 189, 248, 0.08); border: 1px dashed rgba(56, 189, 248, 0.45); border-radius: 5px; padding: 5px 10px;">` +
         `<div style="font-size: 0.64rem; color: #38bdf8; font-weight: 800;">🔮 Developing Next-${eff} CPR (${n.widthClass})</div>` +
-        `<div style="font-size: 0.74rem; color: #e2e8f0; font-family: monospace; margin-top: 2px;">TC: <b>${fmt(n.tc)}</b> | P: <b>${fmt(n.pivot)}</b> | BC: <b>${fmt(n.bc)}</b> | R1: ${fmt(n.r1)} | S1: ${fmt(n.s1)}</div>` +
+        `<div style="font-size: 0.74rem; color: var(--text-muted); font-family: monospace; margin-top: 2px;">TC: <b>${fmt(n.tc)}</b> | P: <b>${fmt(n.pivot)}</b> | BC: <b>${fmt(n.bc)}</b> | R1: ${fmt(n.r1)} | S1: ${fmt(n.s1)}</div>` +
         `</div>`;
     }
     grid.innerHTML = html;
@@ -9840,9 +10248,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       badge.style.color = _orderFlowDeltaEnabled ? '#34d399' : '#94a3b8';
     }
     if (btn) {
-      btn.style.background = _orderFlowDeltaEnabled ? 'rgba(14, 116, 144, 0.4)' : '#1e293b';
+      btn.style.background = _orderFlowDeltaEnabled ? 'rgba(14, 116, 144, 0.4)' : 'var(--btn-muted-bg)';
       btn.style.borderColor = _orderFlowDeltaEnabled ? '#38bdf8' : '#0284c7';
-      btn.style.color = _orderFlowDeltaEnabled ? '#38bdf8' : '#94a3b8';
+      btn.style.color = _orderFlowDeltaEnabled ? '#38bdf8' : 'var(--text-secondary)';
     }
     if (!_orderFlowDeltaEnabled && pill) {
       pill.style.display = 'none';
@@ -9865,9 +10273,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       badge.style.color = _liquidityRadarEnabled ? '#c084fc' : '#94a3b8';
     }
     if (btn) {
-      btn.style.background = _liquidityRadarEnabled ? 'rgba(124, 58, 237, 0.4)' : '#1e293b';
+      btn.style.background = _liquidityRadarEnabled ? 'rgba(124, 58, 237, 0.4)' : 'var(--btn-muted-bg)';
       btn.style.borderColor = _liquidityRadarEnabled ? '#a855f7' : '#6b21a8';
-      btn.style.color = _liquidityRadarEnabled ? '#d8b4fe' : '#94a3b8';
+      btn.style.color = _liquidityRadarEnabled ? '#d8b4fe' : 'var(--text-secondary)';
     }
     if (pill) {
       pill.style.display = _liquidityRadarEnabled ? 'inline-flex' : 'none';
@@ -9890,9 +10298,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       badge.style.color = _pocEngineEnabled ? '#fde047' : '#94a3b8';
     }
     if (btn) {
-      btn.style.background = _pocEngineEnabled ? 'rgba(234, 179, 8, 0.25)' : '#1e293b';
+      btn.style.background = _pocEngineEnabled ? 'rgba(234, 179, 8, 0.25)' : 'var(--btn-muted-bg)';
       btn.style.borderColor = _pocEngineEnabled ? '#eab308' : '#64748b';
-      btn.style.color = _pocEngineEnabled ? '#fde047' : '#94a3b8';
+      btn.style.color = _pocEngineEnabled ? 'var(--yellow)' : 'var(--text-secondary)';
     }
     if (pill) {
       pill.style.display = _pocEngineEnabled ? 'inline-flex' : 'none';
@@ -9959,8 +10367,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         btn.style.color = 'black';
         btn.innerText = '🎯 Click Chart to Drop S/R';
       } else {
-        btn.style.background = '#1e293b';
-        btn.style.color = '#facc15';
+        btn.style.background = 'var(--btn-muted-bg)';
+        btn.style.color = 'var(--yellow)';
         btn.innerText = '🎯 Click-to-Drop S/R';
       }
     }
@@ -10760,28 +11168,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (!container || _lwRsiChart) return;
     if (typeof LightweightCharts === 'undefined') return;
 
+    const rsiTheme = getChartThemeOptions('sub');
     _lwRsiChart = LightweightCharts.createChart(container, {
       width: container.clientWidth || 1000,
       height: container.clientHeight || 160,
       layout: {
-        background: { color: '#0b0f19' },
-        textColor: '#94a3b8',
+        ...rsiTheme.layout,
         fontSize: 11,
       },
-      grid: {
-        vertLines: { color: 'rgba(30, 41, 59, 0.4)' },
-        horzLines: { color: 'rgba(30, 41, 59, 0.4)' },
-      },
+      grid: rsiTheme.grid,
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
       },
       rightPriceScale: {
-        borderColor: '#1e293b',
+        ...rsiTheme.rightPriceScale,
         scaleMargins: { top: 0.1, bottom: 0.1 },
       },
       localization: IST_CHART_LOCALIZATION,
       timeScale: {
-        borderColor: '#1e293b',
+        ...rsiTheme.timeScale,
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: formatIstTickMark,
@@ -10847,28 +11252,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       return;
     }
     if (!_lwChart) {
+      const mainTheme = getChartThemeOptions('main');
       _lwChart = LightweightCharts.createChart(container, {
         width: container.clientWidth || 1000,
         height: container.clientHeight || 700,
         layout: {
-          background: { color: '#0f172a' },
-          textColor: '#94a3b8',
+          ...mainTheme.layout,
           fontSize: 12,
         },
-        grid: {
-          vertLines: { color: 'rgba(30, 41, 59, 0.5)' },
-          horzLines: { color: 'rgba(30, 41, 59, 0.5)' },
-        },
+        grid: mainTheme.grid,
         crosshair: {
           mode: LightweightCharts.CrosshairMode.Normal,
         },
         rightPriceScale: {
-          borderColor: '#1e293b',
+          ...mainTheme.rightPriceScale,
           scaleMargins: { top: 0.1, bottom: 0.22 },
         },
         localization: IST_CHART_LOCALIZATION,
         timeScale: {
-          borderColor: '#1e293b',
+          ...mainTheme.timeScale,
           timeVisible: true,
           secondsVisible: false,
           tickMarkFormatter: formatIstTickMark,
@@ -11547,8 +11949,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     const b = document.getElementById('btn-toggle-replay');
     if (b) {
-      b.style.background = '#1e293b';
-      b.style.color = '#f59e0b';
+      b.style.background = 'var(--btn-muted-bg)';
+      b.style.color = 'var(--yellow)';
       b.style.border = '1px solid #f59e0b';
       b.innerText = '⏪ Replay';
     }
@@ -11693,7 +12095,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         btn.style.color = '#000';
         btn.innerText = '✂️ Pick Bar on Chart...';
       } else {
-        btn.style.background = '#1e293b';
+        btn.style.background = 'var(--btn-muted-bg)';
         btn.style.color = '#38bdf8';
         btn.innerText = '✂️ Jump / Cut to Bar';
       }
@@ -12132,7 +12534,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (panel) panel.style.display = 'none';
     const pickBtn = document.getElementById('btn-chart-pick-level');
     if (pickBtn) {
-      pickBtn.style.background = '#1e293b';
+      pickBtn.style.background = 'var(--btn-muted-bg)';
       pickBtn.innerText = '🎯 Pick on Chart';
     }
   }
@@ -12255,8 +12657,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         btn.style.color = '#000';
         btn.innerText = '👉 Click Chart to Set Level...';
       } else {
-        btn.style.background = '#1e293b';
-        btn.style.color = '#facc15';
+        btn.style.background = 'var(--btn-muted-bg)';
+        btn.style.color = 'var(--yellow)';
         btn.innerText = '🎯 Pick on Chart';
       }
     }
@@ -12625,8 +13027,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               tabBtnLive.style.boxShadow = '0 0 14px rgba(239, 68, 68, 0.5)';
             }
             if (tabBtnPaper) {
-              tabBtnPaper.style.background = '#1e293b';
-              tabBtnPaper.style.color = '#facc15';
+              tabBtnPaper.style.background = 'var(--btn-muted-bg)';
+              tabBtnPaper.style.color = 'var(--yellow)';
               tabBtnPaper.style.boxShadow = 'none';
             }
           } else {
@@ -12638,8 +13040,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               tabBtnPaper.style.boxShadow = '0 0 14px rgba(250, 204, 21, 0.4)';
             }
             if (tabBtnLive) {
-              tabBtnLive.style.background = '#1e293b';
-              tabBtnLive.style.color = '#f87171';
+              tabBtnLive.style.background = 'var(--btn-muted-bg)';
+              tabBtnLive.style.color = 'var(--red)';
               tabBtnLive.style.boxShadow = 'none';
             }
           }
@@ -12988,7 +13390,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   function selectSingleTab(sym, btn) {
     document.querySelectorAll('.nc-main-tab-btn').forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
     });
@@ -13021,7 +13423,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const tabCustom = document.getElementById('tab-btn-custom');
 
     document.querySelectorAll('.nc-main-tab-btn').forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
     });
@@ -13054,7 +13456,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     _lwSymbol = sym;
     _lwShouldFitOnLoad = true;
     document.querySelectorAll('.nc-sym-btn').forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
     });
@@ -13107,7 +13509,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   function filterContributorPills(type, btn) {
     document.querySelectorAll('.nc-contrib-filter-btn').forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
     });
@@ -13137,7 +13539,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     _lwInterval = intv;
     _lwShouldFitOnLoad = true;
     document.querySelectorAll('.nc-int-btn').forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
       b.style.fontWeight = 'normal';
@@ -13265,34 +13667,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       return;
     }
 
+    const quadTheme = getChartThemeOptions('quad');
     for (let i = 0; i < 4; i++) {
       const container = document.getElementById(`quad-chart-canvas-${i}`);
       if (!container || _quadCharts[i]) continue;
 
       const chart = LightweightCharts.createChart(container, {
         layout: {
-          background: { type: 'solid', color: '#090d16' },
-          textColor: '#94a3b8',
+          ...quadTheme.layout,
           fontSize: 10,
           fontFamily: 'Inter, -apple-system, sans-serif',
         },
-        grid: {
-          vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
-          horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
-        },
+        grid: quadTheme.grid,
         crosshair: {
           mode: LightweightCharts.CrosshairMode.Normal,
-          vertLine: { color: 'rgba(56, 189, 248, 0.4)', width: 1, style: 2 },
-          horzLine: { color: 'rgba(56, 189, 248, 0.4)', width: 1, style: 2 },
+          vertLine: { color: quadTheme.crosshairColor, width: 1, style: 2 },
+          horzLine: { color: quadTheme.crosshairColor, width: 1, style: 2 },
         },
         rightPriceScale: {
-          borderColor: 'rgba(255, 255, 255, 0.1)',
+          ...quadTheme.rightPriceScale,
           scaleMargins: { top: 0.1, bottom: 0.2 },
           autoScale: true,
         },
         localization: IST_CHART_LOCALIZATION,
         timeScale: {
-          borderColor: 'rgba(255, 255, 255, 0.1)',
+          ...quadTheme.timeScale,
           timeVisible: true,
           secondsVisible: false,
           tickMarkFormatter: formatIstTickMark,
@@ -13369,7 +13768,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function changeQuadInterval(idx, intv, btn) {
     _quadIntervals[idx] = intv;
     document.querySelectorAll(`.quad-tf-btn-${idx}`).forEach(b => {
-      b.style.background = '#1e293b';
+      b.style.background = 'var(--btn-muted-bg)';
       b.style.color = 'var(--text-secondary)';
       b.style.border = '1px solid var(--border)';
       b.style.fontWeight = 'normal';
@@ -14500,31 +14899,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (placeholder) placeholder.style.display = 'none';
 
     if (!_btChart) {
+      const btTheme = getChartThemeOptions('backtest');
       _btChart = LightweightCharts.createChart(container, {
         width: container.clientWidth || 1000,
         height: container.clientHeight || 460,
         layout: {
-          background: { type: 'solid', color: '#090d16' },
-          textColor: '#94a3b8',
+          ...btTheme.layout,
           fontSize: 11,
           fontFamily: 'Inter, -apple-system, sans-serif',
         },
-        grid: {
-          vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
-          horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
-        },
+        grid: btTheme.grid,
         crosshair: {
           mode: LightweightCharts.CrosshairMode.Normal,
-          vertLine: { color: 'rgba(56, 189, 248, 0.4)', width: 1, style: 2 },
-          horzLine: { color: 'rgba(56, 189, 248, 0.4)', width: 1, style: 2 },
+          vertLine: { color: btTheme.crosshairColor, width: 1, style: 2 },
+          horzLine: { color: btTheme.crosshairColor, width: 1, style: 2 },
         },
         rightPriceScale: {
-          borderColor: '#1f2b48',
+          ...btTheme.rightPriceScale,
           scaleMargins: { top: 0.08, bottom: 0.08 },
         },
         localization: IST_CHART_LOCALIZATION,
         timeScale: {
-          borderColor: '#1f2b48',
+          ...btTheme.timeScale,
           timeVisible: true,
           secondsVisible: false,
           tickMarkFormatter: formatIstTickMark,
@@ -14609,26 +15005,23 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (placeholder) placeholder.style.display = 'none';
 
     if (!_btEquityChart) {
+      const eqTheme = getChartThemeOptions('equity');
       _btEquityChart = LightweightCharts.createChart(container, {
         width: container.clientWidth || 1000,
         height: container.clientHeight || 200,
         layout: {
-          background: { type: 'solid', color: '#090d16' },
-          textColor: '#94a3b8',
+          ...eqTheme.layout,
           fontSize: 10,
           fontFamily: 'Inter, -apple-system, sans-serif',
         },
-        grid: {
-          vertLines: { color: 'rgba(255, 255, 255, 0.03)' },
-          horzLines: { color: 'rgba(255, 255, 255, 0.03)' },
-        },
+        grid: eqTheme.grid,
         rightPriceScale: {
-          borderColor: '#1f2b48',
+          ...eqTheme.rightPriceScale,
           scaleMargins: { top: 0.1, bottom: 0.1 },
         },
         localization: IST_CHART_LOCALIZATION,
         timeScale: {
-          borderColor: '#1f2b48',
+          ...eqTheme.timeScale,
           timeVisible: true,
           secondsVisible: false,
           tickMarkFormatter: formatIstTickMark,
@@ -14903,7 +15296,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (parts.length >= 3) {
         let bolded = '';
         for (let j = 0; j < parts.length; j++) {
-          bolded += (j % 2 === 1) ? '<strong style="color:#f8fafc;">' + parts[j] + '</strong>' : parts[j];
+          bolded += (j % 2 === 1) ? '<strong style="color: var(--text-primary);">' + parts[j] + '</strong>' : parts[j];
         }
         l = bolded;
       }
@@ -14951,7 +15344,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (data.status === 'ok' && data.reply) {
         _aiChatHistory.push({ role: 'assistant', content: data.reply });
         const aiDiv = document.createElement('div');
-        aiDiv.style.cssText = 'align-self: flex-start; background: #131d33; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px 10px 10px 2px; padding: 10px 12px; max-width: 90%; color: #cbd5e1; line-height: 1.45; word-break: break-word;';
+        aiDiv.style.cssText = 'align-self: flex-start; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px 10px 10px 2px; padding: 10px 12px; max-width: 90%; color: var(--text-primary); line-height: 1.45; word-break: break-word;';
         aiDiv.innerHTML = formatMarkdownText(data.reply);
         msgs.appendChild(aiDiv);
 
@@ -15503,6 +15896,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   // Poll chart sync telemetry every 10 seconds starting immediately
+  applyDashboardTheme(getDashboardTheme(), false);
   setInterval(updateLiveChartSyncBoxes, 10000);
   setTimeout(updateLiveChartSyncBoxes, 800);
 

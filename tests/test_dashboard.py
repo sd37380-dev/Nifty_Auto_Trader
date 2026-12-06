@@ -73,6 +73,15 @@ def test_dashboard_server_endpoints():
                 assert pat_id in content
             for tf in ["'1m'", "'3m'", "'5m'", "'15m'", "'30m'", "'1h'", "'4h'", "'1d'", "'1w'"]:
                 assert tf in content
+            for theme_token in [
+                "theme-toggle-btn",
+                'html[data-theme="light"]',
+                "toggleDashboardTheme",
+                "applyDashboardTheme",
+                "getChartThemeOptions",
+                "applyChartThemeToInstances",
+            ]:
+                assert theme_token in content
 
         # 2. Test JSON API endpoint
         url_api = "http://127.0.0.1:8899/api/data"
