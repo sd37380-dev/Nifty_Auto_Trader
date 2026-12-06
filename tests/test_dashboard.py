@@ -108,6 +108,13 @@ def test_dashboard_server_endpoints():
                 "toggleOiScaleBar",
                 "getChartOiStats",
                 "drawMaxOiWallLevel",
+                "strike-chart-builder-bar",
+                "chart-strike-select",
+                "chart-strike-input",
+                "btn-open-strike-chart",
+                "openCustomStrikeChart",
+                "openStrikeChartFromOc",
+                "openStrikeQuadPreset",
             ]:
                 assert theme_token in content
 
@@ -393,6 +400,23 @@ def test_dashboard_server_endpoints():
             assert tl_res["resolved_htf"] == "1h"
             assert tl_res["support_line"] is not None
             assert tl_res["prediction"]["support_next_1"] is not None
+
+        # 17. Test Option Strike Chart endpoint for NIFTY & BANKNIFTY strikes
+        for strike_sym, exp_under, exp_strike, exp_type in [
+            ("NIFTY_25800_CE", "NIFTY", 25800, "CE"),
+            ("BANKNIFTY%2053000%20PE", "BANKNIFTY", 53000, "PE"),
+        ]:
+            url_strike = f"http://127.0.0.1:8899/api/chart/candles?symbol={strike_sym}&interval=5m"
+            with urllib.request.urlopen(urllib.request.Request(url_strike), timeout=10.0) as res:
+                assert res.status == 200
+                st_res = json.loads(res.read().decode("utf-8"))
+                assert st_res["status"] == "ok"
+                assert st_res["is_option_strike"] is True
+                assert st_res["underlying"] == exp_under
+                assert st_res["strike"] == exp_strike
+                assert st_res["option_type"] == exp_type
+                assert len(st_res["candles"]) > 0
+                assert st_res["option_meta"]["ltp"] > 0
     finally:
         server.shutdown()
         server.server_close()
@@ -428,3 +452,19 @@ def test_dashboard_live_bias_states():
     ]
     res_bull = evaluate_pillar1_direction_bias(pdh, pdl, bull_bars, [], [], now_ts=t0 + 900)
     assert res_bull["bias"] == "BULLISH"
+
+
+def test_parse_option_strike_symbol():
+    from nifty_trader.market_data.option_chain_service import parse_option_strike_symbol
+
+    p1 = parse_option_strike_symbol("NIFTY 25800 CE")
+    assert p1 == {"underlying": "NIFTY", "strike": 25800, "option_type": "CE", "expiry": None, "canonical": "NIFTY_25800_CE"}
+
+    p2 = parse_option_strike_symbol("BANKNIFTY_53000_PE|2026-12-08")
+    assert p2 == {"underlying": "BANKNIFTY", "strike": 53000, "option_type": "PE", "expiry": "2026-12-08", "canonical": "BANKNIFTY_53000_PE"}
+
+    p3 = parse_option_strike_symbol("NIFTY25950PE")
+    assert p3["underlying"] == "NIFTY" and p3["strike"] == 25950 and p3["option_type"] == "PE"
+
+    assert parse_option_strike_symbol("NIFTY_FUT") is None
+    assert parse_option_strike_symbol("RELIANCE") is None

@@ -22,6 +22,7 @@ import logging
 import math
 import os
 from pathlib import Path
+import re
 import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -31,6 +32,31 @@ logger = logging.getLogger(__name__)
 
 # Indian Standard Time (UTC + 5:30)
 IST = timezone(timedelta(hours=5, minutes=30))
+
+_STRIKE_SYMBOL_RE = re.compile(
+    r"^\s*(?:NSE:|NFO:)?(BANKNIFTY|NIFTY)\s*[_\-\s]?\s*(\d{4,6})\s*[_\-\s]?\s*(CE|PE)(?:\s*(?:[|@]|\()\s*(\d{4}-\d{2}-\d{2})\s*\)?)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_option_strike_symbol(raw_symbol: str) -> Optional[Dict[str, Any]]:
+    """Parse an option strike symbol like 'NIFTY 25800 CE' or 'NIFTY_25800_CE|2026-12-08'."""
+    if not raw_symbol or not isinstance(raw_symbol, str):
+        return None
+    m = _STRIKE_SYMBOL_RE.match(raw_symbol.strip())
+    if not m:
+        return None
+    underlying = m.group(1).upper()
+    strike = int(m.group(2))
+    opt_type = m.group(3).upper()
+    expiry = m.group(4) or None
+    return {
+        "underlying": underlying,
+        "strike": strike,
+        "option_type": opt_type,
+        "expiry": expiry,
+        "canonical": f"{underlying}_{strike}_{opt_type}",
+    }
 
 
 class NSEOptionChainService:
@@ -389,25 +415,51 @@ class NSEOptionChainService:
         if not sec_id:
             return []
 
-        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "30m": "30", "60m": "60", "1h": "60"}
-        dhan_intv = intv_map.get(interval.lower(), "5")
+        intv_lower = (interval or "5m").lower().strip()
+        intv_map = {"1m": "1", "2m": "2", "3m": "1", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60", "4h": "60"}
+        is_weekly = intv_lower in ("1w", "1wk")
+        is_daily = intv_lower == "1d"
+        is_4h = intv_lower == "4h"
+        is_3m = intv_lower == "3m"
+
         now_dt = datetime.now()
-        from_dt = now_dt - timedelta(days=max(1, int(days)))
+        use_days = max(1, int(days))
+        if is_4h and use_days < 30:
+            use_days = 30
+        elif (is_daily or is_weekly) and use_days < 60:
+            use_days = 90
+        from_dt = now_dt - timedelta(days=use_days)
         headers = {
             "client-id": client_id,
             "access-token": access_token,
             "Content-Type": "application/json",
         }
-        payload = {
-            "securityId": sec_id,
-            "exchangeSegment": "NSE_FNO",
-            "instrument": "OPTIDX",
-            "interval": dhan_intv,
-            "fromDate": from_dt.strftime("%Y-%m-%d %H:%M:%S"),
-            "toDate": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
-        }
+
         try:
-            resp = self.client.post("https://api.dhan.co/v2/charts/intraday", headers=headers, json=payload, timeout=12.0)
+            if is_daily or is_weekly:
+                payload = {
+                    "securityId": sec_id,
+                    "exchangeSegment": "NSE_FNO",
+                    "instrument": "OPTIDX",
+                    "expiryCode": 0,
+                    "oi": True,
+                    "fromDate": from_dt.strftime("%Y-%m-%d"),
+                    "toDate": (now_dt + timedelta(days=1)).strftime("%Y-%m-%d"),
+                }
+                resp = self.client.post("https://api.dhan.co/v2/charts/historical", headers=headers, json=payload, timeout=12.0)
+            else:
+                dhan_intv = intv_map.get(intv_lower, "5")
+                payload = {
+                    "securityId": sec_id,
+                    "exchangeSegment": "NSE_FNO",
+                    "instrument": "OPTIDX",
+                    "interval": dhan_intv,
+                    "oi": True,
+                    "fromDate": from_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    "toDate": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                }
+                resp = self.client.post("https://api.dhan.co/v2/charts/intraday", headers=headers, json=payload, timeout=12.0)
+
             if resp.status_code == 200:
                 data = resp.json()
                 if "open" in data and len(data["open"]) > 0:
@@ -418,19 +470,237 @@ class NSEOptionChainService:
                     closes = data["close"]
                     vols = data.get("volume", [0] * len(opens))
                     ts = data.get("timestamp", [0] * len(opens))
-                    for o, h, l, c, v, t in zip(opens, highs, lows, closes, vols, ts):
+                    ois = data.get("open_interest", [0] * len(opens))
+                    if len(ois) < len(opens):
+                        ois = list(ois) + [0] * (len(opens) - len(ois))
+                    for o, h, l, c, v, t, oi_v in zip(opens, highs, lows, closes, vols, ts, ois):
                         candles.append({
                             "time": int(t),
-                            "open": round(float(o), 2),
-                            "high": round(float(h), 2),
-                            "low": round(float(l), 2),
-                            "close": round(float(c), 2),
-                            "volume": int(v),
+                            "open": round(max(0.05, float(o)), 2),
+                            "high": round(max(0.05, float(h)), 2),
+                            "low": round(max(0.05, float(l)), 2),
+                            "close": round(max(0.05, float(c)), 2),
+                            "volume": int(v or 0),
+                            "oi": int(float(oi_v or 0)),
                         })
+                    if candles and (is_3m or is_4h or is_weekly):
+                        from nifty_trader.market_data.dhan_futures_service import (
+                            resample_candles_to_minutes,
+                            resample_candles_to_4h,
+                            resample_daily_to_weekly,
+                        )
+                        if is_3m:
+                            candles = resample_candles_to_minutes(candles, bucket_minutes=3, align_ist_market=True)
+                        elif is_4h:
+                            candles = resample_candles_to_4h(candles, align_ist_market=True)
+                        elif is_weekly:
+                            candles = resample_daily_to_weekly(candles)
                     return candles
         except Exception as ex:
             logger.debug("Option intraday candle fetch error (%s %s %s): %s", sym, strike, opt_key, ex)
         return []
+
+    def get_option_strike_chart_candles(
+        self,
+        symbol: str,
+        strike: int,
+        option_type: str,
+        expiry: Optional[str] = None,
+        interval: str = "5m",
+        range_str: str = "5d",
+        spot_candles: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Return OHLCV candlesticks and live contract metadata for any NIFTY/BANKNIFTY strike.
+        Uses Dhan HQ OPTIDX intraday/historical candles first, with spot-anchored premium fallback.
+        """
+        sym = "BANKNIFTY" if "BANK" in str(symbol).upper() else "NIFTY"
+        strike_int = int(round(float(strike)))
+        opt_key = "PE" if str(option_type).upper().startswith("P") else "CE"
+
+        chain = None
+        try:
+            chain = self.get_option_chain(symbol=sym, expiry=expiry)
+        except Exception:
+            chain = None
+
+        used_expiry = (chain or {}).get("expiry") or expiry or ""
+        spot_price = float((chain or {}).get("spot_price") or (25800.0 if sym == "NIFTY" else 53500.0))
+
+        # Locate strike node in chain or direct snapshot
+        opt_node: Dict[str, Any] = {}
+        for row in (chain or {}).get("strikes", []):
+            if int(round(float(row.get("strike", 0) or 0))) == strike_int:
+                opt_node = row.get(opt_key.lower(), {}) or {}
+                break
+        if not opt_node:
+            try:
+                snap = self.get_option_strike_snapshot(sym, strike_int, opt_key, expiry=used_expiry or None)
+                if snap:
+                    opt_node = snap
+                    if snap.get("spot_price"):
+                        spot_price = float(snap["spot_price"])
+            except Exception:
+                pass
+
+        sec_id = str(opt_node.get("security_id") or "")
+        ltp = float(opt_node.get("ltp") or 0.0)
+        iv_pct = float(opt_node.get("iv") or (14.5 if sym == "NIFTY" else 16.5))
+        if iv_pct <= 0:
+            iv_pct = 14.5 if sym == "NIFTY" else 16.5
+
+        intrinsic = max(0.0, spot_price - strike_int) if opt_key == "CE" else max(0.0, strike_int - spot_price)
+        if ltp <= 0:
+            # Smooth baseline premium estimate if contract wasn't in focused 11-strike window
+            atm_time_val = (145.0 if sym == "NIFTY" else 340.0) * math.exp(-abs(spot_price - strike_int) / (280.0 if sym == "NIFTY" else 650.0))
+            ltp = round(max(1.0, intrinsic + atm_time_val), 2)
+
+        delta_val = opt_node.get("delta")
+        if delta_val is None or float(delta_val) == 0.0:
+            moneyness = (spot_price - strike_int) if opt_key == "CE" else (strike_int - spot_price)
+            scale = 220.0 if sym == "NIFTY" else 520.0
+            raw_abs_delta = 1.0 / (1.0 + math.exp(-moneyness / scale))
+            delta_val = round(raw_abs_delta if opt_key == "CE" else -raw_abs_delta, 3)
+        else:
+            delta_val = round(float(delta_val), 3)
+
+        days_map = {"1d": 1, "2d": 2, "5d": 5, "10d": 10, "15d": 15, "1mo": 30, "30d": 30, "3mo": 90, "1y": 365}
+        days_cnt = days_map.get(str(range_str or "5d").lower(), 5)
+
+        candles = self.fetch_option_intraday_candles(
+            symbol=sym,
+            strike=strike_int,
+            option_type=opt_key,
+            expiry=used_expiry or None,
+            interval=interval,
+            days=days_cnt,
+            security_id=sec_id or None,
+        )
+        source_label = "Dhan HQ OPTIDX (Live)"
+        dhan_live = bool(candles and len(candles) >= 3)
+
+        if not dhan_live:
+            source_label = "Option Premium Modeled (Spot-Anchored)"
+            base_candles = spot_candles or []
+            if not base_candles:
+                try:
+                    from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+                    dhan_fut_svc = get_dhan_futures_service()
+                    if dhan_fut_svc.is_configured:
+                        d_res = dhan_fut_svc.fetch_dhan_candles(sym, interval=interval, range_str=range_str)
+                        if d_res and d_res.get("candles"):
+                            base_candles = d_res["candles"]
+                except Exception:
+                    base_candles = []
+
+            if not base_candles:
+                # Deterministic intraday series ending near spot_price if offline
+                intv_sec_map = {"1m": 60, "2m": 120, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "60m": 3600, "4h": 14400, "1d": 86400, "1w": 604800, "1wk": 604800}
+                step_sec = intv_sec_map.get(interval.lower(), 300)
+                end_ts = int(datetime.now(IST).timestamp())
+                end_ts -= end_ts % max(60, step_sec)
+                n_bars = 80
+                amp = 45.0 if sym == "NIFTY" else 110.0
+                base_candles = []
+                cur = spot_price - amp * 0.25
+                for i in range(n_bars):
+                    t_bar = end_ts - (n_bars - 1 - i) * step_sec
+                    wave = math.sin(i * 0.24) * (amp * 0.35) + math.cos(i * 0.11) * (amp * 0.20)
+                    drift = (i / max(1, n_bars - 1)) * (spot_price - cur)
+                    bar_c = round(cur + drift + wave * (1.0 - (i / n_bars) * 0.7), 2)
+                    bar_o = base_candles[-1]["close"] if base_candles else round(bar_c - 6.0, 2)
+                    spread = max(5.0, abs(bar_c - bar_o) * 1.45 + (amp * 0.12))
+                    bar_h = round(max(bar_o, bar_c) + spread * 0.45, 2)
+                    bar_l = round(min(bar_o, bar_c) - spread * 0.45, 2)
+                    base_candles.append({
+                        "time": t_bar,
+                        "open": bar_o,
+                        "high": bar_h,
+                        "low": bar_l,
+                        "close": bar_c,
+                        "volume": int(18000 + 8000 * abs(math.sin(i * 0.4))),
+                    })
+                if base_candles:
+                    base_candles[-1]["close"] = round(spot_price, 2)
+                    base_candles[-1]["high"] = round(max(base_candles[-1]["high"], spot_price), 2)
+                    base_candles[-1]["low"] = round(min(base_candles[-1]["low"], spot_price), 2)
+
+            last_spot = float(base_candles[-1]["close"] or spot_price)
+            spot_scale = 260.0 if sym == "NIFTY" else 620.0
+            abs_delta = max(0.18, min(0.92, abs(float(delta_val))))
+
+            def _map_spot_to_opt(px: float) -> float:
+                diff = (px - last_spot) if opt_key == "CE" else (last_spot - px)
+                gamma_boost = 0.5 * (diff / spot_scale) * abs(diff) * 0.15
+                raw_p = ltp + diff * abs_delta + gamma_boost
+                return round(max(0.5, raw_p), 2)
+
+            candles = []
+            base_opt_vol = max(2500, int((opt_node.get("volume") or 120000) / max(1, len(base_candles))))
+            for i, bc in enumerate(base_candles):
+                po = _map_spot_to_opt(float(bc["open"]))
+                pc = _map_spot_to_opt(float(bc["close"]))
+                if opt_key == "CE":
+                    ph = _map_spot_to_opt(float(bc["high"]))
+                    pl = _map_spot_to_opt(float(bc["low"]))
+                else:
+                    ph = _map_spot_to_opt(float(bc["low"]))
+                    pl = _map_spot_to_opt(float(bc["high"]))
+                ph = round(max(po, pc, ph), 2)
+                pl = round(max(0.05, min(po, pc, pl)), 2)
+                candles.append({
+                    "time": int(bc["time"]),
+                    "open": po,
+                    "high": ph,
+                    "low": pl,
+                    "close": pc,
+                    "volume": int(bc.get("volume") or base_opt_vol),
+                })
+            if candles:
+                candles[-1]["close"] = round(max(0.05, ltp), 2)
+                candles[-1]["high"] = round(max(candles[-1]["high"], candles[-1]["close"]), 2)
+                candles[-1]["low"] = round(min(candles[-1]["low"], candles[-1]["close"]), 2)
+
+        volumes = [
+            {
+                "time": c["time"],
+                "value": int(c.get("volume") or 0),
+                "color": "rgba(16, 185, 129, 0.45)" if c["close"] >= c["open"] else "rgba(239, 68, 68, 0.45)",
+            }
+            for c in candles
+        ]
+        prev_close = candles[0]["open"] if candles else round(ltp, 2)
+        last_close = candles[-1]["close"] if candles else round(ltp, 2)
+
+        return {
+            "status": "ok",
+            "symbol": f"{sym}_{strike_int}_{opt_key}",
+            "display_name": f"{sym} {strike_int} {opt_key}",
+            "is_option_strike": True,
+            "underlying": sym,
+            "strike": strike_int,
+            "option_type": opt_key,
+            "expiry": used_expiry,
+            "interval": interval,
+            "range": range_str,
+            "currency": "INR",
+            "source": source_label,
+            "dhan_connected": dhan_live,
+            "option_meta": {
+                "ltp": round(ltp, 2),
+                "oi": int(opt_node.get("oi") or 0),
+                "oi_change": int(opt_node.get("change_in_oi") or 0),
+                "iv": round(iv_pct, 2),
+                "delta": delta_val,
+                "volume": int(opt_node.get("volume") or 0),
+                "spot_price": round(spot_price, 2),
+                "security_id": sec_id,
+            },
+            "candles": candles,
+            "volumes": volumes,
+            "regularMarketPrice": last_close,
+            "previousClose": prev_close,
+        }
 
     @staticmethod
     def _compute_max_pain_and_walls(

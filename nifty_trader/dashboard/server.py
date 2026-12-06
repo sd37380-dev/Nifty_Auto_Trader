@@ -2467,6 +2467,42 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <!-- Strike Chart Builder Bar: Open any CE/PE Strike Chart on demand -->
+    <div id="strike-chart-builder-bar" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; background: rgba(15, 23, 42, 0.9); padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(56, 189, 248, 0.25); flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <span style="font-size: 0.72rem; font-weight: 800; color: #38bdf8; white-space: nowrap;">🎯 STRIKE CHART:</span>
+        <select id="chart-strike-underlying" onchange="onStrikeBuilderUnderlyingChange(this.value)" style="background: #1e293b; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Select Index for Option Strike Chart">
+          <option value="NIFTY" selected>NIFTY</option>
+          <option value="BANKNIFTY">BANKNIFTY</option>
+        </select>
+        <select id="chart-strike-select" onchange="onStrikeDropdownSelect(this.value)" style="background: #1e293b; color: #e2e8f0; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer; min-width: 140px;" title="Pick live Option Chain Strike (or type any strike on the right)">
+          <option value="">Loading strikes...</option>
+        </select>
+        <input type="number" id="chart-strike-input" step="50" min="1000" max="200000" placeholder="Strike e.g. 25800" onkeydown="if(event.key==='Enter')openCustomStrikeChart()" style="width: 105px; background: var(--bg-card); color: var(--text-primary); border: 1px solid #38bdf8; border-radius: 4px; padding: 3px 6px; font-size: 0.74rem; font-weight: 700;" title="Type any exact Strike Price as per requirement and press Enter">
+        <select id="chart-strike-type-select" style="background: #1e293b; color: #fbbf24; border: 1px solid #f59e0b; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 800; cursor: pointer;" title="Option Type: CE (Call) or PE (Put)">
+          <option value="CE" selected>📗 CE (Call)</option>
+          <option value="PE">📕 PE (Put)</option>
+        </select>
+        <select id="chart-strike-expiry-select" style="background: #1e293b; color: #cbd5e1; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Select Option Expiry">
+          <option value="">Nearest Expiry</option>
+        </select>
+      </div>
+      <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+        <button type="button" id="btn-open-strike-chart" onclick="openCustomStrikeChart()" class="btn" style="background: #0284c7; color: #ffffff; border: 1px solid #38bdf8; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open Candlestick Chart for selected Strike + Expiry">
+          📈 Open Strike Chart
+        </button>
+        <button type="button" onclick="openQuickStrikeSide('CE')" class="btn" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; padding: 3px 8px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open Call (CE) Chart for this Strike">
+          📗 CE Chart
+        </button>
+        <button type="button" onclick="openQuickStrikeSide('PE')" class="btn" style="background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid #ef4444; padding: 3px 8px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open Put (PE) Chart for this Strike">
+          📕 PE Chart
+        </button>
+        <button type="button" onclick="openStrikeQuadPreset()" class="btn" style="background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid #a855f7; padding: 3px 8px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open 4-Chart Grid: Spot + Futures + Selected Strike CE + Selected Strike PE">
+          🪟 4-View (Spot+Fut+CE+PE)
+        </button>
+      </div>
+    </div>
+
     <!-- Contributor Quick-Picks Strip -->
     <div id="chart-contributor-pills-bar" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; background: rgba(15, 23, 42, 0.9); padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.08); flex-wrap: nowrap; overflow-x: auto;">
       <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
@@ -7231,6 +7267,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         window._chartOiCache[cacheKey] = data.chain;
         window._chartOiFetchTs[cacheKey] = Date.now();
         renderOptionChain(data.chain);
+        if (typeof populateStrikeBuilderFromChain === 'function') populateStrikeBuilderFromChain(data.chain);
         if (typeof updateOiWallLegendPill === 'function') updateOiWallLegendPill();
         if (typeof renderCustomZones === 'function') setTimeout(renderCustomZones, 20);
         if (badge) badge.innerText = data.chain.data_source || 'LIVE NSE FEED';
@@ -7545,11 +7582,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       return `
         <tr class="${rowClass}">
-          <!-- CE Direct Buy / Sell Actions -->
+          <!-- CE Direct Buy / Sell / Chart Actions -->
           <td class="${ceItmClass}" style="border-right: 1px solid var(--border); white-space: nowrap;">
             <div style="display: flex; gap: 4px; justify-content: center;">
               <button onclick="openOptionTradeModal(${strike}, 'CE', ${ce.ltp}, 'BUY')" class="oc-btn-buy" title="Direct BUY ${chain.symbol} ${strike} CE">BUY</button>
               <button onclick="openOptionTradeModal(${strike}, 'CE', ${ce.ltp}, 'SELL')" class="oc-btn-sell" title="Direct SELL ${chain.symbol} ${strike} CE">SELL</button>
+              <button onclick="openStrikeChartFromOc('${chain.symbol || 'NIFTY'}', ${strike}, 'CE', '${chain.expiry || ''}')" class="btn" style="background: rgba(56, 189, 248, 0.18); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); padding: 2px 6px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open ${chain.symbol} ${strike} CE Candlestick Chart">📈</button>
             </div>
           </td>
           <!-- CE OI Buildup -->
@@ -7594,11 +7632,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <td class="${peItmClass}" style="white-space: nowrap;">${getOiVelocityBadge(strike, 'PE', pe.oi, pe.change_in_oi)}</td>
           <!-- PE OI Buildup -->
           <td class="${peItmClass}" style="min-width: 95px; white-space: nowrap;">${getBuildupBadge(pe, 'PE')}</td>
-          <!-- PE Direct Buy / Sell Actions -->
+          <!-- PE Direct Buy / Sell / Chart Actions -->
           <td class="${peItmClass}" style="border-left: 1px solid var(--border); white-space: nowrap;">
             <div style="display: flex; gap: 4px; justify-content: center;">
               <button onclick="openOptionTradeModal(${strike}, 'PE', ${pe.ltp}, 'BUY')" class="oc-btn-buy" title="Direct BUY ${chain.symbol} ${strike} PE">BUY</button>
               <button onclick="openOptionTradeModal(${strike}, 'PE', ${pe.ltp}, 'SELL')" class="oc-btn-sell" title="Direct SELL ${chain.symbol} ${strike} PE">SELL</button>
+              <button onclick="openStrikeChartFromOc('${chain.symbol || 'NIFTY'}', ${strike}, 'PE', '${chain.expiry || ''}')" class="btn" style="background: rgba(56, 189, 248, 0.18); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); padding: 2px 6px; font-size: 0.70rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Open ${chain.symbol} ${strike} PE Candlestick Chart">📈</button>
             </div>
           </td>
         </tr>
@@ -12006,6 +12045,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (data && data.status === 'ok' && data.chain) {
           window._chartOiCache[ocSym] = data.chain;
           window._chartOiFetchTs[ocSym] = Date.now();
+          if (typeof populateStrikeBuilderFromChain === 'function') populateStrikeBuilderFromChain(data.chain);
           updateOiWallLegendPill();
           if (typeof renderCustomZones === 'function') setTimeout(renderCustomZones, 20);
         }
@@ -14028,7 +14068,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const changeEl = document.getElementById('nc-price-change');
 
       if (titleEl) {
-        if (data.basis && data.basis.basis_pts !== undefined) {
+        if (data.is_option_strike && data.option_meta) {
+          const om = data.option_meta;
+          const optBadgeCol = data.option_type === 'PE' ? '#ef4444' : '#10b981';
+          const expTxt = data.expiry ? ` | Exp: ${data.expiry}` : '';
+          const oiTxt = om.oi ? ` | OI: ${formatDhanOi(om.oi)}` : '';
+          const ivTxt = om.iv ? ` | IV: ${Number(om.iv).toFixed(1)}%` : '';
+          const dTxt = (om.delta !== undefined && om.delta !== null) ? ` | Δ: ${Number(om.delta).toFixed(2)}` : '';
+          const srcTxt = data.dhan_connected ? '🟢 Dhan OPTIDX Live' : '🟡 Modeled Option Premium';
+          titleEl.innerHTML = `🎯 ${data.display_name || data.symbol} <span style="font-size:0.73rem; padding: 2px 7px; border-radius: 4px; background: rgba(0,0,0,0.45); border: 1px solid ${optBadgeCol}; color: ${optBadgeCol}; font-weight:800; margin-left:6px;">Spot: ₹${Number(om.spot_price || 0).toLocaleString('en-IN')}${expTxt}${oiTxt}${ivTxt}${dTxt} | ${srcTxt}</span>`;
+        } else if (data.basis && data.basis.basis_pts !== undefined) {
           const b = data.basis;
           const bSign = b.basis_pts >= 0 ? '+' : '';
           const bColor = b.basis_pts >= 0 ? '#10b981' : '#f59e0b';
@@ -15666,6 +15715,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (overlay) overlay.style.display = 'flex';
     loadDrawingsFromStorage(_lwSymbol);
     ensureChartOiData(_lwSymbol, false);
+    const parsedStrike = parseOptionStrikeSymbolJS(_lwSymbol);
+    if (parsedStrike) {
+      syncStrikeBuilderControls(parsedStrike.underlying, parsedStrike.strike, parsedStrike.optionType, parsedStrike.expiry);
+    } else if (_lwSymbol && (_lwSymbol.includes('BANK') || _lwSymbol === 'NIFTY' || _lwSymbol === 'NIFTY_FUT')) {
+      const targetUnder = _lwSymbol.includes('BANK') ? 'BANKNIFTY' : 'NIFTY';
+      const uSel = document.getElementById('chart-strike-underlying');
+      if (uSel && uSel.value !== targetUnder) {
+        uSel.value = targetUnder;
+        onStrikeBuilderUnderlyingChange(targetUnder, true);
+      }
+    }
     autoSaveChartWorkspace();
     fetchNativeCandles();
   }
@@ -15761,6 +15821,196 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (!input || !input.value.trim()) return;
     const sym = input.value.trim().toUpperCase();
     onSymbolDropdownChange(sym);
+  }
+
+  function parseOptionStrikeSymbolJS(sym) {
+    if (!sym || typeof sym !== 'string') return null;
+    const m = sym.trim().match(/^(?:NSE:|NFO:)?(BANKNIFTY|NIFTY)\\s*[_\\-\\s]?\\s*(\\d{4,6})\\s*[_\\-\\s]?\\s*(CE|PE)(?:\\s*(?:[|@]|\\()\\s*(\\d{4}-\\d{2}-\\d{2})\\s*\\)?)?$/i);
+    if (!m) return null;
+    return {
+      underlying: m[1].toUpperCase(),
+      strike: parseInt(m[2], 10),
+      optionType: m[3].toUpperCase(),
+      expiry: m[4] || '',
+      canonical: `${m[1].toUpperCase()}_${parseInt(m[2], 10)}_${m[3].toUpperCase()}`,
+    };
+  }
+
+  function syncStrikeBuilderControls(underlying, strike, optType, expiry) {
+    const uSel = document.getElementById('chart-strike-underlying');
+    const sSel = document.getElementById('chart-strike-select');
+    const sInp = document.getElementById('chart-strike-input');
+    const tSel = document.getElementById('chart-strike-type-select');
+    const eSel = document.getElementById('chart-strike-expiry-select');
+    if (uSel && underlying) {
+      uSel.value = underlying;
+      if (sInp) sInp.step = underlying === 'BANKNIFTY' ? '100' : '50';
+    }
+    if (sInp && strike) sInp.value = String(strike);
+    if (tSel && optType) tSel.value = optType;
+    if (sSel && strike) {
+      let found = false;
+      for (let i = 0; i < sSel.options.length; i++) {
+        if (String(sSel.options[i].value) === String(strike)) {
+          sSel.value = String(strike);
+          found = true;
+          break;
+        }
+      }
+      if (!found && strike) {
+        const opt = document.createElement('option');
+        opt.value = String(strike);
+        opt.text = `${strike} (Custom)`;
+        sSel.appendChild(opt);
+        sSel.value = String(strike);
+      }
+    }
+    if (eSel && expiry) {
+      for (let i = 0; i < eSel.options.length; i++) {
+        if (String(eSel.options[i].value) === String(expiry)) {
+          eSel.value = String(expiry);
+          break;
+        }
+      }
+    }
+  }
+
+  function populateStrikeBuilderFromChain(chain) {
+    if (!chain || !Array.isArray(chain.strikes) || chain.strikes.length === 0) return;
+    const uSel = document.getElementById('chart-strike-underlying');
+    const chainSym = (chain.symbol && String(chain.symbol).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
+    if (uSel && uSel.value !== chainSym) return;
+
+    const sSel = document.getElementById('chart-strike-select');
+    const sInp = document.getElementById('chart-strike-input');
+    const eSel = document.getElementById('chart-strike-expiry-select');
+    if (sInp) sInp.step = chainSym === 'BANKNIFTY' ? '100' : '50';
+
+    const prevStrike = sInp && sInp.value ? String(sInp.value) : (sSel ? String(sSel.value) : '');
+    if (sSel) {
+      sSel.innerHTML = chain.strikes.map(r => {
+        const k = r.strike;
+        const ceLtp = (r.ce && r.ce.ltp != null) ? Number(r.ce.ltp).toFixed(1) : '--';
+        const peLtp = (r.pe && r.pe.ltp != null) ? Number(r.pe.ltp).toFixed(1) : '--';
+        const atmTag = r.is_atm ? '⚡ ' : '';
+        return `<option value="${k}" ${r.is_atm && !prevStrike ? 'selected' : ''}>${atmTag}${k} (CE ₹${ceLtp} | PE ₹${peLtp})</option>`;
+      }).join('');
+      const targetVal = prevStrike || (chain.atm_strike ? String(chain.atm_strike) : String(chain.strikes[0].strike));
+      for (let i = 0; i < sSel.options.length; i++) {
+        if (String(sSel.options[i].value) === targetVal) {
+          sSel.value = targetVal;
+          break;
+        }
+      }
+      if (sInp && !sInp.value) sInp.value = targetVal;
+    }
+
+    if (eSel && Array.isArray(chain.expiry_dates) && chain.expiry_dates.length > 0) {
+      const curExp = eSel.value || chain.expiry || chain.expiry_dates[0];
+      eSel.innerHTML = chain.expiry_dates.map((exp, idx) => {
+        const tag = idx === 0 ? 'W1' : `W${idx + 1}`;
+        return `<option value="${exp}" ${exp === curExp ? 'selected' : ''}>${exp} (${tag})</option>`;
+      }).join('');
+    }
+  }
+
+  async function onStrikeBuilderUnderlyingChange(underlying, silentOnly = false) {
+    const u = String(underlying || 'NIFTY').toUpperCase();
+    const sInp = document.getElementById('chart-strike-input');
+    if (sInp) {
+      sInp.step = u === 'BANKNIFTY' ? '100' : '50';
+      if (!silentOnly) sInp.value = '';
+    }
+    const cache = window._chartOiCache || {};
+    if (cache[u]) {
+      populateStrikeBuilderFromChain(cache[u]);
+      return;
+    }
+    const chain = await ensureChartOiData(u, false);
+    if (chain) populateStrikeBuilderFromChain(chain);
+  }
+
+  function onStrikeDropdownSelect(val) {
+    const sInp = document.getElementById('chart-strike-input');
+    if (sInp && val) sInp.value = String(val);
+  }
+
+  function buildStrikeChartSymbolString(optTypeOverride) {
+    const uSel = document.getElementById('chart-strike-underlying');
+    const sSel = document.getElementById('chart-strike-select');
+    const sInp = document.getElementById('chart-strike-input');
+    const tSel = document.getElementById('chart-strike-type-select');
+    const eSel = document.getElementById('chart-strike-expiry-select');
+
+    const underlying = (uSel ? uSel.value : 'NIFTY').toUpperCase();
+    let strikeVal = sInp && sInp.value ? parseInt(sInp.value, 10) : (sSel && sSel.value ? parseInt(sSel.value, 10) : NaN);
+    if (!Number.isFinite(strikeVal) || strikeVal <= 0) {
+      const stats = getChartOiStats(underlying);
+      if (stats && stats.spotPrice) {
+        const step = underlying === 'BANKNIFTY' ? 100 : 50;
+        strikeVal = Math.round(stats.spotPrice / step) * step;
+      } else {
+        strikeVal = underlying === 'BANKNIFTY' ? 53500 : 25800;
+      }
+      if (sInp) sInp.value = String(strikeVal);
+    }
+    const optType = (optTypeOverride || (tSel ? tSel.value : 'CE')).toUpperCase();
+    if (tSel && optTypeOverride) tSel.value = optType;
+    const expiry = eSel && eSel.value ? eSel.value : '';
+    return expiry ? `${underlying}_${strikeVal}_${optType}|${expiry}` : `${underlying}_${strikeVal}_${optType}`;
+  }
+
+  function openCustomStrikeChart(optTypeOverride) {
+    const symStr = buildStrikeChartSymbolString(optTypeOverride);
+    if (_currentLayoutView !== 'single') setChartLayoutView('single');
+    onSymbolDropdownChange(symStr);
+    if (typeof showGotoToast === 'function') {
+      showGotoToast(`🎯 Strike Chart Opened: ${symStr.replace(/_/g, ' ').replace('|', ' • Exp ')}`);
+    }
+  }
+
+  function openQuickStrikeSide(optType) {
+    openCustomStrikeChart(optType);
+  }
+
+  function openStrikeChartFromOc(sym, strike, optType, expiry) {
+    const underlying = (sym && String(sym).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
+    syncStrikeBuilderControls(underlying, strike, optType, expiry || '');
+    const symStr = expiry ? `${underlying}_${strike}_${optType}|${expiry}` : `${underlying}_${strike}_${optType}`;
+    if (typeof switchTab === 'function') {
+      switchTab('tab-charts', document.getElementById('nav-btn-charts'));
+    }
+    setChartLayoutView('single');
+    onSymbolDropdownChange(symStr);
+    if (typeof showGotoToast === 'function') {
+      showGotoToast(`🎯 Opened Strike Chart: ${underlying} ${strike} ${optType}${expiry ? ' (' + expiry + ')' : ''}`);
+    }
+  }
+
+  function openStrikeQuadPreset() {
+    const uSel = document.getElementById('chart-strike-underlying');
+    const sInp = document.getElementById('chart-strike-input');
+    const sSel = document.getElementById('chart-strike-select');
+    const eSel = document.getElementById('chart-strike-expiry-select');
+    const underlying = (uSel ? uSel.value : 'NIFTY').toUpperCase();
+    let strikeVal = sInp && sInp.value ? parseInt(sInp.value, 10) : (sSel && sSel.value ? parseInt(sSel.value, 10) : (underlying === 'BANKNIFTY' ? 53500 : 25800));
+    const expiry = eSel && eSel.value ? eSel.value : '';
+    const expSuf = expiry ? `|${expiry}` : '';
+    _quadSymbols = [
+      underlying,
+      `${underlying}_FUT`,
+      `${underlying}_${strikeVal}_CE${expSuf}`,
+      `${underlying}_${strikeVal}_PE${expSuf}`,
+    ];
+    setChartLayoutView('quad');
+    syncQuadButtonsUI();
+    for (let i = 0; i < 4; i++) {
+      fetchQuadCandles(i);
+    }
+    autoSaveChartWorkspace();
+    if (typeof showGotoToast === 'function') {
+      showGotoToast(`🪟 Quad Strike View: ${underlying} Spot + Fut + ${strikeVal} CE + ${strikeVal} PE`);
+    }
   }
 
   function setChartLayoutView(view) {
@@ -15947,7 +16197,23 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function syncQuadButtonsUI() {
     for (let i = 0; i < 4; i++) {
       const symSel = document.getElementById(`quad-symbol-${i}`);
-      if (symSel && _quadSymbols[i]) symSel.value = _quadSymbols[i];
+      if (symSel && _quadSymbols[i]) {
+        const target = _quadSymbols[i];
+        let hasOpt = false;
+        for (let k = 0; k < symSel.options.length; k++) {
+          if (symSel.options[k].value === target) {
+            hasOpt = true;
+            break;
+          }
+        }
+        if (!hasOpt) {
+          const opt = document.createElement('option');
+          opt.value = target;
+          opt.text = `🎯 ${target.replace(/_/g, ' ').replace('|', ' ')}`;
+          symSel.appendChild(opt);
+        }
+        symSel.value = target;
+      }
       const targetIntv = _quadIntervals[i] || '5m';
       document.querySelectorAll(`.quad-tf-btn-${i}`).forEach(b => {
         const oc = b.getAttribute('onclick') || '';
@@ -19340,6 +19606,32 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                         rng = "2y"
                     elif intv in {"1w", "1wk"}:
                         rng = "5y"
+
+                # Check if requested symbol is an Option Strike (e.g. NIFTY_25800_CE or NIFTY 25800 CE)
+                from nifty_trader.market_data.option_chain_service import (
+                    get_option_chain_service,
+                    parse_option_strike_symbol,
+                )
+                opt_parsed = parse_option_strike_symbol(sym)
+                if opt_parsed:
+                    ocs = get_option_chain_service()
+                    opt_expiry = params.get("expiry", [None])[0] or opt_parsed.get("expiry")
+                    if opt_expiry in ("", "undefined", "null", "None"):
+                        opt_expiry = None
+                    opt_payload = ocs.get_option_strike_chart_candles(
+                        symbol=opt_parsed["underlying"],
+                        strike=opt_parsed["strike"],
+                        option_type=opt_parsed["option_type"],
+                        expiry=opt_expiry,
+                        interval=intv,
+                        range_str=rng,
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    self.wfile.write(json.dumps(opt_payload).encode("utf-8"))
+                    return
 
                 # Check if requested symbol is a Future (Dhan Futures Sync)
                 from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
