@@ -28,6 +28,7 @@ from nifty_trader.features.cpr_levels import (
     resolve_cpr_period,
 )
 from nifty_trader.features.chart_layouts import ChartLayoutStore
+from nifty_trader.features.dow_theory import analyze_dow_theory, detect_swing_points
 
 __all__ = [
     "FeatureModule",
@@ -50,4 +51,6 @@ __all__ = [
     "calculate_cpr_with_levels",
     "resolve_cpr_period",
     "ChartLayoutStore",
+    "analyze_dow_theory",
+    "detect_swing_points",
 ]

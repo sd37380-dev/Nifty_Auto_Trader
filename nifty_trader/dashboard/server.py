@@ -1115,6 +1115,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   html[data-theme="light"] #chart-candle-pattern-panel,
   html[data-theme="light"] #chart-cpr-levels-panel,
   html[data-theme="light"] #chart-layouts-panel,
+  html[data-theme="light"] #chart-dow-panel,
   html[data-theme="light"] #chart-replay-panel,
   html[data-theme="light"] #chart-trade-setup-panel,
   html[data-theme="light"] #chart-drawing-panel,
@@ -2647,6 +2648,26 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Next TC, P, BC, R1/S1</span>
               </label>
 
+              <!-- Dow Theory Market Structure -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-dow" checked onchange="toggleIndicator('dow')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #e879f9;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #e879f9;">🏛️ Dow Theory Structure</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">HH, HL, LH, LL + ZigZag</span>
+              </label>
+
+              <!-- Dow Theory Next Move Predict Add-On -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-dowpredict" checked onchange="toggleIndicator('dowpredict')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #14b8a6;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #2dd4bf;">🎯 Dow Next Move Predict</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Trigger, T1/T2, Pullback, Flip</span>
+              </label>
+
               <!-- Section: Trend, Volume & Momentum -->
               <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 5px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">⚡ Trend, Volume &amp; Momentum</div>
 
@@ -2805,6 +2826,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-next-cpr" onclick="toggleNextCprSwitch()" style="background: rgba(245, 158, 11, 0.22); color: #fbbf24; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #f59e0b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Draw Next-Day (Developing/Projected) CPR lines on chart">
           <span>🔮 Next CPR</span>
           <span id="nc-nextcpr-status-badge" style="background: rgba(245, 158, 11, 0.25); color: #fbbf24; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <button type="button" class="btn" id="btn-toggle-dow" onclick="toggleDowSwitch()" style="background: rgba(217, 70, 239, 0.22); color: #f0abfc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #d946ef; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Dow Theory Market Structure (HH/HL/LH/LL ZigZag &amp; Trend)">
+          <span>🏛️ Dow</span>
+          <span id="nc-dow-status-badge" style="background: rgba(217, 70, 239, 0.25); color: #f0abfc; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <button type="button" class="btn" id="btn-toggle-dowpredict" onclick="toggleDowPredictSwitch()" style="background: rgba(20, 184, 166, 0.22); color: #2dd4bf; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #14b8a6; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Dow Theory Add-On: Next Move Predict Levels (Pullback, Trigger, T1/T2, Flip)">
+          <span>🎯 Predict</span>
+          <span id="nc-dowpredict-status-badge" style="background: rgba(20, 184, 166, 0.25); color: #2dd4bf; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <button type="button" class="btn" id="btn-toggle-dow-panel" onclick="toggleDowPanel()" style="background: #1e293b; color: #f0abfc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #c026d3; cursor: pointer;" title="Open Dow Theory &amp; Next Move Prediction Studio">
+          📐 Dow Studio ▼
         </button>
         <button type="button" class="btn" id="btn-broker-connect" onclick="openBrokerModal()" style="background: #1e1b4b; color: #a5b4fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6366f1; cursor: pointer;" title="Broker Live / Paper Mode Settings">
           🏦 Broker
@@ -3103,6 +3135,46 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <!-- Collapsible Dow Theory & Next Move Prediction Studio -->
+    <div id="chart-dow-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.96); padding: 12px; border-radius: 6px; border: 1px solid #d946ef; box-shadow: 0 4px 18px rgba(217, 70, 239, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; font-weight: 800; color: #f0abfc;">🏛️ Dow Theory Structure &amp; Next Move Predictor</span>
+          <span class="badge badge-blue" id="dow-panel-trend-badge" style="font-size: 0.68rem;">ANALYZING...</span>
+          <span class="badge badge-yellow" id="dow-panel-vol-badge" style="font-size: 0.68rem;">VOL: --</span>
+          <span class="badge badge-green" id="dow-panel-conf-badge" style="font-size: 0.68rem;">CONF: --%</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
+          <span style="color: var(--text-secondary); font-weight: 700;">Pivot Sensitivity:</span>
+          <select id="dow-pivot-len-select" onchange="onDowPivotLenChange(this.value)" style="background: var(--bg-surface); color: #f0abfc; border: 1px solid #d946ef; border-radius: 4px; padding: 2px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;">
+            <option value="2">Fast (2-Bar)</option>
+            <option value="3" selected>Standard (3-Bar)</option>
+            <option value="5">Major (5-Bar)</option>
+          </select>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#2dd4bf; cursor:pointer;">
+            <input type="checkbox" id="dow-panel-predict-chk" checked onchange="toggleDowPredictSwitch(this.checked)">
+            <span>🎯 Show Next Move Predict Levels</span>
+          </label>
+          <button type="button" onclick="toggleDowPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+
+      <div id="dow-panel-summary-banner" style="background: rgba(20, 184, 166, 0.10); border: 1px solid rgba(45, 212, 191, 0.35); border-left: 3px solid #14b8a6; border-radius: 5px; padding: 7px 10px; font-size: 0.74rem; color: var(--text-primary); font-weight: 600; margin-bottom: 10px;">
+        Scanning Dow Theory swing structure...
+      </div>
+
+      <div id="dow-predict-levels-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; font-size: 0.72rem; margin-bottom: 8px;">
+        <span style="color: var(--text-secondary); font-style: italic;">Computing Next Move levels...</span>
+      </div>
+
+      <div style="border-top: 1px solid var(--border); padding-top: 7px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.70rem;">
+        <span style="font-weight: 800; color: #f0abfc;">📐 Recent Swings:</span>
+        <div id="dow-swings-trail" style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
+          <span style="color: var(--text-secondary); font-style: italic;">Waiting for swings...</span>
+        </div>
+      </div>
+    </div>
+
   <!-- Dedicated Candle Bar Replay Control Bar -->
   <div id="chart-replay-panel" style="display: none; margin-top: 8px; margin-bottom: 8px; background: linear-gradient(135deg, rgba(15, 23, 42, 0.98) 0%, rgba(30, 41, 59, 0.95) 100%); padding: 10px 14px; border-radius: 6px; border: 1px solid #f59e0b; box-shadow: 0 4px 20px rgba(245, 158, 11, 0.2);">
     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
@@ -3291,6 +3363,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </span>
         <span id="nc-candle-pattern-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(8, 145, 178, 0.25); border: 1px solid rgba(34, 211, 238, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-candle-pattern-text" style="color: #67e8f9;">🕯️ Candle ID: Scanning...</span>
+        </span>
+        <span id="nc-dow-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(162, 28, 175, 0.22); border: 1px solid rgba(232, 121, 249, 0.45); font-size: 0.70rem; font-weight: 700;">
+          <span id="nc-dow-text" style="color: #f0abfc;">🏛️ DOW: Scanning...</span>
         </span>
         <span id="nc-legend-atr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ATR(14): <b id="nc-atr-legend" style="color: #f43f5e;">--</b></span>
         <span id="nc-legend-cpr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">CPR: <b id="nc-cpr-legend" style="color: #38bdf8;">--</b></span>
@@ -7621,6 +7696,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _quadVolumeSeries = [null, null, null, null];
   let _quadCprSeries = [null, null, null, null];
   let _quadCprNextPriceLines = [[], [], [], []];
+  let _quadDowZigzagSeries = [null, null, null, null];
+  let _quadDowPredictLines = [[], [], [], []];
   let _quadCandles = [null, null, null, null];
   let _quadSymbols = ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'];
   let _quadIntervals = ['5m', '5m', '5m', '5m'];
@@ -7677,6 +7754,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _cprShowQuad = true;
   let _cachedCprData = null;
   let _lwCprNextPriceLines = [];
+
+  // Dow Theory Structure & Next Move Predict Add-On
+  let _lwDowZigzagSeries = null;
+  let _dowEnabled = true;
+  let _dowPredictEnabled = true;
+  let _dowPivotLen = 3;
+  let _cachedDowData = null;
+  let _lwDowPredictPriceLines = [];
 
   // Supertrend (ST Point)
   let _lwSupertrendBullSeries = null;
@@ -8592,6 +8677,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _candlePatternByTime = new Map();
     }
 
+    if (_dowEnabled && _cachedDowData && Array.isArray(_cachedDowData.swings)) {
+      merged = merged.concat(buildDowSwingMarkers(_cachedDowData.swings));
+    }
+
     merged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
     _lwCandleSeries.setMarkers(merged);
     renderCandlePatternHits();
@@ -9084,6 +9173,276 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     };
   }
 
+  // --- Dow Theory Market Structure & Next Move Predict Engine ---
+  function detectDowSwingPoints(candles, leftBars = 3, rightBars = 3) {
+    const n = candles ? candles.length : 0;
+    if (n < leftBars + rightBars + 1) return [];
+    const raw = [];
+    for (let i = leftBars; i < n - rightBars; i++) {
+      const hi = Number(candles[i].high);
+      const lo = Number(candles[i].low);
+      let isSh = true;
+      for (let j = i - leftBars; j <= i + rightBars; j++) {
+        if (j === i) continue;
+        const oh = Number(candles[j].high);
+        if ((j < i && oh > hi) || (j > i && oh >= hi)) { isSh = false; break; }
+      }
+      let isSl = true;
+      for (let j = i - leftBars; j <= i + rightBars; j++) {
+        if (j === i) continue;
+        const ol = Number(candles[j].low);
+        if ((j < i && ol < lo) || (j > i && ol <= lo)) { isSl = false; break; }
+      }
+      if (isSh) {
+        raw.push({
+          index: i,
+          time: candles[i].time,
+          unixSec: getUnixSec(candles[i].time),
+          kind: 'HIGH',
+          price: Math.round(hi * 100) / 100,
+          volume: Number(candles[i].volume) || 0,
+        });
+      }
+      if (isSl) {
+        raw.push({
+          index: i,
+          time: candles[i].time,
+          unixSec: getUnixSec(candles[i].time),
+          kind: 'LOW',
+          price: Math.round(lo * 100) / 100,
+          volume: Number(candles[i].volume) || 0,
+        });
+      }
+    }
+    if (!raw.length) return [];
+    const alt = [];
+    for (let i = 0; i < raw.length; i++) {
+      const p = raw[i];
+      if (!alt.length) { alt.push(p); continue; }
+      const last = alt[alt.length - 1];
+      if (p.kind === last.kind) {
+        if (p.kind === 'HIGH' && p.price >= last.price) alt[alt.length - 1] = p;
+        else if (p.kind === 'LOW' && p.price <= last.price) alt[alt.length - 1] = p;
+      } else {
+        alt.push(p);
+      }
+    }
+    let prevH = null, prevL = null;
+    for (let i = 0; i < alt.length; i++) {
+      const p = alt[i];
+      if (p.kind === 'HIGH') {
+        p.label = prevH === null ? 'H' : (p.price > prevH ? 'HH' : 'LH');
+        prevH = p.price;
+      } else {
+        p.label = prevL === null ? 'L' : (p.price > prevL ? 'HL' : 'LL');
+        prevL = p.price;
+      }
+    }
+    return alt;
+  }
+
+  function calculateDowTheory(candles, timeframe = '5m', pivotLen = 3) {
+    if (!candles || candles.length < 10) {
+      return {
+        timeframe,
+        trend: 'INSUFFICIENT_DATA',
+        bias: 'NEUTRAL',
+        phase: 'WAITING',
+        structureCode: '--',
+        volumeConfirmation: 'NEUTRAL',
+        volumeRatio: 1.0,
+        confidence: 0,
+        swings: [],
+        zigzag: [],
+        nextMove: null,
+        summary: 'Need at least 10 candles for Dow Theory analysis.',
+      };
+    }
+    let swings = detectDowSwingPoints(candles, pivotLen, pivotLen);
+    let highs = swings.filter(s => s.kind === 'HIGH');
+    let lows = swings.filter(s => s.kind === 'LOW');
+    if ((highs.length < 2 || lows.length < 2) && pivotLen > 1) {
+      swings = detectDowSwingPoints(candles, 1, 1);
+      highs = swings.filter(s => s.kind === 'HIGH');
+      lows = swings.filter(s => s.kind === 'LOW');
+    }
+
+    const lastClose = Number(candles[candles.length - 1].close);
+    const lastSh = highs.length ? highs[highs.length - 1] : { price: Math.max(...candles.map(c => Number(c.high))), label: 'H', index: 0, time: candles[candles.length - 1].time };
+    const prevSh = highs.length >= 2 ? highs[highs.length - 2] : null;
+    const lastSl = lows.length ? lows[lows.length - 1] : { price: Math.min(...candles.map(c => Number(c.low))), label: 'L', index: 0, time: candles[candles.length - 1].time };
+    const prevSl = lows.length >= 2 ? lows[lows.length - 2] : null;
+
+    const shVal = Number(lastSh.price);
+    const slVal = Number(lastSl.price);
+    const swingRange = Math.max(1.0, Math.abs(shVal - slVal));
+
+    const hasHh = prevSh !== null && shVal > Number(prevSh.price);
+    const hasLh = prevSh !== null && shVal < Number(prevSh.price);
+    const hasHl = prevSl !== null && slVal > Number(prevSl.price);
+    const hasLl = prevSl !== null && slVal < Number(prevSl.price);
+
+    const brokeAboveSh = lastClose > shVal;
+    const brokeBelowSl = lastClose < slVal;
+
+    let trend = 'CONSOLIDATION';
+    let bias = 'NEUTRAL';
+    let phase = 'ACCUMULATION / RANGE';
+    let structureCode = `${lastSh.label || 'H'}+${lastSl.label || 'L'}`;
+
+    if (hasHh && hasHl) {
+      if (brokeBelowSl) {
+        trend = 'REVERSAL_BEAR'; bias = 'BEARISH'; phase = 'DISTRIBUTION / CHoCH BEAR'; structureCode = 'BOS-DOWN (LL Break)';
+      } else {
+        trend = 'UPTREND'; bias = 'BULLISH'; phase = 'PUBLIC PARTICIPATION (BULL)'; structureCode = 'HH + HL';
+      }
+    } else if (hasLh && hasLl) {
+      if (brokeAboveSh) {
+        trend = 'REVERSAL_BULL'; bias = 'BULLISH'; phase = 'ACCUMULATION / CHoCH BULL'; structureCode = 'BOS-UP (HH Break)';
+      } else {
+        trend = 'DOWNTREND'; bias = 'BEARISH'; phase = 'MARK-DOWN (BEAR)'; structureCode = 'LH + LL';
+      }
+    } else if (brokeAboveSh) {
+      trend = 'UPTREND'; bias = 'BULLISH'; phase = 'BULLISH BREAKOUT'; structureCode = 'HH BREAK';
+    } else if (brokeBelowSl) {
+      trend = 'DOWNTREND'; bias = 'BEARISH'; phase = 'BEARISH BREAKDOWN'; structureCode = 'LL BREAK';
+    } else if (hasLh && hasHl) {
+      trend = 'CONSOLIDATION'; bias = 'NEUTRAL'; phase = 'COILING TRIANGLE (LH+HL)'; structureCode = 'LH + HL';
+    } else if (hasHh && hasLl) {
+      trend = 'CONSOLIDATION'; bias = 'NEUTRAL'; phase = 'EXPANDING RANGE (HH+LL)'; structureCode = 'HH + LL';
+    }
+
+    const impulseVols = [];
+    const pullbackVols = [];
+    for (let k = 1; k < swings.length; k++) {
+      const a = swings[k - 1], b = swings[k];
+      const i0 = Math.min(a.index, b.index), i1 = Math.max(a.index, b.index);
+      let sumV = 0, cnt = 0;
+      for (let idx = i0; idx <= i1; idx++) { sumV += (Number(candles[idx].volume) || 0); cnt++; }
+      const avgV = sumV / Math.max(1, cnt);
+      const isUp = b.price >= a.price;
+      if (bias === 'BULLISH') (isUp ? impulseVols : pullbackVols).push(avgV);
+      else if (bias === 'BEARISH') (!isUp ? impulseVols : pullbackVols).push(avgV);
+    }
+
+    let volRatio = 1.0;
+    let volumeConfirmation = 'NEUTRAL';
+    if (impulseVols.length && pullbackVols.length) {
+      const mImp = impulseVols.reduce((a, b) => a + b, 0) / impulseVols.length;
+      const mPb = pullbackVols.reduce((a, b) => a + b, 0) / pullbackVols.length;
+      if (mPb > 0) {
+        volRatio = Math.round((mImp / mPb) * 100) / 100;
+        if (volRatio >= 1.05) volumeConfirmation = 'CONFIRMED';
+        else if (volRatio < 0.90) volumeConfirmation = 'DIVERGENT';
+      }
+    }
+
+    let confidence = 45;
+    if (trend === 'UPTREND' || trend === 'DOWNTREND') confidence += 25;
+    else if (trend === 'REVERSAL_BULL' || trend === 'REVERSAL_BEAR') confidence += 20;
+    if (volumeConfirmation === 'CONFIRMED') confidence += 18;
+    else if (volumeConfirmation === 'DIVERGENT') confidence -= 10;
+    if ((bias === 'BULLISH' && lastClose > (shVal + slVal) / 2) || (bias === 'BEARISH' && lastClose < (shVal + slVal) / 2)) {
+      confidence += 12;
+    }
+    confidence = Math.max(20, Math.min(95, Math.round(confidence)));
+
+    const rnd = v => Math.round(Number(v) * 100) / 100;
+    const fmt = v => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 1 });
+    let pbHigh, pbMid, pbLow, trigger, t1, t2, inval, flipTarget, directionLabel, summary;
+    if (bias === 'BULLISH') {
+      pbHigh = rnd(shVal - 0.382 * swingRange);
+      pbMid = rnd(shVal - 0.500 * swingRange);
+      pbLow = rnd(shVal - 0.618 * swingRange);
+      trigger = rnd(shVal);
+      const anchor = brokeAboveSh ? Math.max(shVal, lastClose) : shVal;
+      t1 = rnd(anchor + 0.618 * swingRange);
+      t2 = rnd(anchor + 1.000 * swingRange);
+      inval = rnd(slVal);
+      flipTarget = rnd(slVal - 0.618 * swingRange);
+      directionLabel = trend === 'UPTREND' ? 'BULLISH CONTINUATION' : 'BULLISH REVERSAL (CHoCH)';
+      summary = `${directionLabel}: Watch HL pullback ${fmt(pbLow)}–${fmt(pbHigh)} (50% @ ${fmt(pbMid)}) or breakout > ${fmt(trigger)} → Targets ${fmt(t1)} / ${fmt(t2)} (Flip Bearish < ${fmt(inval)})`;
+    } else if (bias === 'BEARISH') {
+      pbLow = rnd(slVal + 0.382 * swingRange);
+      pbMid = rnd(slVal + 0.500 * swingRange);
+      pbHigh = rnd(slVal + 0.618 * swingRange);
+      trigger = rnd(slVal);
+      const anchor = brokeBelowSl ? Math.min(slVal, lastClose) : slVal;
+      t1 = rnd(anchor - 0.618 * swingRange);
+      t2 = rnd(anchor - 1.000 * swingRange);
+      inval = rnd(shVal);
+      flipTarget = rnd(shVal + 0.618 * swingRange);
+      directionLabel = trend === 'DOWNTREND' ? 'BEARISH CONTINUATION' : 'BEARISH REVERSAL (CHoCH)';
+      summary = `${directionLabel}: Watch LH bounce ${fmt(pbLow)}–${fmt(pbHigh)} (50% @ ${fmt(pbMid)}) or breakdown < ${fmt(trigger)} → Targets ${fmt(t1)} / ${fmt(t2)} (Flip Bullish > ${fmt(inval)})`;
+    } else {
+      pbMid = rnd((shVal + slVal) / 2);
+      pbLow = rnd(slVal + 0.25 * swingRange);
+      pbHigh = rnd(shVal - 0.25 * swingRange);
+      trigger = rnd(shVal);
+      inval = rnd(slVal);
+      t1 = rnd(shVal + 0.618 * swingRange);
+      t2 = rnd(shVal + 1.000 * swingRange);
+      flipTarget = rnd(slVal - 0.618 * swingRange);
+      directionLabel = 'RANGE BREAKOUT WATCH';
+      summary = `CONSOLIDATION (${structureCode}): Breakout > ${fmt(trigger)} → ${fmt(t1)} | Breakdown < ${fmt(inval)} → ${fmt(flipTarget)} (Mid ${fmt(pbMid)})`;
+    }
+
+    const nextMove = {
+      bias,
+      directionLabel,
+      swingRange: rnd(swingRange),
+      pullbackZoneHigh: pbHigh,
+      pullbackZoneMid: pbMid,
+      pullbackZoneLow: pbLow,
+      triggerLevel: trigger,
+      target1: t1,
+      target2: t2,
+      invalidationLevel: inval,
+      flipTarget,
+      confidence,
+      summary,
+    };
+
+    return {
+      timeframe,
+      trend,
+      bias,
+      phase,
+      structureCode,
+      volumeConfirmation,
+      volumeRatio: volRatio,
+      confidence,
+      swings,
+      zigzag: swings.map(s => ({ time: s.time, value: s.price })),
+      lastSh,
+      lastSl,
+      prevSh,
+      prevSl,
+      nextMove,
+      summary,
+    };
+  }
+
+  function buildDowSwingMarkers(swings) {
+    if (!swings || !swings.length) return [];
+    const recent = swings.slice(-28);
+    return recent.map(s => {
+      const isHigh = s.kind === 'HIGH';
+      const lbl = s.label || (isHigh ? 'H' : 'L');
+      let col = '#cbd5e1';
+      if (lbl === 'HH' || lbl === 'HL') col = '#10b981';
+      else if (lbl === 'LH' || lbl === 'LL') col = '#ef4444';
+      else col = isHigh ? '#f59e0b' : '#38bdf8';
+      return {
+        time: s.time,
+        position: isHigh ? 'aboveBar' : 'belowBar',
+        color: col,
+        shape: isHigh ? 'arrowDown' : 'arrowUp',
+        text: `${lbl}`,
+      };
+    });
+  }
+
   // --- Supertrend / ST Point (Period 10, Multiplier 3) ---
   function calculateSupertrend(candles, period = 10, multiplier = 3) {
     if (!candles || candles.length < period) return { bull: [], bear: [] };
@@ -9225,8 +9584,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
-  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'supertrend', 'atr'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'supertrend', 'atr'];
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'supertrend', 'atr'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -9308,6 +9667,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'pivot') label = 'Pivot';
         else if (id === 'cpr') label = 'CPR';
         else if (id === 'nextcpr') label = 'Next CPR';
+        else if (id === 'dow') label = 'Dow Theory';
+        else if (id === 'dowpredict') label = 'Dow Predict';
         else if (id === 'atr') label = 'ATR';
         else if (id === 'ema9') label = 'EMA9';
         else if (id === 'ema20') label = 'EMA20';
@@ -9343,6 +9704,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'bb') col = '#60a5fa';
           else if (item.id === 'rsi') col = '#a855f7';
           else if (item.id === 'nextcpr') col = '#f59e0b';
+          else if (item.id === 'dow') col = '#e879f9';
+          else if (item.id === 'dowpredict') col = '#2dd4bf';
           else if (item.id === 'supertrend' || item.id === 'vol') col = '#10b981';
           return `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(30, 41, 59, 0.85); border: 1px solid ${col}; color: ${col}; font-size: 0.64rem; font-weight: 700; padding: 1px 7px; border-radius: 4px;">` +
                  item.label +
@@ -9372,7 +9735,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function resetDefaultIndicators() {
-    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, supertrend: true };
+    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, nextcpr: true, dow: true, dowpredict: true, supertrend: true };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) {
@@ -9383,7 +9746,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function saveIndicatorPreferences() {
-    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2 };
+    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2, schemaVersion_dow: 1 };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) prefs[id] = el.checked;
@@ -9405,6 +9768,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }
         if (prefs.schemaVersion_cpr !== 2) {
           prefs.cpr = true;
+        }
+        if (prefs.schemaVersion_dow !== 1) {
+          prefs.dow = true;
+          prefs.dowpredict = true;
         }
         Object.keys(prefs).forEach(id => {
           const el = document.getElementById('nc-toggle-' + id);
@@ -9429,6 +9796,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       syncCprButton(_cprEnabled);
     }
     loadCprPreferences();
+    loadDowPreferences();
     updateActiveIndicatorCount();
   }
 
@@ -9718,6 +10086,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       applyCandleDataToSeries();
     } else {
       renderNextCprPriceLines();
+      renderDowPredictPriceLines();
     }
     setTimeout(renderCustomZones, 30);
     autoSaveChartWorkspace();
@@ -9783,6 +10152,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     if (ind === 'nextcpr') {
       toggleNextCprSwitch(show);
+    }
+
+    if (ind === 'dow') {
+      _dowEnabled = show;
+      syncDowButtons();
+      if (_lwDowZigzagSeries) _lwDowZigzagSeries.applyOptions({ visible: _dowEnabled });
+      updateVolumeMarkers();
+      renderDowPredictPriceLines();
+      updateDowLegendPill();
+      renderDowPanel();
+      refreshAllQuadDow();
+      setTimeout(renderCustomZones, 20);
+    }
+
+    if (ind === 'dowpredict') {
+      _dowPredictEnabled = show;
+      syncDowButtons();
+      renderDowPredictPriceLines();
+      updateDowLegendPill();
+      renderDowPanel();
+      refreshAllQuadDow();
+      setTimeout(renderCustomZones, 20);
     }
 
     if (ind === 'supertrend' || ind === 'st') {
@@ -10416,6 +10807,295 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         `</div>`;
     }
     grid.innerHTML = html;
+  }
+
+  // --- Dow Theory UI & Next Move Predict Controls ---
+  function saveDowPreferences() {
+    try {
+      localStorage.setItem('nifty_trader_dow_prefs', JSON.stringify({
+        pivotLen: _dowPivotLen,
+        dowEnabled: _dowEnabled,
+        dowPredictEnabled: _dowPredictEnabled,
+      }));
+    } catch (e) {}
+  }
+
+  function loadDowPreferences() {
+    try {
+      const raw = localStorage.getItem('nifty_trader_dow_prefs');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p.pivotLen && [2, 3, 5].includes(Number(p.pivotLen))) {
+          _dowPivotLen = Number(p.pivotLen);
+        }
+        if (typeof p.dowEnabled === 'boolean') _dowEnabled = p.dowEnabled;
+        if (typeof p.dowPredictEnabled === 'boolean') _dowPredictEnabled = p.dowPredictEnabled;
+      }
+      const sel = document.getElementById('dow-pivot-len-select');
+      if (sel) sel.value = String(_dowPivotLen);
+      const ddDow = document.getElementById('nc-toggle-dow');
+      if (ddDow) ddDow.checked = _dowEnabled;
+      const ddPred = document.getElementById('nc-toggle-dowpredict');
+      if (ddPred) ddPred.checked = _dowPredictEnabled;
+      const pChk = document.getElementById('dow-panel-predict-chk');
+      if (pChk) pChk.checked = _dowPredictEnabled;
+      if (_lwDowZigzagSeries) _lwDowZigzagSeries.applyOptions({ visible: _dowEnabled });
+      syncDowButtons();
+    } catch (e) {}
+  }
+
+  function syncDowButtons() {
+    const btnDow = document.getElementById('btn-toggle-dow');
+    const bdgDow = document.getElementById('nc-dow-status-badge');
+    const ddDow = document.getElementById('nc-toggle-dow');
+    if (ddDow) ddDow.checked = !!_dowEnabled;
+    if (bdgDow) {
+      bdgDow.innerText = _dowEnabled ? 'ON' : 'OFF';
+      bdgDow.style.background = _dowEnabled ? 'rgba(217, 70, 239, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      bdgDow.style.color = _dowEnabled ? '#f0abfc' : 'var(--text-secondary)';
+    }
+    if (btnDow) {
+      btnDow.style.background = _dowEnabled ? 'rgba(217, 70, 239, 0.22)' : 'var(--btn-muted-bg)';
+      btnDow.style.borderColor = _dowEnabled ? '#d946ef' : '#64748b';
+      btnDow.style.color = _dowEnabled ? '#f0abfc' : 'var(--text-secondary)';
+    }
+
+    const btnPred = document.getElementById('btn-toggle-dowpredict');
+    const bdgPred = document.getElementById('nc-dowpredict-status-badge');
+    const ddPred = document.getElementById('nc-toggle-dowpredict');
+    const pChk = document.getElementById('dow-panel-predict-chk');
+    if (ddPred) ddPred.checked = !!_dowPredictEnabled;
+    if (pChk) pChk.checked = !!_dowPredictEnabled;
+    if (bdgPred) {
+      bdgPred.innerText = _dowPredictEnabled ? 'ON' : 'OFF';
+      bdgPred.style.background = _dowPredictEnabled ? 'rgba(20, 184, 166, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      bdgPred.style.color = _dowPredictEnabled ? '#2dd4bf' : 'var(--text-secondary)';
+    }
+    if (btnPred) {
+      btnPred.style.background = _dowPredictEnabled ? 'rgba(20, 184, 166, 0.22)' : 'var(--btn-muted-bg)';
+      btnPred.style.borderColor = _dowPredictEnabled ? '#14b8a6' : '#64748b';
+      btnPred.style.color = _dowPredictEnabled ? '#2dd4bf' : 'var(--text-secondary)';
+    }
+  }
+
+  function toggleDowSwitch(forceState) {
+    const next = typeof forceState === 'boolean' ? forceState : !_dowEnabled;
+    _dowEnabled = next;
+    saveDowPreferences();
+    syncDowButtons();
+    if (_lwDowZigzagSeries) _lwDowZigzagSeries.applyOptions({ visible: _dowEnabled });
+    updateVolumeMarkers();
+    renderDowPredictPriceLines();
+    updateDowLegendPill();
+    renderDowPanel();
+    refreshAllQuadDow();
+    setTimeout(renderCustomZones, 20);
+    updateActiveIndicatorCount();
+    saveIndicatorPreferences();
+  }
+
+  function toggleDowPredictSwitch(forceState) {
+    const next = typeof forceState === 'boolean' ? forceState : !_dowPredictEnabled;
+    _dowPredictEnabled = next;
+    saveDowPreferences();
+    syncDowButtons();
+    renderDowPredictPriceLines();
+    updateDowLegendPill();
+    renderDowPanel();
+    refreshAllQuadDow();
+    setTimeout(renderCustomZones, 20);
+    updateActiveIndicatorCount();
+    saveIndicatorPreferences();
+  }
+
+  function onDowPivotLenChange(val) {
+    const n = parseInt(val, 10);
+    _dowPivotLen = [2, 3, 5].includes(n) ? n : 3;
+    saveDowPreferences();
+    if (_cachedCandles && _cachedCandles.length > 0) {
+      applyCandleDataToSeries();
+    }
+    refreshAllQuadDow();
+    autoSaveChartWorkspace();
+  }
+
+  function toggleDowPanel(forceState) {
+    const p = document.getElementById('chart-dow-panel');
+    const b = document.getElementById('btn-toggle-dow-panel');
+    if (!p) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : (p.style.display === 'none' || !p.style.display);
+    p.style.display = willOpen ? 'block' : 'none';
+    if (b) {
+      b.innerText = willOpen ? '📐 Dow Studio ▲' : '📐 Dow Studio ▼';
+      b.style.background = willOpen ? '#a21caf' : 'var(--btn-muted-bg)';
+      b.style.color = willOpen ? '#ffffff' : '#f0abfc';
+    }
+    if (willOpen) renderDowPanel();
+  }
+
+  function renderDowPredictPriceLines() {
+    [_lwCandleSeries, _lwLineSeries, _lwAreaSeries].forEach(s => {
+      if (s && _lwDowPredictPriceLines.length > 0) {
+        _lwDowPredictPriceLines.forEach(pl => {
+          try { s.removePriceLine(pl); } catch (e) {}
+        });
+      }
+    });
+    _lwDowPredictPriceLines = [];
+
+    if (!_dowPredictEnabled || !_cachedDowData || !_cachedDowData.nextMove) return;
+    if (typeof LightweightCharts === 'undefined') return;
+    const series = getActiveMainChartSeries();
+    if (!series) return;
+
+    const nm = _cachedDowData.nextMove;
+    const isBull = nm.bias === 'BULLISH';
+    const isBear = nm.bias === 'BEARISH';
+    const specs = [
+      {
+        price: nm.triggerLevel,
+        color: isBear ? '#ef4444' : '#38bdf8',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        title: isBear ? 'Dow Break<' : 'Dow Break>',
+      },
+      {
+        price: nm.pullbackZoneMid,
+        color: '#f59e0b',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        title: 'Dow 50% PB',
+      },
+      {
+        price: nm.target1,
+        color: '#10b981',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        title: 'Dow Next T1',
+      },
+      {
+        price: nm.target2,
+        color: '#2dd4bf',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.SparseDotted,
+        title: 'Dow Next T2',
+      },
+      {
+        price: nm.invalidationLevel,
+        color: isBull ? '#f43f5e' : '#34d399',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.LargeDashed,
+        title: 'Dow Flip',
+      },
+    ];
+    specs.forEach(sp => {
+      try {
+        const pl = series.createPriceLine({
+          price: Number(sp.price),
+          color: sp.color,
+          lineWidth: sp.lineWidth,
+          lineStyle: sp.lineStyle,
+          axisLabelVisible: true,
+          title: sp.title,
+        });
+        _lwDowPredictPriceLines.push(pl);
+      } catch (e) {}
+    });
+  }
+
+  function updateDowLegendPill() {
+    const pill = document.getElementById('nc-dow-pill');
+    const txt = document.getElementById('nc-dow-text');
+    if (!pill || !txt) return;
+    if (!_dowEnabled && !_dowPredictEnabled) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = 'inline-flex';
+    const d = _cachedDowData;
+    if (!d || !d.nextMove) {
+      txt.innerText = '🏛️ DOW: Scanning...';
+      return;
+    }
+    const nm = d.nextMove;
+    const icon = d.bias === 'BULLISH' ? '🟢' : (d.bias === 'BEARISH' ? '🔴' : '🟡');
+    const col = d.bias === 'BULLISH' ? 'var(--green)' : (d.bias === 'BEARISH' ? 'var(--red)' : 'var(--yellow)');
+    const bdr = d.bias === 'BULLISH' ? 'rgba(16, 185, 129, 0.55)' : (d.bias === 'BEARISH' ? 'rgba(239, 68, 68, 0.55)' : 'rgba(245, 158, 11, 0.55)');
+    const bg = d.bias === 'BULLISH' ? 'rgba(16, 185, 129, 0.16)' : (d.bias === 'BEARISH' ? 'rgba(239, 68, 68, 0.16)' : 'rgba(245, 158, 11, 0.16)');
+    pill.style.background = bg;
+    pill.style.borderColor = bdr;
+    txt.style.color = col;
+    const predPart = _dowPredictEnabled ? ` • 🎯 Next T1: ${Number(nm.target1).toLocaleString('en-IN', { maximumFractionDigits: 1 })}` : '';
+    txt.innerText = `${icon} DOW: ${d.trend} (${d.structureCode}) • Vol:${d.volumeConfirmation}${predPart}`;
+  }
+
+  function renderDowPanel() {
+    const trendBdg = document.getElementById('dow-panel-trend-badge');
+    const volBdg = document.getElementById('dow-panel-vol-badge');
+    const confBdg = document.getElementById('dow-panel-conf-badge');
+    const sumBanner = document.getElementById('dow-panel-summary-banner');
+    const grid = document.getElementById('dow-predict-levels-grid');
+    const trail = document.getElementById('dow-swings-trail');
+    const d = _cachedDowData;
+    if (!d || !d.nextMove) {
+      if (trendBdg) trendBdg.innerText = 'WAITING';
+      if (grid) grid.innerHTML = '<span style="color: var(--text-secondary); font-style: italic;">Waiting for candle feed...</span>';
+      return;
+    }
+
+    if (trendBdg) {
+      trendBdg.innerText = `${d.trend} (${d.structureCode})`;
+      trendBdg.className = d.bias === 'BULLISH' ? 'badge badge-green' : (d.bias === 'BEARISH' ? 'badge badge-red' : 'badge badge-yellow');
+    }
+    if (volBdg) {
+      volBdg.innerText = `VOL: ${d.volumeConfirmation} (${d.volumeRatio}x)`;
+      volBdg.className = d.volumeConfirmation === 'CONFIRMED' ? 'badge badge-green' : (d.volumeConfirmation === 'DIVERGENT' ? 'badge badge-red' : 'badge badge-yellow');
+    }
+    if (confBdg) {
+      confBdg.innerText = `CONF: ${d.confidence}%`;
+    }
+    if (sumBanner) {
+      sumBanner.innerText = d.summary;
+    }
+
+    const nm = d.nextMove;
+    const spot = _lastCandle ? Number(_lastCandle.close) : nm.triggerLevel;
+    const fmt = v => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dist = v => {
+      const diff = Number(v) - spot;
+      return `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} pts`;
+    };
+    if (grid) {
+      const cards = [
+        { lbl: '🎯 Next Move Bias', valText: nm.directionLabel, sub: `Phase: ${d.phase}`, col: d.bias === 'BULLISH' ? '#10b981' : (d.bias === 'BEARISH' ? '#ef4444' : '#f59e0b') },
+        { lbl: '⚡ Breakout / Trigger', valText: `₹${fmt(nm.triggerLevel)}`, sub: `Dist: ${dist(nm.triggerLevel)}`, col: '#38bdf8' },
+        { lbl: '🧲 Pullback Zone (50%)', valText: `₹${fmt(nm.pullbackZoneMid)}`, sub: `${fmt(nm.pullbackZoneLow)} – ${fmt(nm.pullbackZoneHigh)}`, col: '#f59e0b' },
+        { lbl: '🚀 Next Target 1 (0.618x)', valText: `₹${fmt(nm.target1)}`, sub: `Dist: ${dist(nm.target1)}`, col: '#10b981' },
+        { lbl: '🏆 Next Target 2 (1.0x)', valText: `₹${fmt(nm.target2)}`, sub: `Dist: ${dist(nm.target2)}`, col: '#2dd4bf' },
+        { lbl: '🛡️ Invalidation / Flip', valText: `₹${fmt(nm.invalidationLevel)}`, sub: `Flip Target: ₹${fmt(nm.flipTarget)}`, col: '#f43f5e' },
+      ];
+      grid.innerHTML = cards.map(c =>
+        `<div style="background: var(--bg-surface); border: 1px solid ${c.col}55; border-left: 3px solid ${c.col}; border-radius: 5px; padding: 6px 8px;">` +
+        `<div style="font-size: 0.64rem; color: ${c.col}; font-weight: 800;">${c.lbl}</div>` +
+        `<div style="font-size: 0.78rem; color: var(--text-primary); font-weight: 800; font-family: monospace;">${c.valText}</div>` +
+        `<div style="font-size: 0.62rem; color: var(--text-secondary);">${c.sub}</div>` +
+        `</div>`
+      ).join('');
+    }
+
+    if (trail) {
+      const recentSwings = (d.swings || []).slice(-10);
+      if (!recentSwings.length) {
+        trail.innerHTML = '<span style="color: var(--text-secondary);">No confirmed swings yet</span>';
+      } else {
+        trail.innerHTML = recentSwings.map(s => {
+          const isUpLbl = s.label === 'HH' || s.label === 'HL';
+          const isDnLbl = s.label === 'LH' || s.label === 'LL';
+          const c = isUpLbl ? '#10b981' : (isDnLbl ? '#ef4444' : '#38bdf8');
+          return `<span style="padding: 2px 6px; border-radius: 4px; background: var(--bg-surface); border: 1px solid ${c}66; color: ${c}; font-weight: 800; font-family: monospace;">${s.label} ₹${fmt(s.price)}</span>`;
+        }).join('<span style="color: var(--text-secondary);">→</span>');
+      }
+    }
   }
 
   function toggleOrderFlowDelta(forceState) {
@@ -11179,6 +11859,88 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    // Render Dow Theory Next Move Prediction Pullback Zone & Projection Path on Canvas
+    if (_dowPredictEnabled && _cachedDowData && _cachedDowData.nextMove && _lwCandleSeries && _lwChart) {
+      const nm = _cachedDowData.nextMove;
+      const yPbHi = _lwCandleSeries.priceToCoordinate(nm.pullbackZoneHigh);
+      const yPbLo = _lwCandleSeries.priceToCoordinate(nm.pullbackZoneLow);
+      const yCur = _lastCandle ? _lwCandleSeries.priceToCoordinate(_lastCandle.close) : null;
+      const yT1 = _lwCandleSeries.priceToCoordinate(nm.target1);
+      const yT2 = _lwCandleSeries.priceToCoordinate(nm.target2);
+      const yTrig = _lwCandleSeries.priceToCoordinate(nm.triggerLevel);
+
+      let rightX = Math.max(0, chartWidth - 135);
+      if (_cachedCandles && _cachedCandles.length > 0) {
+        const lastX = _lwChart.timeScale().timeToCoordinate(_cachedCandles[_cachedCandles.length - 1].time);
+        if (lastX !== null && !isNaN(lastX)) {
+          rightX = Math.min(Math.max(lastX, 0), Math.max(0, chartWidth - 95));
+        }
+      }
+      const zoneW = Math.max(36, chartWidth - rightX);
+
+      // 1. Shaded Pullback Entry Zone (38.2% - 61.8%) on right margin
+      if (yPbHi !== null && yPbLo !== null) {
+        const minPbY = Math.min(yPbHi, yPbLo);
+        const hPb = Math.max(3, Math.abs(yPbLo - yPbHi));
+        if (minPbY + hPb >= 0 && minPbY <= rect.height) {
+          ctx.save();
+          ctx.fillStyle = isLightTheme ? 'rgba(13, 148, 136, 0.12)' : 'rgba(20, 184, 166, 0.14)';
+          ctx.fillRect(rightX, minPbY, zoneW, hPb);
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = isLightTheme ? 'rgba(13, 148, 136, 0.7)' : 'rgba(45, 212, 191, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(rightX, minPbY, zoneW, hPb);
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
+
+      // 2. Projected Next Move Path Arrow (Last Price -> Trigger/Pullback -> Target 1 -> Target 2)
+      if (yCur !== null && yT1 !== null) {
+        const arrowCol = nm.bias === 'BULLISH' ? (isLightTheme ? '#059669' : '#10b981') : (nm.bias === 'BEARISH' ? (isLightTheme ? '#dc2626' : '#ef4444') : (isLightTheme ? '#0284c7' : '#38bdf8'));
+        const x0 = Math.max(10, rightX);
+        const xMid = Math.min(chartWidth - 28, x0 + Math.max(22, zoneW * 0.45));
+        const xEnd = Math.min(chartWidth - 10, x0 + Math.max(42, zoneW * 0.85));
+        const yMid = yTrig !== null ? yTrig : (yCur + yT1) / 2;
+
+        ctx.save();
+        ctx.strokeStyle = arrowCol;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yCur);
+        ctx.lineTo(xMid, yMid);
+        ctx.lineTo(xEnd, yT1);
+        if (yT2 !== null) ctx.lineTo(Math.min(chartWidth - 4, xEnd + 8), yT2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Arrowhead at Target 1
+        const angle = Math.atan2(yT1 - yMid, xEnd - xMid);
+        ctx.fillStyle = arrowCol;
+        ctx.beginPath();
+        ctx.moveTo(xEnd, yT1);
+        ctx.lineTo(xEnd - 8 * Math.cos(angle - Math.PI / 6), yT1 - 8 * Math.sin(angle - Math.PI / 6));
+        ctx.lineTo(xEnd - 8 * Math.cos(angle + Math.PI / 6), yT1 - 8 * Math.sin(angle + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+
+        const predLbl = `🎯 DOW NEXT (${_cachedDowData.confidence}%): T1 ${Number(nm.target1).toFixed(1)} | T2 ${Number(nm.target2).toFixed(1)}`;
+        ctx.font = 'bold 9.5px Inter, sans-serif';
+        const twD = ctx.measureText(predLbl).width;
+        const pLblX = Math.max(10, chartWidth - twD - 22);
+        const pLblY = Math.max(16, Math.min(rect.height - 10, yT1 - 8));
+        ctx.fillStyle = isLightTheme ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(pLblX - 6, pLblY - 11, twD + 12, 15);
+        ctx.strokeStyle = arrowCol;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(pLblX - 6, pLblY - 11, twD + 12, 15);
+        ctx.fillStyle = arrowCol;
+        ctx.fillText(predLbl, pLblX, pLblY);
+        ctx.restore();
+      }
+    }
+
     // Equivolume Clean "Little Fat" Candle Bodies (when in Volume Candles mode)
     if (_currentChartType === 'volumecandles' && _cachedCandles && _cachedCandles.length > 0 && _lwChart) {
       const threshInput = document.getElementById('nc-volcandle-thresh');
@@ -11760,6 +12522,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         ...stepOpts,
       });
 
+      // Dow Theory Swing ZigZag Line
+      const isDowVisible = document.getElementById('nc-toggle-dow') ? document.getElementById('nc-toggle-dow').checked : true;
+      _lwDowZigzagSeries = _lwChart.addLineSeries({
+        color: '#e879f9',
+        lineWidth: 2,
+        title: 'Dow ZigZag',
+        visible: isDowVisible,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+
       // Supertrend (ST Point)
       const isStVisible = document.getElementById('nc-toggle-supertrend') ? document.getElementById('nc-toggle-supertrend').checked : false;
       _lwSupertrendBullSeries = _lwChart.addLineSeries({
@@ -11980,6 +12753,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
     renderCprLevelsPanel();
+
+    // 2B. Dow Theory Market Structure & Next Move Predict Levels
+    const dowData = calculateDowTheory(standardCandles, _lwInterval, _dowPivotLen);
+    _cachedDowData = dowData;
+    if (_lwDowZigzagSeries) _lwDowZigzagSeries.setData(dowData.zigzag);
+    renderDowPredictPriceLines();
+    updateDowLegendPill();
+    renderDowPanel();
+    updateVolumeMarkers();
 
     // 3. Supertrend (ST Point)
     const stData = calculateSupertrend(standardCandles, 10, 3);
@@ -13915,6 +14697,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         showPrevHL: _cprShowPrevHL,
         showQuad: _cprShowQuad,
       },
+      dowPivotLen: _dowPivotLen,
       candlePatternPrefs: {
         enabled: Array.from(_enabledCandlePatterns || []),
         trendContext: !!_candlePatternTrendFilter,
@@ -14050,6 +14833,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const q = document.getElementById('cpr-show-quad'); if (q) q.checked = _cprShowQuad;
         saveCprPreferences();
         updateCprVisibility();
+      }
+
+      if (layout.dowPivotLen && [2, 3, 5].includes(Number(layout.dowPivotLen))) {
+        _dowPivotLen = Number(layout.dowPivotLen);
+        const dowSel = document.getElementById('dow-pivot-len-select');
+        if (dowSel) dowSel.value = String(_dowPivotLen);
+        saveDowPreferences();
       }
 
       // 3. Candle Pattern Preferences
@@ -14464,11 +15254,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const qCprBc = chart.addLineSeries({ color: '#c084fc', lineWidth: 1.5, title: 'BC', visible: qCprVis && _cprShowBand, ...qStepOpts });
       const qCprR1 = chart.addLineSeries({ color: '#fca5a5', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'R1', visible: qCprVis && _cprShowR12, ...qStepOpts });
       const qCprS1 = chart.addLineSeries({ color: '#6ee7b7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'S1', visible: qCprVis && _cprShowR12, ...qStepOpts });
+      const qDowZz = chart.addLineSeries({ color: '#e879f9', lineWidth: 1.5, title: 'Dow', visible: _dowEnabled, lastValueVisible: false, priceLineVisible: false });
 
       _quadCharts[i] = chart;
       _quadCandleSeries[i] = candleSeries;
       _quadVolumeSeries[i] = volumeSeries;
       _quadCprSeries[i] = { tc: qCprTc, pivot: qCprP, bc: qCprBc, r1: qCprR1, s1: qCprS1 };
+      _quadDowZigzagSeries[i] = qDowZz;
     }
   }
 
@@ -14557,13 +15349,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _quadCandles[idx] = data.candles;
       if (cSeries) {
         cSeries.setData(data.candles);
+        let qMerged = [];
         if (_candleIdentifierEnabled && _candlePatternQuadEnabled) {
           const cpQuad = buildCandlePatternMarkers(data.candles, intv);
-          cpQuad.markers.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
-          cSeries.setMarkers(cpQuad.markers);
-        } else {
-          cSeries.setMarkers([]);
+          qMerged = qMerged.concat(cpQuad.markers);
         }
+        if (_dowEnabled) {
+          const qDowRes = calculateDowTheory(data.candles, intv, _dowPivotLen);
+          qMerged = qMerged.concat(buildDowSwingMarkers(qDowRes.swings));
+        }
+        qMerged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
+        cSeries.setMarkers(qMerged);
       }
       if (vSeries) {
         const qVols = data.volumes || data.candles.map(c => ({
@@ -14574,6 +15370,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         vSeries.setData(qVols);
       }
       applyQuadCprForIndex(idx, data.candles, intv);
+      applyQuadDowForIndex(idx, data.candles, intv);
 
       const last = data.candles[data.candles.length - 1];
       const first = data.candles[0];
@@ -14644,18 +15441,65 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  function applyQuadDowForIndex(idx, candles, intv) {
+    const qZz = _quadDowZigzagSeries[idx];
+    const qCSeries = _quadCandleSeries[idx];
+    if (!candles || candles.length === 0) return;
+    const dow = calculateDowTheory(candles, intv, _dowPivotLen);
+    if (qZz) {
+      qZz.setData(dow.zigzag);
+      qZz.applyOptions({ visible: _dowEnabled });
+    }
+    if (qCSeries) {
+      clearNextCprPriceLinesOnSeries(qCSeries, _quadDowPredictLines[idx]);
+      if (_dowPredictEnabled && dow.nextMove && typeof LightweightCharts !== 'undefined') {
+        const nm = dow.nextMove;
+        [
+          { price: nm.triggerLevel, color: nm.bias === 'BEARISH' ? '#ef4444' : '#38bdf8', title: 'D-Brk' },
+          { price: nm.target1, color: '#10b981', title: 'D-T1' },
+          { price: nm.invalidationLevel, color: '#f43f5e', title: 'D-Flip' },
+        ].forEach(sp => {
+          try {
+            const pl = qCSeries.createPriceLine({
+              price: Number(sp.price),
+              color: sp.color,
+              lineWidth: 1,
+              lineStyle: LightweightCharts.LineStyle.Dashed,
+              axisLabelVisible: true,
+              title: sp.title,
+            });
+            _quadDowPredictLines[idx].push(pl);
+          } catch (e) {}
+        });
+      }
+    }
+  }
+
+  function refreshAllQuadDow() {
+    for (let i = 0; i < 4; i++) {
+      if (_quadCandles[i] && _quadCandles[i].length > 0) {
+        applyQuadDowForIndex(i, _quadCandles[i], _quadIntervals[i]);
+      }
+    }
+    refreshAllQuadPatternMarkers();
+  }
+
   function refreshAllQuadPatternMarkers() {
     for (let i = 0; i < 4; i++) {
       const cSeries = _quadCandleSeries[i];
       const candles = _quadCandles[i];
       if (!cSeries || !candles || candles.length === 0) continue;
+      let qMerged = [];
       if (_candleIdentifierEnabled && _candlePatternQuadEnabled) {
         const cpQuad = buildCandlePatternMarkers(candles, _quadIntervals[i]);
-        cpQuad.markers.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
-        cSeries.setMarkers(cpQuad.markers);
-      } else {
-        cSeries.setMarkers([]);
+        qMerged = qMerged.concat(cpQuad.markers);
       }
+      if (_dowEnabled) {
+        const qDowRes = calculateDowTheory(candles, _quadIntervals[i], _dowPivotLen);
+        qMerged = qMerged.concat(buildDowSwingMarkers(qDowRes.swings));
+      }
+      qMerged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
+      cSeries.setMarkers(qMerged);
     }
   }
 
@@ -17171,6 +18015,34 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
             return
+        elif self.path.startswith("/api/chart/dow_theory"):
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok",
+                    "pivot_windows": [2, 3, 5],
+                    "labels": ["HH", "HL", "LH", "LL"],
+                    "prediction_fields": [
+                        "trigger_level",
+                        "pullback_zone_low",
+                        "pullback_zone_mid",
+                        "pullback_zone_high",
+                        "target_1",
+                        "target_2",
+                        "invalidation_level",
+                        "flip_target",
+                        "confidence",
+                    ],
+                }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
         elif self.path.startswith("/api/chart/candles"):
             try:
                 from urllib.parse import parse_qs, urlparse
@@ -18390,6 +19262,32 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "ok", "deleted": deleted, "id": layout_id}).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/dow_theory":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                candles = data.get("candles") or []
+                timeframe = str(data.get("timeframe", "5m"))
+                pivot_left = int(data.get("pivot_left", 3))
+                pivot_right = int(data.get("pivot_right", pivot_left))
+                from nifty_trader.features.dow_theory import analyze_dow_theory
+                res = analyze_dow_theory(
+                    candles,
+                    timeframe=timeframe,
+                    pivot_left=pivot_left,
+                    pivot_right=pivot_right,
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", **res}).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")

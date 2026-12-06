@@ -90,6 +90,13 @@ def test_dashboard_server_endpoints():
                 "chart-layouts-panel",
                 "saveNamedChartLayout",
                 "loadSavedChartLayout",
+                "btn-toggle-dow",
+                "btn-toggle-dowpredict",
+                "nc-toggle-dow",
+                "nc-toggle-dowpredict",
+                "chart-dow-panel",
+                "calculateDowTheory",
+                "renderDowPredictPriceLines",
             ]:
                 assert theme_token in content
 
@@ -312,6 +319,40 @@ def test_dashboard_server_endpoints():
                 del_res = json.loads(res.read().decode("utf-8"))
                 assert del_res["status"] == "ok"
                 assert del_res["deleted"] is True
+
+        # 15. Test Dow Theory & Next Move Predict GET & POST endpoints
+        url_dow = "http://127.0.0.1:8899/api/chart/dow_theory"
+        with urllib.request.urlopen(urllib.request.Request(url_dow), timeout=5.0) as res:
+            assert res.status == 200
+            dow_meta = json.loads(res.read().decode("utf-8"))
+            assert dow_meta["status"] == "ok"
+            assert dow_meta["labels"] == ["HH", "HL", "LH", "LL"]
+            assert "target_1" in dow_meta["prediction_fields"]
+
+        dow_closes = [100, 108, 120, 132, 140, 134, 125, 115, 122, 135, 150, 162, 170, 160, 152, 145, 155, 168, 182, 195]
+        dow_candles = [
+            {
+                "time": 1700000000 + i * 300,
+                "open": dow_closes[i - 1] if i > 0 else 98,
+                "high": c + 3,
+                "low": c - 3,
+                "close": c,
+                "volume": 15000 if (i == 0 or c >= dow_closes[i - 1]) else 9000,
+            }
+            for i, c in enumerate(dow_closes)
+        ]
+        req_dow_post = urllib.request.Request(
+            url_dow,
+            data=json.dumps({"timeframe": "5m", "pivot_left": 2, "candles": dow_candles}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_dow_post, timeout=5.0) as res:
+            assert res.status == 200
+            dow_res = json.loads(res.read().decode("utf-8"))
+            assert dow_res["status"] == "ok"
+            assert dow_res["trend"] == "UPTREND"
+            assert dow_res["next_move"]["target_1"] > dow_res["next_move"]["trigger_level"]
     finally:
         server.shutdown()
         server.server_close()
