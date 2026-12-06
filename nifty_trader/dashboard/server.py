@@ -2144,8 +2144,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" onclick="loadCustomChartSymbol()" class="btn" style="background: var(--accent); color: white; padding: 3px 8px; font-size: 0.72rem; font-weight: 700; border: none; border-radius: 4px; cursor: pointer;">Load</button>
 
         <span style="font-size: 0.74rem; color: var(--text-secondary); margin-left: 4px; font-weight: 700;">TF:</span>
+        <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('1m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">1m</button>
+        <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('3m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">3m</button>
         <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('5m', this)" style="background: var(--accent); color: white; padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--accent); font-weight: 700;">5m</button>
         <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">15m</button>
+        <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('30m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">30m</button>
         <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">1h</button>
         <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">4h</button>
         <button type="button" class="btn nc-int-btn" onclick="selectChartInterval('1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 2px 6px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border);">1D</button>
@@ -2315,14 +2318,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">PP, R1, S1, R2, S2</span>
               </label>
 
-              <!-- CPR (Central Pivot Range) -->
+              <!-- CPR (Central Pivot Range & Levels) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-cpr" onchange="toggleIndicator('cpr')">
+                  <input type="checkbox" id="nc-toggle-cpr" checked onchange="toggleIndicator('cpr')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">CPR (Central Pivot Range)</span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">CPR + Levels (MTF)</span>
                 </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">TC, Pivot, BC</span>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">TC, P, BC, R1-R4, S1-S4</span>
               </label>
 
               <!-- Section: Trend, Volume & Momentum -->
@@ -2388,6 +2391,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Breakout &amp; Absorption</span>
               </label>
 
+              <!-- Candle Pattern Identifier (Single & Double Stick) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-candleid" checked onchange="toggleIndicator('candleid')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #22d3ee;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #22d3ee;">🕯️ Candle Identifier</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Doji, Pin, Marubozu, Engulf, Harami</span>
+              </label>
+
               <!-- RSI (14) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -2440,6 +2453,35 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-poc-engine" onclick="togglePocEngine()" style="background: rgba(234, 179, 8, 0.25); color: #fde047; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #eab308; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto Volume Profile &amp; Fair Value POC Engine (VAH, VAL, POC, vPOC)">
           <span>📊 Fair Value POC</span>
           <span id="nc-poc-status-badge" style="background: rgba(234, 179, 8, 0.25); color: #fde047; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <button type="button" class="btn" id="btn-toggle-candle-id" onclick="toggleCandleIdentifierSwitch()" style="background: rgba(6, 182, 212, 0.28); color: #22d3ee; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #06b6d4; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Candle Pattern Identifier across all timeframes (Single, Double &amp; Triple Stick patterns)">
+          <span>🕯️ Candle ID</span>
+          <span id="nc-candleid-status-badge" style="background: rgba(34, 211, 238, 0.25); color: #22d3ee; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <select id="candle-selection-type" onchange="onCandleSelectionTypeChange(this.value)" style="background: #1e293b; color: #67e8f9; border: 1px solid #0891b2; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Select Candle Pattern Type: 1. Single, 2. Double, or 3. Triple">
+          <option value="all" selected>🕯️ All Types (1+2+3)</option>
+          <option value="single">1. Single Candle Pattern</option>
+          <option value="double">2. Double Candle Pattern</option>
+          <option value="triple">3. Triple Candle Pattern</option>
+          <option value="single_double">1 &amp; 2. Single + Double</option>
+          <option value="double_triple">2 &amp; 3. Double + Triple</option>
+          <option value="custom">🎛️ Custom Selection</option>
+        </select>
+        <button type="button" class="btn" id="btn-toggle-candle-panel" onclick="toggleCandlePatternPanel()" style="background: #1e293b; color: #67e8f9; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0891b2; cursor: pointer;" title="Open Candle Pattern Filter &amp; Live Scanner Panel">
+          🔍 Patterns (<span id="nc-candleid-hits-count">0</span>) ▼
+        </button>
+        <button type="button" class="btn" id="btn-toggle-cpr-sw" onclick="toggleCprSwitch()" style="background: rgba(56, 189, 248, 0.25); color: #38bdf8; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Multi-Timeframe CPR + Support/Resistance Levels">
+          <span>📐 CPR</span>
+          <span id="nc-cpr-status-badge" style="background: rgba(56, 189, 248, 0.25); color: #38bdf8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <select id="cpr-period-select" onchange="onCprPeriodChange(this.value)" style="background: #1e293b; color: #38bdf8; border: 1px solid #0284c7; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="CPR Calculation Timeframe (Auto adapts Daily on Intraday, Weekly on 1D, Monthly on 1W)">
+          <option value="auto" selected>📐 CPR: Auto (TF)</option>
+          <option value="daily">📐 CPR: Daily</option>
+          <option value="weekly">📐 CPR: Weekly</option>
+          <option value="monthly">📐 CPR: Monthly</option>
+        </select>
+        <button type="button" class="btn" id="btn-toggle-cpr-levels-panel" onclick="toggleCprLevelsPanel()" style="background: #1e293b; color: #7dd3fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer;" title="Open CPR &amp; S/R Levels Inspector Panel">
+          🎚️ Levels ▼
         </button>
         <button type="button" class="btn" id="btn-broker-connect" onclick="openBrokerModal()" style="background: #1e1b4b; color: #a5b4fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6366f1; cursor: pointer;" title="Broker Live / Paper Mode Settings">
           🏦 Broker
@@ -2565,6 +2607,140 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div id="chart-active-drawings-list" style="margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 0.72rem;">
         <span style="color: var(--text-secondary); font-weight: 700;">Active:</span>
         <span id="chart-drawings-empty-msg" style="color: var(--text-secondary); font-style: italic;">No active drawings for this symbol yet.</span>
+      </div>
+    </div>
+
+    <!-- Collapsible Candlestick Pattern Identifier Studio (All Timeframes) -->
+    <div id="chart-candle-pattern-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.96); padding: 12px; border-radius: 6px; border: 1px solid #06b6d4; box-shadow: 0 4px 18px rgba(6, 182, 212, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; font-weight: 800; color: #22d3ee;">🕯️ Candlestick Pattern Identifier</span>
+          <span class="badge badge-blue" id="candle-panel-tf-badge" style="font-size: 0.68rem;">5M</span>
+          <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #cbd5e1; cursor: pointer; background: rgba(30, 41, 59, 0.7); padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(148,163,184,0.25);" title="Require uptrend/downtrend context for Hanging Man, Shooting Star, and Spinning Bottom">
+            <input type="checkbox" id="candle-trend-context-chk" checked onchange="toggleCandlePatternTrendFilter()">
+            <span>Trend Context</span>
+          </label>
+          <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #cbd5e1; cursor: pointer; background: rgba(30, 41, 59, 0.7); padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(148,163,184,0.25);" title="Also display identified candlestick markers on all 4-Chart Quad View panes">
+            <input type="checkbox" id="candle-quad-sync-chk" checked onchange="toggleCandlePatternQuad()">
+            <span>Show in Quad View</span>
+          </label>
+        </div>
+        <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
+          <button type="button" onclick="setCandlePatternPreset('all')" class="btn" style="background: rgba(34, 211, 238, 0.16); color: #22d3ee; border: 1px solid rgba(34, 211, 238, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">All (21)</button>
+          <button type="button" onclick="setCandlePatternPreset('single')" class="btn" style="background: #1e293b; color: #a5b4fc; border: 1px solid rgba(129, 140, 248, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">1. Single</button>
+          <button type="button" onclick="setCandlePatternPreset('double')" class="btn" style="background: #1e293b; color: #f0abfc; border: 1px solid rgba(217, 70, 239, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">2. Double</button>
+          <button type="button" onclick="setCandlePatternPreset('triple')" class="btn" style="background: #1e293b; color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">3. Triple</button>
+          <button type="button" onclick="setCandlePatternPreset('bullish')" class="btn" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">Bullish</button>
+          <button type="button" onclick="setCandlePatternPreset('bearish')" class="btn" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">Bearish</button>
+          <button type="button" onclick="setCandlePatternPreset('none')" class="btn" style="background: #1e293b; color: #94a3b8; border: 1px solid var(--border); padding: 2px 7px; font-size: 0.68rem; border-radius: 4px; cursor: pointer;">Clear</button>
+          <button type="button" onclick="toggleCandlePatternPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+
+      <!-- Selection Type Bar (1. Single Candle Pattern, 2. Double Candle Pattern, 3. Triple Candle Pattern) -->
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding: 6px 10px; border-radius: 6px; background: rgba(2, 132, 199, 0.10); border: 1px solid rgba(56, 189, 248, 0.25);">
+        <span style="font-size: 0.70rem; font-weight: 800; color: #38bdf8; text-transform: uppercase;">Selection Type:</span>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:700; color:#a5b4fc; cursor:pointer;">
+          <input type="checkbox" id="cp-type-single" checked onchange="toggleCandleCategoryGroup('single', this.checked)">
+          <span>1. Single Candle Pattern (9)</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:700; color:#f0abfc; cursor:pointer;">
+          <input type="checkbox" id="cp-type-double" checked onchange="toggleCandleCategoryGroup('double', this.checked)">
+          <span>2. Double Candle Pattern (10)</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:700; color:#fcd34d; cursor:pointer;">
+          <input type="checkbox" id="cp-type-triple" checked onchange="toggleCandleCategoryGroup('triple', this.checked)">
+          <span>3. Triple Candle Pattern (2)</span>
+        </label>
+      </div>
+
+      <!-- Pattern Checkboxes Grid -->
+      <div id="candle-pattern-checkbox-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+        <!-- Single-Stick Group 1: Doji -->
+        <div style="background: rgba(0,0,0,0.28); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
+          <div style="font-size: 0.68rem; font-weight: 800; color: #facc15; text-transform: uppercase; margin-bottom: 5px;">1. Single-Stick • Doji</div>
+          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#34d399;"><input type="checkbox" class="cp-filter-chk" value="DRAGONFLY_DOJI" checked onchange="toggleSingleCandlePattern('DRAGONFLY_DOJI', this.checked)"> 🐉 Dragonfly Doji <span style="font-size:0.62rem; opacity:0.75;">(Bull)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#facc15;"><input type="checkbox" class="cp-filter-chk" value="LONG_LEGGED_DOJI" checked onchange="toggleSingleCandlePattern('LONG_LEGGED_DOJI', this.checked)"> ⚖️ Long-Legged Doji <span style="font-size:0.62rem; opacity:0.75;">(Indecision)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#f87171;"><input type="checkbox" class="cp-filter-chk" value="GRAVESTONE_DOJI" checked onchange="toggleSingleCandlePattern('GRAVESTONE_DOJI', this.checked)"> 🪦 Gravestone Doji <span style="font-size:0.62rem; opacity:0.75;">(Bear)</span></label>
+          </div>
+        </div>
+
+        <!-- Single-Stick Group 2: Hanging Man & Shooting Star -->
+        <div style="background: rgba(0,0,0,0.28); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
+          <div style="font-size: 0.68rem; font-weight: 800; color: #fb923c; text-transform: uppercase; margin-bottom: 5px;">2. Single-Stick • Reversal Pins</div>
+          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#fb923c;"><input type="checkbox" class="cp-filter-chk" value="HANGING_MAN" checked onchange="toggleSingleCandlePattern('HANGING_MAN', this.checked)"> 🪢 Hanging Man <span style="font-size:0.62rem; opacity:0.75;">(Bear Top)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#f87171;"><input type="checkbox" class="cp-filter-chk" value="SHOOTING_STAR" checked onchange="toggleSingleCandlePattern('SHOOTING_STAR', this.checked)"> ☄️ Shooting Star <span style="font-size:0.62rem; opacity:0.75;">(Bear Top)</span></label>
+          </div>
+        </div>
+
+        <!-- Single-Stick Group 3: Marubozu & Spinning -->
+        <div style="background: rgba(0,0,0,0.28); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
+          <div style="font-size: 0.68rem; font-weight: 800; color: #38bdf8; text-transform: uppercase; margin-bottom: 5px;">3. Single-Stick • Marubozu &amp; Spinning</div>
+          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#10b981;"><input type="checkbox" class="cp-filter-chk" value="BULLISH_MARUBOZU" checked onchange="toggleSingleCandlePattern('BULLISH_MARUBOZU', this.checked)"> 🟩 Bullish Marubozu <span style="font-size:0.62rem; opacity:0.75;">(Strong Bull)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#ef4444;"><input type="checkbox" class="cp-filter-chk" value="BEARISH_MARUBOZU" checked onchange="toggleSingleCandlePattern('BEARISH_MARUBOZU', this.checked)"> 🟥 Bearish Marubozu <span style="font-size:0.62rem; opacity:0.75;">(Strong Bear)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#c084fc;"><input type="checkbox" class="cp-filter-chk" value="SPINNING_TOP" checked onchange="toggleSingleCandlePattern('SPINNING_TOP', this.checked)"> 🌀 Spinning Top <span style="font-size:0.62rem; opacity:0.75;">(Pause/Top)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#2dd4bf;"><input type="checkbox" class="cp-filter-chk" value="SPINNING_BOTTOM" checked onchange="toggleSingleCandlePattern('SPINNING_BOTTOM', this.checked)"> 🌀 Spinning Bottom <span style="font-size:0.62rem; opacity:0.75;">(Base/Bull)</span></label>
+          </div>
+        </div>
+
+        <!-- Double-Stick Patterns -->
+        <div style="background: rgba(0,0,0,0.28); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
+          <div style="font-size: 0.68rem; font-weight: 800; color: #e879f9; text-transform: uppercase; margin-bottom: 5px;">4. Double-Stick Patterns</div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; font-size: 0.72rem;">
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#34d399;"><input type="checkbox" class="cp-filter-chk" value="BULLISH_ENGULFING" checked onchange="toggleSingleCandlePattern('BULLISH_ENGULFING', this.checked)"> 🐂 Bull Engulfing</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#f87171;"><input type="checkbox" class="cp-filter-chk" value="BEARISH_ENGULFING" checked onchange="toggleSingleCandlePattern('BEARISH_ENGULFING', this.checked)"> 🐻 Bear Engulfing</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#34d399;"><input type="checkbox" class="cp-filter-chk" value="BULLISH_HARAMI" checked onchange="toggleSingleCandlePattern('BULLISH_HARAMI', this.checked)"> 🤰 Bull Harami</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#f87171;"><input type="checkbox" class="cp-filter-chk" value="BEARISH_HARAMI" checked onchange="toggleSingleCandlePattern('BEARISH_HARAMI', this.checked)"> 🤰 Bear Harami</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#22d3ee;"><input type="checkbox" class="cp-filter-chk" value="PIERCING_LINE" checked onchange="toggleSingleCandlePattern('PIERCING_LINE', this.checked)"> ⚡ Piercing Line</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#fb7185;"><input type="checkbox" class="cp-filter-chk" value="DARK_CLOUD_COVER" checked onchange="toggleSingleCandlePattern('DARK_CLOUD_COVER', this.checked)"> 🌩️ Dark Cloud</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#10b981;"><input type="checkbox" class="cp-filter-chk" value="BULLISH_KICKER" checked onchange="toggleSingleCandlePattern('BULLISH_KICKER', this.checked)"> 🚀 Bullish Kicker</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#ef4444;"><input type="checkbox" class="cp-filter-chk" value="BEARISH_KICKER" checked onchange="toggleSingleCandlePattern('BEARISH_KICKER', this.checked)"> 💥 Bearish Kicker</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#2dd4bf;"><input type="checkbox" class="cp-filter-chk" value="TWEEZER_BOTTOM" checked onchange="toggleSingleCandlePattern('TWEEZER_BOTTOM', this.checked)"> 🔧 Tweezer Bottom</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#fb923c;"><input type="checkbox" class="cp-filter-chk" value="TWEEZER_TOP" checked onchange="toggleSingleCandlePattern('TWEEZER_TOP', this.checked)"> 🔧 Tweezer Top</label>
+          </div>
+        </div>
+
+        <!-- Triple-Stick Patterns -->
+        <div style="background: rgba(0,0,0,0.28); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
+          <div style="font-size: 0.68rem; font-weight: 800; color: #fcd34d; text-transform: uppercase; margin-bottom: 5px;">5. Triple-Stick Patterns (3-Bar)</div>
+          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#10b981;"><input type="checkbox" class="cp-filter-chk" value="MORNING_STAR" checked onchange="toggleSingleCandlePattern('MORNING_STAR', this.checked)"> 🌅 Morning Star <span style="font-size:0.62rem; opacity:0.75;">(3-Bar Bull Reversal)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#ef4444;"><input type="checkbox" class="cp-filter-chk" value="EVENING_STAR" checked onchange="toggleSingleCandlePattern('EVENING_STAR', this.checked)"> 🌆 Evening Star <span style="font-size:0.62rem; opacity:0.75;">(3-Bar Bear Reversal)</span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Detected Patterns Strip (Click to jump to bar) -->
+      <div style="margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+        <span style="font-size: 0.70rem; font-weight: 800; color: #22d3ee;">📌 Recent Hits (click to locate):</span>
+        <div id="candle-pattern-hits-list" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 0.70rem;">
+          <span style="color: var(--text-secondary); font-style: italic;">Scanning candles...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Collapsible Multi-Timeframe CPR & S/R Levels Studio -->
+    <div id="chart-cpr-levels-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.96); padding: 12px; border-radius: 6px; border: 1px solid #38bdf8; box-shadow: 0 4px 18px rgba(56, 189, 248, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; font-weight: 800; color: #38bdf8;">📐 Multi-Timeframe CPR &amp; S/R Levels</span>
+          <span class="badge badge-blue" id="cpr-panel-mode-badge" style="font-size: 0.68rem;">DAILY CPR • 5M</span>
+          <span class="badge badge-yellow" id="cpr-panel-width-badge" style="font-size: 0.68rem;">--</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; cursor:pointer;"><input type="checkbox" id="cpr-show-band" checked onchange="toggleCprLevelGroup()"> TC / Pivot / BC + Band</label>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#34d399; cursor:pointer;"><input type="checkbox" id="cpr-show-r12" checked onchange="toggleCprLevelGroup()"> R1/S1 &amp; R2/S2</label>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#fb7185; cursor:pointer;"><input type="checkbox" id="cpr-show-r34" checked onchange="toggleCprLevelGroup()"> R3/S3 &amp; R4/S4</label>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#cbd5e1; cursor:pointer;"><input type="checkbox" id="cpr-show-prevhl" checked onchange="toggleCprLevelGroup()"> Prev High/Low</label>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#facc15; cursor:pointer;"><input type="checkbox" id="cpr-show-quad" checked onchange="toggleCprLevelGroup()"> Quad View</label>
+          <button type="button" onclick="toggleCprLevelsPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+      <div id="cpr-live-levels-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 6px; font-size: 0.72rem;">
+        <span style="color: var(--text-secondary); font-style: italic;">Calculating CPR levels...</span>
       </div>
     </div>
 
@@ -2754,6 +2930,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span id="nc-poc-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(161, 98, 7, 0.3); border: 1px solid rgba(234, 179, 8, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-poc-text" style="color: #fef08a;">⚖️ Fair Value: Watching POC</span>
         </span>
+        <span id="nc-candle-pattern-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(8, 145, 178, 0.25); border: 1px solid rgba(34, 211, 238, 0.45); font-size: 0.70rem; font-weight: 700;">
+          <span id="nc-candle-pattern-text" style="color: #67e8f9;">🕯️ Candle ID: Scanning...</span>
+        </span>
         <span id="nc-legend-atr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ATR(14): <b id="nc-atr-legend" style="color: #f43f5e;">--</b></span>
         <span id="nc-legend-cpr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">CPR: <b id="nc-cpr-legend" style="color: #38bdf8;">--</b></span>
         <span id="nc-legend-st-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ST(10,3): <b id="nc-st-legend" style="color: #10b981;">--</b></span>
@@ -2902,13 +3081,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </select>
               <span id="quad-price-0" style="font-size: 0.74rem; font-weight: 800; color: #10b981;">--</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 3px;">
-              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.65rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
-              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
-              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
-              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
-              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
-              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+            <div style="display: flex; align-items: center; gap: 3px; flex-wrap: wrap;">
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1m</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '3m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">3m</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.62rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '30m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">30m</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
+              <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
               <button type="button" onclick="soloQuadChart(0)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
           </div>
@@ -2966,13 +3148,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </select>
               <span id="quad-price-1" style="font-size: 0.74rem; font-weight: 800; color: #10b981;">--</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 3px;">
-              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.65rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
-              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
-              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
-              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
-              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
-              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+            <div style="display: flex; align-items: center; gap: 3px; flex-wrap: wrap;">
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1m</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '3m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">3m</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.62rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '30m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">30m</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
+              <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
               <button type="button" onclick="soloQuadChart(1)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
           </div>
@@ -3030,13 +3215,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </select>
               <span id="quad-price-2" style="font-size: 0.74rem; font-weight: 800; color: #10b981;">--</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 3px;">
-              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.65rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
-              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
-              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
-              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
-              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
-              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+            <div style="display: flex; align-items: center; gap: 3px; flex-wrap: wrap;">
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1m</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '3m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">3m</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.62rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '30m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">30m</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
+              <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
               <button type="button" onclick="soloQuadChart(2)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
           </div>
@@ -3094,13 +3282,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               </select>
               <span id="quad-price-3" style="font-size: 0.74rem; font-weight: 800; color: #10b981;">--</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 3px;">
-              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.65rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
-              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
-              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
-              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
-              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
-              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.65rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+            <div style="display: flex; align-items: center; gap: 3px; flex-wrap: wrap;">
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1m</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '3m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">3m</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '5m', this)" style="background: var(--accent); color: white; padding: 1px 4px; font-size: 0.62rem; font-weight: 700; border: 1px solid var(--accent); border-radius: 3px;">5m</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '15m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">15m</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '30m', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">30m</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1h</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
+              <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
               <button type="button" onclick="soloQuadChart(3)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
           </div>
@@ -6955,6 +7146,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _quadCharts = [null, null, null, null];
   let _quadCandleSeries = [null, null, null, null];
   let _quadVolumeSeries = [null, null, null, null];
+  let _quadCprSeries = [null, null, null, null];
+  let _quadCandles = [null, null, null, null];
   let _quadSymbols = ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'];
   let _quadIntervals = ['5m', '5m', '5m', '5m'];
   let _quadFetchSeq = [0, 0, 0, 0];
@@ -6986,10 +7179,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lwPivotR2Series = null;
   let _lwPivotS2Series = null;
 
-  // CPR (Central Pivot Range)
+  // CPR (Central Pivot Range + Multi-Timeframe S/R Levels)
   let _lwCprTcSeries = null;
   let _lwCprPivotSeries = null;
   let _lwCprBcSeries = null;
+  let _lwCprR1Series = null;
+  let _lwCprR2Series = null;
+  let _lwCprR3Series = null;
+  let _lwCprR4Series = null;
+  let _lwCprS1Series = null;
+  let _lwCprS2Series = null;
+  let _lwCprS3Series = null;
+  let _lwCprS4Series = null;
+  let _lwCprPrevHighSeries = null;
+  let _lwCprPrevLowSeries = null;
+  let _cprEnabled = true;
+  let _cprPeriodMode = 'auto';
+  let _cprShowBand = true;
+  let _cprShowR12 = true;
+  let _cprShowR34 = true;
+  let _cprShowPrevHL = true;
+  let _cprShowQuad = true;
+  let _cachedCprData = null;
 
   // Supertrend (ST Point)
   let _lwSupertrendBullSeries = null;
@@ -7005,6 +7216,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _orderFlowDeltaEnabled = true;
   let _liquidityRadarEnabled = true;
   let _pocEngineEnabled = true;
+  let _candleIdentifierEnabled = true;
+  let _candlePatternTrendFilter = true;
+  let _candlePatternQuadEnabled = true;
+  let _candlePatternMatches = [];
+  let _candlePatternByTime = new Map();
   let _cachedLiquidityMatrix = null;
   let _cachedVolumeProfile = null;
   let _srPriceLines = [];
@@ -7582,19 +7798,320 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     return markers;
   }
 
+  const CANDLE_PATTERN_META = {
+    DRAGONFLY_DOJI:   { name: 'Dragonfly Doji',   short: 'DF Doji',     category: 'single', bias: 'BULLISH', color: '#22d3ee', shape: 'circle',    position: 'belowBar', icon: '🐉' },
+    LONG_LEGGED_DOJI: { name: 'Long-Legged Doji', short: 'LL Doji',     category: 'single', bias: 'NEUTRAL', color: '#facc15', shape: 'circle',    position: 'aboveBar', icon: '⚖️' },
+    GRAVESTONE_DOJI:  { name: 'Gravestone Doji',  short: 'GS Doji',     category: 'single', bias: 'BEARISH', color: '#fb7185', shape: 'circle',    position: 'aboveBar', icon: '🪦' },
+    HANGING_MAN:      { name: 'Hanging Man',      short: 'HangMan',     category: 'single', bias: 'BEARISH', color: '#fb923c', shape: 'arrowDown', position: 'aboveBar', icon: '🪢' },
+    SHOOTING_STAR:    { name: 'Shooting Star',    short: 'ShootStar',   category: 'single', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '☄️' },
+    BULLISH_MARUBOZU: { name: 'Bullish Marubozu', short: 'Bull Maru',   category: 'single', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🟩' },
+    BEARISH_MARUBOZU: { name: 'Bearish Marubozu', short: 'Bear Maru',   category: 'single', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '🟥' },
+    SPINNING_TOP:     { name: 'Spinning Top',     short: 'Spin Top',    category: 'single', bias: 'NEUTRAL', color: '#c084fc', shape: 'circle',    position: 'aboveBar', icon: '🌀' },
+    SPINNING_BOTTOM:  { name: 'Spinning Bottom',  short: 'Spin Bot',    category: 'single', bias: 'BULLISH', color: '#2dd4bf', shape: 'circle',    position: 'belowBar', icon: '🌀' },
+    BULLISH_ENGULFING:{ name: 'Bullish Engulfing',short: 'Bull Engulf', category: 'double', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🐂' },
+    BEARISH_ENGULFING:{ name: 'Bearish Engulfing',short: 'Bear Engulf', category: 'double', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '🐻' },
+    BULLISH_HARAMI:   { name: 'Bullish Harami',   short: 'Bull Harami', category: 'double', bias: 'BULLISH', color: '#34d399', shape: 'arrowUp',   position: 'belowBar', icon: '🤰' },
+    BEARISH_HARAMI:   { name: 'Bearish Harami',   short: 'Bear Harami', category: 'double', bias: 'BEARISH', color: '#f87171', shape: 'arrowDown', position: 'aboveBar', icon: '🤰' },
+    PIERCING_LINE:    { name: 'Piercing Line',    short: 'Piercing',    category: 'double', bias: 'BULLISH', color: '#06b6d4', shape: 'arrowUp',   position: 'belowBar', icon: '⚡' },
+    DARK_CLOUD_COVER: { name: 'Dark Cloud Cover', short: 'Dark Cloud',  category: 'double', bias: 'BEARISH', color: '#f43f5e', shape: 'arrowDown', position: 'aboveBar', icon: '🌩️' },
+    BULLISH_KICKER:   { name: 'Bullish Kicker',   short: 'Bull Kicker', category: 'double', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🚀' },
+    BEARISH_KICKER:   { name: 'Bearish Kicker',   short: 'Bear Kicker', category: 'double', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '💥' },
+    TWEEZER_BOTTOM:   { name: 'Tweezer Bottom',   short: 'Tweezer Bot', category: 'double', bias: 'BULLISH', color: '#2dd4bf', shape: 'arrowUp',   position: 'belowBar', icon: '🔧' },
+    TWEEZER_TOP:      { name: 'Tweezer Top',      short: 'Tweezer Top', category: 'double', bias: 'BEARISH', color: '#fb923c', shape: 'arrowDown', position: 'aboveBar', icon: '🔧' },
+    MORNING_STAR:     { name: 'Morning Star',     short: 'Morning Star',category: 'triple', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🌅' },
+    EVENING_STAR:     { name: 'Evening Star',     short: 'Evening Star',category: 'triple', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '🌆' },
+  };
+  let _enabledCandlePatterns = new Set(Object.keys(CANDLE_PATTERN_META));
+
+  function computeCandleMetrics(c) {
+    const o = Number(c.open) || 0;
+    const h = Number(c.high) || 0;
+    const l = Number(c.low) || 0;
+    const cl = Number(c.close) || 0;
+    const spread = h - l;
+    if (spread <= 1e-9) return null;
+    const body = Math.abs(cl - o);
+    const upperWick = Math.max(0, h - Math.max(o, cl));
+    const lowerWick = Math.max(0, Math.min(o, cl) - l);
+    return {
+      open: o, high: h, low: l, close: cl, spread, body, upperWick, lowerWick,
+      bodyRatio: body / spread,
+      upperRatio: upperWick / spread,
+      lowerRatio: lowerWick / spread,
+      isBull: cl > o,
+      isBear: cl < o,
+    };
+  }
+
+  function getRollingAvgSpread(candles, idx, win = 14) {
+    const start = Math.max(0, idx - win + 1);
+    let sum = 0, cnt = 0;
+    for (let j = start; j <= idx; j++) {
+      const sp = Math.max(0, (Number(candles[j].high) || 0) - (Number(candles[j].low) || 0));
+      if (sp > 0) { sum += sp; cnt++; }
+    }
+    return cnt > 0 ? (sum / cnt) : 0;
+  }
+
+  function getPriorCandleTrend(candles, idx, lookback = 5) {
+    if (idx < 2) return 'FLAT';
+    const start = Math.max(0, idx - lookback);
+    const prevSlice = candles.slice(start, idx);
+    if (!prevSlice.length) return 'FLAT';
+    let sumClose = 0, prevHigh = -Infinity, prevLow = Infinity;
+    for (let j = 0; j < prevSlice.length; j++) {
+      const p = prevSlice[j];
+      sumClose += Number(p.close) || 0;
+      if (Number(p.high) > prevHigh) prevHigh = Number(p.high);
+      if (Number(p.low) < prevLow) prevLow = Number(p.low);
+    }
+    const sma = sumClose / prevSlice.length;
+    const curClose = Number(candles[idx].close) || 0;
+    const curHigh = Number(candles[idx].high) || 0;
+    const curLow = Number(candles[idx].low) || 0;
+    const slope = (Number(prevSlice[prevSlice.length - 1].close) || 0) - (Number(prevSlice[0].close) || 0);
+    if ((curClose > sma && slope >= 0) || (curHigh >= prevHigh && slope > 0)) return 'UP';
+    if ((curClose < sma && slope <= 0) || (curLow <= prevLow && slope < 0)) return 'DOWN';
+    return slope > 0 ? 'UP' : (slope < 0 ? 'DOWN' : 'FLAT');
+  }
+
+  function detectCandlePatterns(candles, timeframe = '5m', options = {}) {
+    if (!candles || candles.length === 0) return { matches: [], byTimeMap: new Map() };
+    const trendContext = options.trendContext !== undefined ? !!options.trendContext : _candlePatternTrendFilter;
+    const enabledSet = options.enabledPatterns || _enabledCandlePatterns;
+    const matches = [];
+    const byTimeMap = new Map();
+
+    const pushMatch = (idx, c, pid) => {
+      if (enabledSet && !enabledSet.has(pid)) return;
+      const meta = CANDLE_PATTERN_META[pid];
+      if (!meta) return;
+      const item = {
+        index: idx,
+        time: c.time,
+        unixSec: getUnixSec(c.time),
+        patternId: pid,
+        name: meta.name,
+        short: meta.short,
+        category: meta.category,
+        bias: meta.bias,
+        color: meta.color,
+        shape: meta.shape,
+        position: meta.position,
+        icon: meta.icon,
+        price: Math.round((Number(c.close) || 0) * 100) / 100,
+        timeframe: String(timeframe || '5m').toUpperCase(),
+      };
+      matches.push(item);
+      if (!byTimeMap.has(item.unixSec)) byTimeMap.set(item.unixSec, []);
+      byTimeMap.get(item.unixSec).push(item);
+    };
+
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      const m = computeCandleMetrics(c);
+      if (!m) continue;
+      const avgSpread = getRollingAvgSpread(candles, i, 14);
+      const minDojiSpread = avgSpread > 0 ? avgSpread * 0.35 : 0;
+      const trend = getPriorCandleTrend(candles, i, 5);
+
+      // Triple-stick patterns (3-candle reversals: Morning Star, Evening Star)
+      if (i >= 2) {
+        const c1 = computeCandleMetrics(candles[i - 2]);
+        const c2 = computeCandleMetrics(candles[i - 1]);
+        if (c1 && c2) {
+          const minStarSpread = avgSpread > 0 ? avgSpread * 0.55 : 0;
+          if (c1.spread >= minStarSpread && m.spread >= minStarSpread) {
+            const c1Mid = (c1.open + c1.close) / 2;
+            const c2Top = Math.max(c2.open, c2.close);
+            const c2Bot = Math.min(c2.open, c2.close);
+            const lookStart3 = Math.max(0, i - 6);
+            let recLow3 = Infinity, recHigh3 = -Infinity;
+            for (let j = lookStart3; j < i; j++) {
+              const b = candles[j];
+              if (Number(b.low) < recLow3) recLow3 = Number(b.low);
+              if (Number(b.high) > recHigh3) recHigh3 = Number(b.high);
+            }
+            const trendIntoStar = getPriorCandleTrend(candles, i - 1, 5);
+            if (
+              c1.isBear && c1.bodyRatio >= 0.45 &&
+              c2.bodyRatio <= 0.35 && c2.body <= 0.45 * c1.body &&
+              c2Top <= c1.open && c2Bot <= c1.close + 0.15 * c1.body &&
+              m.isBull && m.bodyRatio >= 0.45 && m.close >= c1Mid &&
+              (!trendContext || i < 4 || trendIntoStar === 'DOWN' || Math.min(c1.low, c2.low) <= recLow3)
+            ) {
+              pushMatch(i, c, 'MORNING_STAR');
+            } else if (
+              c1.isBull && c1.bodyRatio >= 0.45 &&
+              c2.bodyRatio <= 0.35 && c2.body <= 0.45 * c1.body &&
+              c2Bot >= c1.open && c2Top >= c1.close - 0.15 * c1.body &&
+              m.isBear && m.bodyRatio >= 0.45 && m.close <= c1Mid &&
+              (!trendContext || i < 4 || trendIntoStar === 'UP' || Math.max(c1.high, c2.high) >= recHigh3)
+            ) {
+              pushMatch(i, c, 'EVENING_STAR');
+            }
+          }
+        }
+      }
+
+      // Double-stick patterns
+      if (i >= 1) {
+        const prev = computeCandleMetrics(candles[i - 1]);
+        if (prev) {
+          if (prev.isBear && m.isBull && prev.bodyRatio >= 0.25 && m.open <= prev.close && m.close >= prev.open && m.body > prev.body) {
+            pushMatch(i, c, 'BULLISH_ENGULFING');
+          } else if (prev.isBull && m.isBear && prev.bodyRatio >= 0.25 && m.open >= prev.close && m.close <= prev.open && m.body > prev.body) {
+            pushMatch(i, c, 'BEARISH_ENGULFING');
+          }
+
+          // Tweezer Bottom & Tweezer Top
+          const maxPairSpread = Math.max(prev.spread, m.spread);
+          const tweezerTol = Math.max(1e-6, 0.12 * maxPairSpread);
+          const minTweezerSpread = avgSpread > 0 ? avgSpread * 0.45 : 0;
+          if (prev.spread >= minTweezerSpread && m.spread >= minTweezerSpread) {
+            const lookStart2 = Math.max(0, i - 3);
+            let recLow2 = Infinity, recHigh2 = -Infinity;
+            for (let j = lookStart2; j < i; j++) {
+              const b = candles[j];
+              if (Number(b.low) < recLow2) recLow2 = Number(b.low);
+              if (Number(b.high) > recHigh2) recHigh2 = Number(b.high);
+            }
+            const fallingIntoPrev = i >= 2 && prev.close < (Number(candles[i - 2].close) || 0);
+            const risingIntoPrev = i >= 2 && prev.close > (Number(candles[i - 2].close) || 0);
+            if (
+              prev.isBear && m.isBull && prev.bodyRatio >= 0.20 && m.bodyRatio >= 0.20 &&
+              Math.abs(m.low - prev.low) <= tweezerTol &&
+              (!trendContext || i < 3 || fallingIntoPrev || Math.min(prev.low, m.low) <= recLow2 + tweezerTol)
+            ) {
+              pushMatch(i, c, 'TWEEZER_BOTTOM');
+            } else if (
+              prev.isBull && m.isBear && prev.bodyRatio >= 0.20 && m.bodyRatio >= 0.20 &&
+              Math.abs(m.high - prev.high) <= tweezerTol &&
+              (!trendContext || i < 3 || risingIntoPrev || Math.max(prev.high, m.high) >= recHigh2 - tweezerTol)
+            ) {
+              pushMatch(i, c, 'TWEEZER_TOP');
+            }
+          }
+
+          const substantialPrev = prev.bodyRatio >= 0.45 && (avgSpread <= 0 || prev.spread >= avgSpread * 0.60);
+          if (substantialPrev) {
+            const prevMid = (prev.open + prev.close) / 2;
+
+            // Bullish & Bearish Kicker
+            if (prev.isBear && m.isBull && m.bodyRatio >= 0.50 && (avgSpread <= 0 || m.spread >= avgSpread * 0.55) && m.open >= prev.open && m.low >= prev.close) {
+              pushMatch(i, c, 'BULLISH_KICKER');
+            } else if (prev.isBull && m.isBear && m.bodyRatio >= 0.50 && (avgSpread <= 0 || m.spread >= avgSpread * 0.55) && m.open <= prev.open && m.high <= prev.close) {
+              pushMatch(i, c, 'BEARISH_KICKER');
+            }
+
+            // Bullish & Bearish Harami
+            if (prev.isBear && m.isBull && (m.open > prev.close || (m.open === prev.close && m.low >= prev.low)) && m.close <= prev.open && m.body <= 0.70 * prev.body) {
+              pushMatch(i, c, 'BULLISH_HARAMI');
+            } else if (prev.isBull && m.isBear && (m.open < prev.close || (m.open === prev.close && m.high <= prev.high)) && m.close >= prev.open && m.body <= 0.70 * prev.body) {
+              pushMatch(i, c, 'BEARISH_HARAMI');
+            }
+
+            // Piercing Line & Dark Cloud Cover
+            if (prev.isBear && m.isBull && (m.open < prev.close || (m.open <= prev.close && m.low < prev.low)) && m.close > prevMid && m.close < prev.open) {
+              pushMatch(i, c, 'PIERCING_LINE');
+            } else if (prev.isBull && m.isBear && (m.open > prev.close || (m.open >= prev.close && m.high > prev.high)) && m.close < prevMid && m.close > prev.open) {
+              pushMatch(i, c, 'DARK_CLOUD_COVER');
+            }
+          }
+        }
+      }
+
+      // Single-stick patterns
+      if (m.bodyRatio <= 0.10 && m.spread >= minDojiSpread) {
+        if (m.upperRatio <= 0.12 && m.lowerRatio >= 0.65) {
+          pushMatch(i, c, 'DRAGONFLY_DOJI');
+        } else if (m.lowerRatio <= 0.12 && m.upperRatio >= 0.65) {
+          pushMatch(i, c, 'GRAVESTONE_DOJI');
+        } else if (m.upperRatio >= 0.30 && m.lowerRatio >= 0.30 && (avgSpread <= 0 || m.spread >= avgSpread * 0.70)) {
+          pushMatch(i, c, 'LONG_LEGGED_DOJI');
+        }
+      } else if (m.bodyRatio > 0.10 && m.bodyRatio <= 0.35) {
+        const isHangShape = m.upperRatio <= 0.12 && m.lowerWick >= 2.0 * m.body && m.lowerRatio >= 0.55;
+        const isShootShape = m.lowerRatio <= 0.12 && m.upperWick >= 2.0 * m.body && m.upperRatio >= 0.55;
+        if (isHangShape && (!trendContext || trend === 'UP')) {
+          pushMatch(i, c, 'HANGING_MAN');
+        } else if (isShootShape && (!trendContext || trend === 'UP')) {
+          pushMatch(i, c, 'SHOOTING_STAR');
+        } else if (
+          m.upperRatio >= 0.22 &&
+          m.lowerRatio >= 0.22 &&
+          Math.max(m.upperWick, m.lowerWick) <= 2.2 * Math.min(m.upperWick, m.lowerWick) &&
+          (avgSpread <= 0 || m.spread >= avgSpread * 0.45)
+        ) {
+          pushMatch(i, c, trend === 'DOWN' ? 'SPINNING_BOTTOM' : 'SPINNING_TOP');
+        }
+      }
+
+      if (m.bodyRatio >= 0.85 && m.upperRatio <= 0.08 && m.lowerRatio <= 0.08 && (avgSpread <= 0 || m.spread >= avgSpread * 0.75)) {
+        pushMatch(i, c, m.isBull ? 'BULLISH_MARUBOZU' : 'BEARISH_MARUBOZU');
+      }
+    }
+
+    return { matches, byTimeMap };
+  }
+
+  function buildCandlePatternMarkers(candles, timeframe, options = {}) {
+    const res = detectCandlePatterns(candles, timeframe, options);
+    const markers = [];
+    // Group per timestamp into concise non-overlapping chart labels
+    res.byTimeMap.forEach((items) => {
+      if (!items || items.length === 0) return;
+      const primary = items[0];
+      const text = items.length === 1
+        ? `${primary.icon} ${primary.name}`
+        : items.map(it => `${it.icon} ${it.name}`).join(' + ');
+      markers.push({
+        time: primary.time,
+        position: primary.position,
+        color: primary.color,
+        shape: primary.shape,
+        text: text,
+      });
+    });
+    return { markers, matches: res.matches, byTimeMap: res.byTimeMap };
+  }
+
   function updateVolumeMarkers() {
     if (!_lwCandleSeries) return;
     const chk = document.getElementById('nc-toggle-volsignals');
     const showSignals = chk ? chk.checked : false;
-    const showMarkers = showSignals || _orderFlowDeltaEnabled || _liquidityRadarEnabled || _pocEngineEnabled;
+    const showVolMarkers = showSignals || _orderFlowDeltaEnabled || _liquidityRadarEnabled || _pocEngineEnabled;
 
-    if (!showMarkers || !_cachedCandles || _cachedCandles.length < 10) {
+    if (!_cachedCandles || _cachedCandles.length === 0) {
+      _candlePatternMatches = [];
+      _candlePatternByTime = new Map();
       _lwCandleSeries.setMarkers([]);
+      renderCandlePatternHits();
       return;
     }
-    const currentCandles = (_currentChartType === 'volumecandles') ? calculateVolumeCandles(_cachedCandles) : ((_currentChartType === 'heikinashi') ? calculateHeikinAshi(_cachedCandles) : _cachedCandles);
-    const markers = calculateVolumeSignalMarkers(currentCandles);
-    _lwCandleSeries.setMarkers(markers);
+
+    let merged = [];
+    if (showVolMarkers && _cachedCandles.length >= 10) {
+      const volCandles = (_currentChartType === 'volumecandles')
+        ? calculateVolumeCandles(_cachedCandles)
+        : ((_currentChartType === 'heikinashi') ? calculateHeikinAshi(_cachedCandles) : _cachedCandles);
+      merged = merged.concat(calculateVolumeSignalMarkers(volCandles));
+    }
+
+    if (_candleIdentifierEnabled) {
+      const patCandles = (_currentChartType === 'heikinashi') ? calculateHeikinAshi(_cachedCandles) : _cachedCandles;
+      const cpRes = buildCandlePatternMarkers(patCandles, _lwInterval);
+      _candlePatternMatches = cpRes.matches;
+      _candlePatternByTime = cpRes.byTimeMap;
+      merged = merged.concat(cpRes.markers);
+    } else {
+      _candlePatternMatches = [];
+      _candlePatternByTime = new Map();
+    }
+
+    merged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
+    _lwCandleSeries.setMarkers(merged);
+    renderCandlePatternHits();
   }
 
   function getUnixSec(t) {
@@ -7931,63 +8448,157 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     return { pp, r1, s1, r2, s2 };
   }
 
-  // --- CPR (Central Pivot Range: TC, Pivot, BC) ---
-  function calculateCPR(candles) {
-    if (!candles || candles.length === 0) return { tc: [], pivot: [], bc: [] };
-    let dayBars = {};
-    let dayList = [];
+  // --- Multi-Timeframe CPR (Central Pivot Range: TC, Pivot, BC + R1-R4 / S1-S4 / Prev H-L) ---
+  function resolveCprPeriod(timeframe = '5m', requestedPeriod = 'auto') {
+    const req = String(requestedPeriod || 'auto').trim().toLowerCase();
+    if (req === 'daily' || req === 'weekly' || req === 'monthly') return req;
+    const tf = String(timeframe || '5m').trim().toLowerCase();
+    if (tf === '1w' || tf === '1wk') return 'monthly';
+    if (tf === '1d') return 'weekly';
+    return 'daily';
+  }
+
+  function getCprPeriodKey(sec, periodMode) {
+    const d = new Date((sec + 19800) * 1000);
+    if (periodMode === 'monthly') {
+      return d.toISOString().slice(0, 7);
+    }
+    if (periodMode === 'weekly') {
+      const tmp = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+      const dayNum = tmp.getUTCDay() || 7;
+      tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
+      return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+    }
+    return d.toISOString().slice(0, 10);
+  }
+
+  function computeCprLevelsFromHlc(H, L, C) {
+    const P = (H + L + C) / 3;
+    const bcRaw = (H + L) / 2;
+    const tcRaw = 2 * P - bcRaw;
+    const TC = Math.max(tcRaw, bcRaw);
+    const BC = Math.min(tcRaw, bcRaw);
+    const R1 = 2 * P - L;
+    const S1 = 2 * P - H;
+    const R2 = P + (H - L);
+    const S2 = P - (H - L);
+    const R3 = H + 2 * (P - L);
+    const S3 = L - 2 * (H - P);
+    const R4 = R3 + (R2 - R1);
+    const S4 = S3 - (S1 - S2);
+    const widthPts = TC - BC;
+    const widthPct = P > 0 ? (widthPts / P) * 100 : 0;
+    const widthClass = widthPct < 0.25 ? 'Narrow (Trending)' : (widthPct > 0.55 ? 'Wide (Rangebound)' : 'Average');
+    const rnd = v => Math.round(v * 100) / 100;
+    return {
+      tc: rnd(TC),
+      pivot: rnd(P),
+      bc: rnd(BC),
+      r1: rnd(R1),
+      r2: rnd(R2),
+      r3: rnd(R3),
+      r4: rnd(R4),
+      s1: rnd(S1),
+      s2: rnd(S2),
+      s3: rnd(S3),
+      s4: rnd(S4),
+      prevHigh: rnd(H),
+      prevLow: rnd(L),
+      prevClose: rnd(C),
+      widthPts: rnd(widthPts),
+      widthPct: Math.round(widthPct * 1000) / 1000,
+      widthClass,
+    };
+  }
+
+  function calculateCPR(candles, timeframe = '5m', cprPeriod = 'auto') {
+    const effectivePeriod = resolveCprPeriod(timeframe, cprPeriod);
+    const emptySeries = {
+      tc: [], pivot: [], bc: [],
+      r1: [], r2: [], r3: [], r4: [],
+      s1: [], s2: [], s3: [], s4: [],
+      prevHigh: [], prevLow: [],
+      current: null, nextCpr: null, effectivePeriod, timeframe,
+    };
+    if (!candles || candles.length === 0) return emptySeries;
+
+    const periodBars = {};
+    const periodList = [];
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const sec = getUnixSec(c.time);
-      const dateKey = new Date((sec + 19800) * 1000).toISOString().slice(0, 10);
-      if (!dayBars[dateKey]) {
-        dayBars[dateKey] = { high: c.high, low: c.low, close: c.close };
-        dayList.push(dateKey);
+      const key = getCprPeriodKey(sec, effectivePeriod);
+      if (!periodBars[key]) {
+        periodBars[key] = { high: Number(c.high), low: Number(c.low), close: Number(c.close) };
+        periodList.push(key);
       } else {
-        if (c.high > dayBars[dateKey].high) dayBars[dateKey].high = c.high;
-        if (c.low < dayBars[dateKey].low) dayBars[dateKey].low = c.low;
-        dayBars[dateKey].close = c.close;
+        const b = periodBars[key];
+        if (Number(c.high) > b.high) b.high = Number(c.high);
+        if (Number(c.low) < b.low) b.low = Number(c.low);
+        b.close = Number(c.close);
       }
     }
 
-    let dayCpr = {};
-    for (let k = 1; k < dayList.length; k++) {
-      const prev = dayBars[dayList[k - 1]];
-      const H = prev.high, L = prev.low, C = prev.close;
-      const P = (H + L + C) / 3;
-      const BC = (H + L) / 2;
-      const TC = 2 * P - BC;
-      dayCpr[dayList[k]] = {
-        pivot: Math.round(P * 100) / 100,
-        bc: Math.round(BC * 100) / 100,
-        tc: Math.round(TC * 100) / 100,
-      };
+    const periodCpr = {};
+    for (let k = 1; k < periodList.length; k++) {
+      const prev = periodBars[periodList[k - 1]];
+      const cur = periodBars[periodList[k]];
+      const lvl = computeCprLevelsFromHlc(prev.high, prev.low, prev.close);
+      lvl.periodKey = periodList[k];
+      lvl.sourcePeriodKey = periodList[k - 1];
+      lvl.isVirgin = (cur.low > lvl.tc || cur.high < lvl.bc);
+      periodCpr[periodList[k]] = lvl;
     }
-    if (dayList.length > 0 && !dayCpr[dayList[0]]) {
-      const prev = dayBars[dayList[0]];
-      const P = (prev.high + prev.low + prev.close) / 3;
-      const BC = (prev.high + prev.low) / 2;
-      const TC = 2 * P - BC;
-      dayCpr[dayList[0]] = {
-        pivot: Math.round(P * 100) / 100,
-        bc: Math.round(BC * 100) / 100,
-        tc: Math.round(TC * 100) / 100,
-      };
+    if (periodList.length > 0 && !periodCpr[periodList[0]]) {
+      const d0 = periodBars[periodList[0]];
+      const lvl0 = computeCprLevelsFromHlc(d0.high, d0.low, d0.close);
+      lvl0.periodKey = periodList[0];
+      lvl0.sourcePeriodKey = periodList[0];
+      lvl0.isVirgin = false;
+      periodCpr[periodList[0]] = lvl0;
     }
 
-    let tc = [], pivot = [], bc = [];
+    const tc = [], pivot = [], bc = [];
+    const r1 = [], r2 = [], r3 = [], r4 = [];
+    const s1 = [], s2 = [], s3 = [], s4 = [];
+    const prevHigh = [], prevLow = [];
+
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const sec = getUnixSec(c.time);
-      const dateKey = new Date((sec + 19800) * 1000).toISOString().slice(0, 10);
-      const cpr = dayCpr[dateKey] || dayCpr[dayList[0]];
-      if (cpr) {
-        tc.push({ time: c.time, value: cpr.tc });
-        pivot.push({ time: c.time, value: cpr.pivot });
-        bc.push({ time: c.time, value: cpr.bc });
+      const key = getCprPeriodKey(sec, effectivePeriod);
+      const lvl = periodCpr[key] || periodCpr[periodList[0]];
+      if (lvl) {
+        tc.push({ time: c.time, value: lvl.tc });
+        pivot.push({ time: c.time, value: lvl.pivot });
+        bc.push({ time: c.time, value: lvl.bc });
+        r1.push({ time: c.time, value: lvl.r1 });
+        r2.push({ time: c.time, value: lvl.r2 });
+        r3.push({ time: c.time, value: lvl.r3 });
+        r4.push({ time: c.time, value: lvl.r4 });
+        s1.push({ time: c.time, value: lvl.s1 });
+        s2.push({ time: c.time, value: lvl.s2 });
+        s3.push({ time: c.time, value: lvl.s3 });
+        s4.push({ time: c.time, value: lvl.s4 });
+        prevHigh.push({ time: c.time, value: lvl.prevHigh });
+        prevLow.push({ time: c.time, value: lvl.prevLow });
       }
     }
-    return { tc, pivot, bc };
+
+    const latestKey = periodList[periodList.length - 1];
+    const current = periodCpr[latestKey] || null;
+    const latestBar = periodBars[latestKey];
+    const nextCpr = latestBar ? computeCprLevelsFromHlc(latestBar.high, latestBar.low, latestBar.close) : null;
+
+    return {
+      tc, pivot, bc,
+      r1, r2, r3, r4,
+      s1, s2, s3, s4,
+      prevHigh, prevLow,
+      current, nextCpr, effectivePeriod, timeframe,
+    };
   }
 
   // --- Supertrend / ST Point (Period 10, Multiplier 3) ---
@@ -8135,7 +8746,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -8279,7 +8890,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function resetDefaultIndicators() {
-    const defaults = { vol: true, volsignals: true, ema9: true, ema20: true, cpr: true, supertrend: true };
+    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, supertrend: true };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) {
@@ -8290,7 +8901,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function saveIndicatorPreferences() {
-    const prefs = { custom_ema_period: getCustomEmaPeriod() };
+    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2 };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) prefs[id] = el.checked;
@@ -8310,6 +8921,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           syncCustomEmaInputs(p);
           if (_lwEmaCustomSeries) _lwEmaCustomSeries.applyOptions({ title: `EMA ${p}` });
         }
+        if (prefs.schemaVersion_cpr !== 2) {
+          prefs.cpr = true;
+        }
         Object.keys(prefs).forEach(id => {
           const el = document.getElementById('nc-toggle-' + id);
           if (el && typeof prefs[id] === 'boolean') {
@@ -8321,6 +8935,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     } catch (e) {}
     const chkVol = document.getElementById('nc-toggle-volsignals');
     if (chkVol) syncVolSignalsButton(chkVol.checked);
+    const chkCid = document.getElementById('nc-toggle-candleid');
+    if (chkCid) {
+      _candleIdentifierEnabled = !!chkCid.checked;
+      syncCandleIdentifierButton(_candleIdentifierEnabled);
+    }
+    loadCandlePatternPreferences();
+    const chkCpr = document.getElementById('nc-toggle-cpr');
+    if (chkCpr) {
+      _cprEnabled = !!chkCpr.checked;
+      syncCprButton(_cprEnabled);
+    }
+    loadCprPreferences();
     updateActiveIndicatorCount();
   }
 
@@ -8522,6 +9148,46 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         pocPill.style.display = 'none';
       }
     }
+
+    // Update Candle Pattern Identifier Pill (hovered bar or latest pattern summary)
+    const cpPill = document.getElementById('nc-candle-pattern-pill');
+    const cpText = document.getElementById('nc-candle-pattern-text');
+    if (cpPill && cpText) {
+      if (_candleIdentifierEnabled) {
+        cpPill.style.display = 'inline-flex';
+        const targetSec = getUnixSec(cTime || (_lastCandle ? _lastCandle.time : 0));
+        const barMatches = targetSec ? (_candlePatternByTime.get(targetSec) || []) : [];
+        if (barMatches.length > 0) {
+          const names = barMatches.map(m => {
+            const catTag = m.category === 'triple' ? '3-Bar' : (m.category === 'double' ? '2-Bar' : '1-Bar');
+            return `${m.icon} ${m.name} (${catTag} • ${m.bias})`;
+          }).join(' | ');
+          const primaryBias = barMatches[0].bias;
+          const borderCol = primaryBias === 'BULLISH' ? '#10b981' : (primaryBias === 'BEARISH' ? '#ef4444' : '#facc15');
+          const bgCol = primaryBias === 'BULLISH' ? 'rgba(16, 185, 129, 0.25)' : (primaryBias === 'BEARISH' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(250, 204, 21, 0.2)');
+          cpPill.style.background = bgCol;
+          cpPill.style.border = `1px solid ${borderCol}`;
+          cpText.style.color = '#f8fafc';
+          cpText.innerHTML = names;
+        } else if (_candlePatternMatches && _candlePatternMatches.length > 0) {
+          const lastHit = _candlePatternMatches[_candlePatternMatches.length - 1];
+          const d = new Date((lastHit.unixSec + 19800) * 1000);
+          const hh = String(d.getUTCHours()).padStart(2, '0');
+          const mm = String(d.getUTCMinutes()).padStart(2, '0');
+          cpPill.style.background = 'rgba(8, 145, 178, 0.25)';
+          cpPill.style.border = '1px solid rgba(34, 211, 238, 0.45)';
+          cpText.style.color = '#67e8f9';
+          cpText.innerHTML = `🕯️ ${lastHit.timeframe}: Last ${lastHit.icon} ${lastHit.name} @ ${hh}:${mm} (${_candlePatternMatches.length} hits)`;
+        } else {
+          cpPill.style.background = 'rgba(8, 145, 178, 0.20)';
+          cpPill.style.border = '1px solid rgba(34, 211, 238, 0.35)';
+          cpText.style.color = '#67e8f9';
+          cpText.innerHTML = `🕯️ ${String(_lwInterval || '5m').toUpperCase()}: No Pattern on Bar`;
+        }
+      } else {
+        cpPill.style.display = 'none';
+      }
+    }
   }
 
   function resizeCharts() {
@@ -8581,6 +9247,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       updateVolumeMarkers();
     }
 
+    if (ind === 'candleid') {
+      _candleIdentifierEnabled = show;
+      syncCandleIdentifierButton(show);
+      updateVolumeMarkers();
+      refreshAllQuadPatternMarkers();
+      if (_lastCandle) {
+        updateOhlcvDisplay(_lastCandle.open, _lastCandle.high, _lastCandle.low, _lastCandle.close, _lastCandle.volume || 0, _lastCandle.time);
+      }
+    }
+
     if (ind === 'vol') {
       if (_lwVolumeSeries) _lwVolumeSeries.applyOptions({ visible: show });
       if (_quadVolumeSeries) {
@@ -8613,11 +9289,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     if (ind === 'cpr') {
-      if (_lwCprTcSeries) _lwCprTcSeries.applyOptions({ visible: show });
-      if (_lwCprPivotSeries) _lwCprPivotSeries.applyOptions({ visible: show });
-      if (_lwCprBcSeries) _lwCprBcSeries.applyOptions({ visible: show });
-      const cprLeg = document.getElementById('nc-legend-cpr-box');
-      if (cprLeg) cprLeg.style.display = show ? 'inline' : 'none';
+      _cprEnabled = show;
+      syncCprButton(show);
+      updateCprVisibility();
+      refreshAllQuadCpr();
+      renderCprLevelsPanel();
     }
 
     if (ind === 'supertrend' || ind === 'st') {
@@ -8697,6 +9373,460 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       btn.style.borderColor = isOn ? '#f59e0b' : '#64748b';
       btn.style.color = isOn ? '#fbbf24' : '#94a3b8';
     }
+  }
+
+  function toggleCandleIdentifierSwitch(forceState) {
+    const chk = document.getElementById('nc-toggle-candleid');
+    const newState = typeof forceState === 'boolean' ? forceState : (chk ? !chk.checked : !_candleIdentifierEnabled);
+    if (chk) chk.checked = newState;
+    _candleIdentifierEnabled = newState;
+    syncCandleIdentifierButton(newState);
+    toggleIndicator('candleid');
+  }
+
+  function syncCandleIdentifierButton(isOn) {
+    const btn = document.getElementById('btn-toggle-candle-id');
+    const badge = document.getElementById('nc-candleid-status-badge');
+    if (badge) {
+      badge.innerText = isOn ? 'ON' : 'OFF';
+      badge.style.background = isOn ? 'rgba(34, 211, 238, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      badge.style.color = isOn ? '#22d3ee' : '#94a3b8';
+    }
+    if (btn) {
+      btn.style.background = isOn ? 'rgba(6, 182, 212, 0.28)' : '#1e293b';
+      btn.style.borderColor = isOn ? '#06b6d4' : '#64748b';
+      btn.style.color = isOn ? '#22d3ee' : '#94a3b8';
+    }
+  }
+
+  function toggleCandlePatternPanel(forceState) {
+    const p = document.getElementById('chart-candle-pattern-panel');
+    const b = document.getElementById('btn-toggle-candle-panel');
+    if (!p) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : (p.style.display === 'none' || !p.style.display);
+    p.style.display = willOpen ? 'block' : 'none';
+    if (b) {
+      const cntEl = document.getElementById('nc-candleid-hits-count');
+      const cnt = cntEl ? cntEl.innerText : (_candlePatternMatches ? _candlePatternMatches.length : 0);
+      b.innerHTML = `🔍 Patterns (<span id="nc-candleid-hits-count">${cnt}</span>) ${willOpen ? '▲' : '▼'}`;
+      b.style.background = willOpen ? '#0891b2' : '#1e293b';
+      b.style.color = willOpen ? '#fff' : '#67e8f9';
+    }
+    if (willOpen) renderCandlePatternHits();
+  }
+
+  function toggleSingleCandlePattern(pid, checked) {
+    if (checked) _enabledCandlePatterns.add(pid);
+    else _enabledCandlePatterns.delete(pid);
+    syncCandleSelectionTypeUI();
+    saveCandlePatternPreferences();
+    updateVolumeMarkers();
+    refreshAllQuadPatternMarkers();
+  }
+
+  function syncCandleSelectionTypeUI() {
+    const allIds = Object.keys(CANDLE_PATTERN_META);
+    const cats = ['single', 'double', 'triple'];
+    const fullCat = {};
+    const anyCat = {};
+    cats.forEach(cat => {
+      const catIds = allIds.filter(k => CANDLE_PATTERN_META[k].category === cat);
+      fullCat[cat] = catIds.length > 0 && catIds.every(k => _enabledCandlePatterns.has(k));
+      anyCat[cat] = catIds.some(k => _enabledCandlePatterns.has(k));
+      const chk = document.getElementById('cp-type-' + cat);
+      if (chk) {
+        chk.checked = fullCat[cat];
+        chk.indeterminate = !fullCat[cat] && anyCat[cat];
+      }
+    });
+
+    const sel = document.getElementById('candle-selection-type');
+    if (sel) {
+      const s = fullCat.single && !anyCat.double && !anyCat.triple;
+      const d = fullCat.double && !anyCat.single && !anyCat.triple;
+      const t = fullCat.triple && !anyCat.single && !anyCat.double;
+      const allOn = fullCat.single && fullCat.double && fullCat.triple;
+      const sd = fullCat.single && fullCat.double && !anyCat.triple;
+      const dt = fullCat.double && fullCat.triple && !anyCat.single;
+      if (allOn) sel.value = 'all';
+      else if (s) sel.value = 'single';
+      else if (d) sel.value = 'double';
+      else if (t) sel.value = 'triple';
+      else if (sd) sel.value = 'single_double';
+      else if (dt) sel.value = 'double_triple';
+      else sel.value = 'custom';
+    }
+  }
+
+  function onCandleSelectionTypeChange(val) {
+    const allIds = Object.keys(CANDLE_PATTERN_META);
+    let cats = null;
+    if (val === 'all') cats = new Set(['single', 'double', 'triple']);
+    else if (val === 'single') cats = new Set(['single']);
+    else if (val === 'double') cats = new Set(['double']);
+    else if (val === 'triple') cats = new Set(['triple']);
+    else if (val === 'single_double') cats = new Set(['single', 'double']);
+    else if (val === 'double_triple') cats = new Set(['double', 'triple']);
+    else return; // 'custom'
+
+    _enabledCandlePatterns = new Set(allIds.filter(k => cats.has(CANDLE_PATTERN_META[k].category)));
+    document.querySelectorAll('.cp-filter-chk').forEach(chk => {
+      chk.checked = _enabledCandlePatterns.has(chk.value);
+    });
+    syncCandleSelectionTypeUI();
+    if (!_candleIdentifierEnabled) {
+      toggleCandleIdentifierSwitch(true);
+    } else {
+      updateVolumeMarkers();
+      refreshAllQuadPatternMarkers();
+    }
+    saveCandlePatternPreferences();
+  }
+
+  function toggleCandleCategoryGroup(cat, checked) {
+    const allIds = Object.keys(CANDLE_PATTERN_META);
+    allIds.forEach(k => {
+      if (CANDLE_PATTERN_META[k].category === cat) {
+        if (checked) _enabledCandlePatterns.add(k);
+        else _enabledCandlePatterns.delete(k);
+      }
+    });
+    document.querySelectorAll('.cp-filter-chk').forEach(chk => {
+      chk.checked = _enabledCandlePatterns.has(chk.value);
+    });
+    syncCandleSelectionTypeUI();
+    if (!_candleIdentifierEnabled && checked) {
+      toggleCandleIdentifierSwitch(true);
+    } else {
+      updateVolumeMarkers();
+      refreshAllQuadPatternMarkers();
+    }
+    saveCandlePatternPreferences();
+  }
+
+  function setCandlePatternPreset(preset) {
+    const allIds = Object.keys(CANDLE_PATTERN_META);
+    let nextIds = [];
+    if (preset === 'all') nextIds = allIds;
+    else if (preset === 'single') nextIds = allIds.filter(k => CANDLE_PATTERN_META[k].category === 'single');
+    else if (preset === 'double') nextIds = allIds.filter(k => CANDLE_PATTERN_META[k].category === 'double');
+    else if (preset === 'triple') nextIds = allIds.filter(k => CANDLE_PATTERN_META[k].category === 'triple');
+    else if (preset === 'bullish') nextIds = allIds.filter(k => CANDLE_PATTERN_META[k].bias === 'BULLISH');
+    else if (preset === 'bearish') nextIds = allIds.filter(k => CANDLE_PATTERN_META[k].bias === 'BEARISH');
+    else if (preset === 'none') nextIds = [];
+
+    _enabledCandlePatterns = new Set(nextIds);
+    document.querySelectorAll('.cp-filter-chk').forEach(chk => {
+      chk.checked = _enabledCandlePatterns.has(chk.value);
+    });
+    syncCandleSelectionTypeUI();
+    if (!_candleIdentifierEnabled && nextIds.length > 0) {
+      toggleCandleIdentifierSwitch(true);
+    } else {
+      updateVolumeMarkers();
+      refreshAllQuadPatternMarkers();
+    }
+    saveCandlePatternPreferences();
+  }
+
+  function toggleCandlePatternTrendFilter() {
+    const chk = document.getElementById('candle-trend-context-chk');
+    _candlePatternTrendFilter = chk ? !!chk.checked : true;
+    saveCandlePatternPreferences();
+    updateVolumeMarkers();
+    refreshAllQuadPatternMarkers();
+  }
+
+  function toggleCandlePatternQuad() {
+    const chk = document.getElementById('candle-quad-sync-chk');
+    _candlePatternQuadEnabled = chk ? !!chk.checked : true;
+    saveCandlePatternPreferences();
+    refreshAllQuadPatternMarkers();
+  }
+
+  function saveCandlePatternPreferences() {
+    try {
+      localStorage.setItem('nifty_trader_candle_pattern_prefs', JSON.stringify({
+        schemaVersion: 2,
+        enabled: Array.from(_enabledCandlePatterns),
+        trendContext: _candlePatternTrendFilter,
+        quadEnabled: _candlePatternQuadEnabled,
+      }));
+    } catch (e) {}
+  }
+
+  function loadCandlePatternPreferences() {
+    try {
+      const raw = localStorage.getItem('nifty_trader_candle_pattern_prefs');
+      if (!raw) {
+        syncCandleSelectionTypeUI();
+        return;
+      }
+      const prefs = JSON.parse(raw);
+      if (Array.isArray(prefs.enabled)) {
+        const nextSet = new Set(prefs.enabled);
+        if (prefs.schemaVersion !== 2 && prefs.enabled.length >= 15) {
+          ['BULLISH_KICKER', 'BEARISH_KICKER', 'TWEEZER_BOTTOM', 'TWEEZER_TOP', 'MORNING_STAR', 'EVENING_STAR'].forEach(k => nextSet.add(k));
+        }
+        _enabledCandlePatterns = nextSet;
+        document.querySelectorAll('.cp-filter-chk').forEach(chk => {
+          chk.checked = _enabledCandlePatterns.has(chk.value);
+        });
+      }
+      if (typeof prefs.trendContext === 'boolean') {
+        _candlePatternTrendFilter = prefs.trendContext;
+        const tc = document.getElementById('candle-trend-context-chk');
+        if (tc) tc.checked = _candlePatternTrendFilter;
+      }
+      if (typeof prefs.quadEnabled === 'boolean') {
+        _candlePatternQuadEnabled = prefs.quadEnabled;
+        const qc = document.getElementById('candle-quad-sync-chk');
+        if (qc) qc.checked = _candlePatternQuadEnabled;
+      }
+      syncCandleSelectionTypeUI();
+    } catch (e) {}
+  }
+
+  function scrollToCandlePatternTime(unixSec) {
+    if (!_lwChart || !_cachedCandles || _cachedCandles.length === 0) return;
+    const idx = _cachedCandles.findIndex(c => getUnixSec(c.time) === unixSec);
+    if (idx < 0) return;
+    const fromIdx = Math.max(0, idx - 18);
+    const toIdx = Math.min(_cachedCandles.length - 1, idx + 18);
+    try {
+      _lwChart.timeScale().setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+    } catch (e) {}
+    const c = _cachedCandles[idx];
+    if (c) updateOhlcvDisplay(c.open, c.high, c.low, c.close, c.volume || 0, c.time);
+  }
+
+  function renderCandlePatternHits() {
+    const cntEl = document.getElementById('nc-candleid-hits-count');
+    if (cntEl) cntEl.innerText = String(_candlePatternMatches ? _candlePatternMatches.length : 0);
+    const tfBadge = document.getElementById('candle-panel-tf-badge');
+    if (tfBadge) tfBadge.innerText = String(_lwInterval || '5m').toUpperCase();
+
+    const listEl = document.getElementById('candle-pattern-hits-list');
+    if (!listEl) return;
+    if (!_candleIdentifierEnabled) {
+      listEl.innerHTML = '<span style="color: var(--text-secondary); font-style: italic;">Candle Identifier is OFF.</span>';
+      return;
+    }
+    if (!_candlePatternMatches || _candlePatternMatches.length === 0) {
+      listEl.innerHTML = `<span style="color: var(--text-secondary); font-style: italic;">No enabled patterns detected on ${String(_lwInterval || '5m').toUpperCase()} bars yet.</span>`;
+      return;
+    }
+    const recent = _candlePatternMatches.slice(-14).reverse();
+    listEl.innerHTML = recent.map(m => {
+      const d = new Date((m.unixSec + 19800) * 1000);
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      const mon = IST_MONTHS[d.getUTCMonth()];
+      const hh = String(d.getUTCHours()).padStart(2, '0');
+      const mm = String(d.getUTCMinutes()).padStart(2, '0');
+      const timeLbl = (_lwInterval === '1d' || _lwInterval === '1w' || _lwInterval === '1wk')
+        ? `${day} ${mon}`
+        : `${day} ${mon} ${hh}:${mm}`;
+      const col = m.bias === 'BULLISH' ? '#10b981' : (m.bias === 'BEARISH' ? '#ef4444' : '#facc15');
+      const bg = m.bias === 'BULLISH' ? 'rgba(16, 185, 129, 0.14)' : (m.bias === 'BEARISH' ? 'rgba(239, 68, 68, 0.14)' : 'rgba(250, 204, 21, 0.14)');
+      return `<button type="button" onclick="scrollToCandlePatternTime(${m.unixSec})" class="btn" style="background: ${bg}; border: 1px solid ${col}; color: ${col}; padding: 2px 8px; border-radius: 4px; font-size: 0.68rem; font-weight: 700; cursor: pointer;" title="${m.name} (${m.category === 'triple' ? 'Triple-Stick' : (m.category === 'double' ? 'Double-Stick' : 'Single-Stick')} • ${m.bias}) @ ₹${m.price}">${m.icon} ${m.name} • ${timeLbl}</button>`;
+    }).join('');
+  }
+
+  function syncCprButton(isOn) {
+    const btn = document.getElementById('btn-toggle-cpr-sw');
+    const badge = document.getElementById('nc-cpr-status-badge');
+    if (badge) {
+      badge.innerText = isOn ? 'ON' : 'OFF';
+      badge.style.background = isOn ? 'rgba(56, 189, 248, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      badge.style.color = isOn ? '#38bdf8' : '#94a3b8';
+    }
+    if (btn) {
+      btn.style.background = isOn ? 'rgba(56, 189, 248, 0.25)' : '#1e293b';
+      btn.style.borderColor = isOn ? '#38bdf8' : '#64748b';
+      btn.style.color = isOn ? '#38bdf8' : '#94a3b8';
+    }
+  }
+
+  function toggleCprSwitch(forceState) {
+    const chk = document.getElementById('nc-toggle-cpr');
+    const newState = typeof forceState === 'boolean' ? forceState : (chk ? !chk.checked : !_cprEnabled);
+    if (chk) chk.checked = newState;
+    _cprEnabled = newState;
+    syncCprButton(newState);
+    toggleIndicator('cpr');
+  }
+
+  function updateCprVisibility() {
+    const on = _cprEnabled;
+    const bandOn = on && _cprShowBand;
+    const r12On = on && _cprShowR12;
+    const r34On = on && _cprShowR34;
+    const phlOn = on && _cprShowPrevHL;
+
+    if (_lwCprTcSeries) _lwCprTcSeries.applyOptions({ visible: bandOn });
+    if (_lwCprPivotSeries) _lwCprPivotSeries.applyOptions({ visible: bandOn });
+    if (_lwCprBcSeries) _lwCprBcSeries.applyOptions({ visible: bandOn });
+    if (_lwCprR1Series) _lwCprR1Series.applyOptions({ visible: r12On });
+    if (_lwCprS1Series) _lwCprS1Series.applyOptions({ visible: r12On });
+    if (_lwCprR2Series) _lwCprR2Series.applyOptions({ visible: r12On });
+    if (_lwCprS2Series) _lwCprS2Series.applyOptions({ visible: r12On });
+    if (_lwCprR3Series) _lwCprR3Series.applyOptions({ visible: r34On });
+    if (_lwCprS3Series) _lwCprS3Series.applyOptions({ visible: r34On });
+    if (_lwCprR4Series) _lwCprR4Series.applyOptions({ visible: r34On });
+    if (_lwCprS4Series) _lwCprS4Series.applyOptions({ visible: r34On });
+    if (_lwCprPrevHighSeries) _lwCprPrevHighSeries.applyOptions({ visible: phlOn });
+    if (_lwCprPrevLowSeries) _lwCprPrevLowSeries.applyOptions({ visible: phlOn });
+
+    const cprLeg = document.getElementById('nc-legend-cpr-box');
+    if (cprLeg) cprLeg.style.display = on ? 'inline' : 'none';
+    setTimeout(renderCustomZones, 20);
+  }
+
+  function onCprPeriodChange(val) {
+    _cprPeriodMode = String(val || 'auto').toLowerCase();
+    saveCprPreferences();
+    if (!_cprEnabled) {
+      toggleCprSwitch(true);
+    }
+    if (_cachedCandles && _cachedCandles.length > 0) {
+      applyCandleDataToSeries();
+    }
+    refreshAllQuadCpr();
+  }
+
+  function toggleCprLevelGroup() {
+    const b = document.getElementById('cpr-show-band');
+    const r12 = document.getElementById('cpr-show-r12');
+    const r34 = document.getElementById('cpr-show-r34');
+    const phl = document.getElementById('cpr-show-prevhl');
+    const q = document.getElementById('cpr-show-quad');
+    if (b) _cprShowBand = !!b.checked;
+    if (r12) _cprShowR12 = !!r12.checked;
+    if (r34) _cprShowR34 = !!r34.checked;
+    if (phl) _cprShowPrevHL = !!phl.checked;
+    if (q) _cprShowQuad = !!q.checked;
+    saveCprPreferences();
+    updateCprVisibility();
+    refreshAllQuadCpr();
+  }
+
+  function toggleCprLevelsPanel(forceState) {
+    const p = document.getElementById('chart-cpr-levels-panel');
+    const b = document.getElementById('btn-toggle-cpr-levels-panel');
+    if (!p) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : (p.style.display === 'none' || !p.style.display);
+    p.style.display = willOpen ? 'block' : 'none';
+    if (b) {
+      b.innerText = willOpen ? '🎚️ Levels ▲' : '🎚️ Levels ▼';
+      b.style.background = willOpen ? '#0284c7' : '#1e293b';
+      b.style.color = willOpen ? '#fff' : '#7dd3fc';
+    }
+    if (willOpen) renderCprLevelsPanel();
+  }
+
+  function saveCprPreferences() {
+    try {
+      localStorage.setItem('nifty_trader_cpr_prefs', JSON.stringify({
+        periodMode: _cprPeriodMode,
+        showBand: _cprShowBand,
+        showR12: _cprShowR12,
+        showR34: _cprShowR34,
+        showPrevHL: _cprShowPrevHL,
+        showQuad: _cprShowQuad,
+      }));
+    } catch (e) {}
+  }
+
+  function loadCprPreferences() {
+    try {
+      const raw = localStorage.getItem('nifty_trader_cpr_prefs');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p.periodMode) _cprPeriodMode = p.periodMode;
+        if (typeof p.showBand === 'boolean') _cprShowBand = p.showBand;
+        if (typeof p.showR12 === 'boolean') _cprShowR12 = p.showR12;
+        if (typeof p.showR34 === 'boolean') _cprShowR34 = p.showR34;
+        if (typeof p.showPrevHL === 'boolean') _cprShowPrevHL = p.showPrevHL;
+        if (typeof p.showQuad === 'boolean') _cprShowQuad = p.showQuad;
+      }
+      const sel = document.getElementById('cpr-period-select');
+      if (sel) sel.value = _cprPeriodMode;
+      const b = document.getElementById('cpr-show-band');
+      if (b) b.checked = _cprShowBand;
+      const r12 = document.getElementById('cpr-show-r12');
+      if (r12) r12.checked = _cprShowR12;
+      const r34 = document.getElementById('cpr-show-r34');
+      if (r34) r34.checked = _cprShowR34;
+      const phl = document.getElementById('cpr-show-prevhl');
+      if (phl) phl.checked = _cprShowPrevHL;
+      const q = document.getElementById('cpr-show-quad');
+      if (q) q.checked = _cprShowQuad;
+      updateCprVisibility();
+    } catch (e) {}
+  }
+
+  function renderCprLevelsPanel() {
+    const modeBadge = document.getElementById('cpr-panel-mode-badge');
+    const widthBadge = document.getElementById('cpr-panel-width-badge');
+    const grid = document.getElementById('cpr-live-levels-grid');
+    if (!grid) return;
+
+    const cpr = _cachedCprData;
+    const cur = cpr && cpr.current ? cpr.current : null;
+    const eff = cpr ? String(cpr.effectivePeriod || 'daily').toUpperCase() : 'DAILY';
+    const tfLbl = String(_lwInterval || '5m').toUpperCase();
+    if (modeBadge) modeBadge.innerText = `${eff} CPR • ${tfLbl}`;
+
+    if (!cur) {
+      if (widthBadge) widthBadge.innerText = '--';
+      grid.innerHTML = '<span style="color: var(--text-secondary); font-style: italic;">Waiting for candles...</span>';
+      return;
+    }
+
+    if (widthBadge) {
+      const virginStr = cur.isVirgin ? ' • 🌟 VIRGIN CPR' : '';
+      widthBadge.innerText = `${cur.widthClass} (${cur.widthPct.toFixed(2)}% / ${cur.widthPts.toFixed(1)} pts)${virginStr}`;
+    }
+
+    const spot = _lastCandle ? Number(_lastCandle.close) : cur.pivot;
+    const fmt = v => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dist = v => {
+      const d = v - spot;
+      return `${d >= 0 ? '+' : ''}${d.toFixed(1)}`;
+    };
+
+    const items = [
+      { lbl: 'R4 (Extreme)', val: cur.r4, col: '#f43f5e' },
+      { lbl: 'R3 (Breakout)', val: cur.r3, col: '#ef4444' },
+      { lbl: 'R2 (Resistance)', val: cur.r2, col: '#fb7185' },
+      { lbl: 'R1 (Resistance)', val: cur.r1, col: '#fca5a5' },
+      { lbl: 'Prev High', val: cur.prevHigh, col: '#facc15' },
+      { lbl: 'CPR TC (Top)', val: cur.tc, col: '#38bdf8' },
+      { lbl: 'CPR Pivot (P)', val: cur.pivot, col: '#f59e0b' },
+      { lbl: 'CPR BC (Bottom)', val: cur.bc, col: '#c084fc' },
+      { lbl: 'Prev Low', val: cur.prevLow, col: '#22d3ee' },
+      { lbl: 'S1 (Support)', val: cur.s1, col: '#6ee7b7' },
+      { lbl: 'S2 (Support)', val: cur.s2, col: '#34d399' },
+      { lbl: 'S3 (Breakdown)', val: cur.s3, col: '#10b981' },
+      { lbl: 'S4 (Extreme)', val: cur.s4, col: '#059669' },
+    ];
+
+    let html = items.map(it =>
+      `<div style="background: rgba(15,23,42,0.85); border: 1px solid ${it.col}55; border-left: 3px solid ${it.col}; border-radius: 5px; padding: 5px 8px;">` +
+      `<div style="font-size: 0.64rem; color: ${it.col}; font-weight: 800;">${it.lbl}</div>` +
+      `<div style="font-size: 0.78rem; color: #f8fafc; font-weight: 800; font-family: monospace;">₹${fmt(it.val)}</div>` +
+      `<div style="font-size: 0.62rem; color: var(--text-secondary);">Dist: ${dist(it.val)} pts</div>` +
+      `</div>`
+    ).join('');
+
+    if (cpr.nextCpr) {
+      const n = cpr.nextCpr;
+      html += `<div style="grid-column: span 2; background: rgba(56, 189, 248, 0.08); border: 1px dashed rgba(56, 189, 248, 0.45); border-radius: 5px; padding: 5px 10px;">` +
+        `<div style="font-size: 0.64rem; color: #38bdf8; font-weight: 800;">🔮 Developing Next-${eff} CPR (${n.widthClass})</div>` +
+        `<div style="font-size: 0.74rem; color: #e2e8f0; font-family: monospace; margin-top: 2px;">TC: <b>${fmt(n.tc)}</b> | P: <b>${fmt(n.pivot)}</b> | BC: <b>${fmt(n.bc)}</b> | R1: ${fmt(n.r1)} | S1: ${fmt(n.s1)}</div>` +
+        `</div>`;
+    }
+    grid.innerHTML = html;
   }
 
   function toggleOrderFlowDelta(forceState) {
@@ -9386,6 +10516,36 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    // Render Multi-Timeframe CPR Shaded Band [BC .. TC] on Canvas
+    if (_cprEnabled && _cprShowBand && _cachedCprData && _cachedCprData.current && _lwCandleSeries) {
+      const curCpr = _cachedCprData.current;
+      const yTc = _lwCandleSeries.priceToCoordinate(curCpr.tc);
+      const yBc = _lwCandleSeries.priceToCoordinate(curCpr.bc);
+      if (yTc !== null && yBc !== null) {
+        const minY = Math.min(yTc, yBc);
+        const h = Math.max(2, Math.abs(yBc - yTc));
+        if (minY + h >= 0 && minY <= rect.height) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
+          ctx.fillRect(0, minY, chartWidth, h);
+          const eff = String(_cachedCprData.effectivePeriod || 'daily').toUpperCase();
+          const virginTxt = curCpr.isVirgin ? ' • 🌟 VIRGIN' : '';
+          const cprLbl = `📐 ${eff} CPR [${curCpr.bc.toFixed(1)} - ${curCpr.tc.toFixed(1)}] • ${curCpr.widthClass} (${curCpr.widthPct.toFixed(2)}%)${virginTxt}`;
+          ctx.font = 'bold 9.5px Inter, sans-serif';
+          const tw = ctx.measureText(cprLbl).width;
+          const lblY = Math.max(16, minY - 4);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+          ctx.fillRect(10, lblY - 11, tw + 12, 15);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(10, lblY - 11, tw + 12, 15);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillText(cprLbl, 16, lblY);
+          ctx.restore();
+        }
+      }
+    }
+
     // Equivolume Clean "Little Fat" Candle Bodies (when in Volume Candles mode)
     if (_currentChartType === 'volumecandles' && _cachedCandles && _cachedCandles.length > 0 && _lwChart) {
       const threshInput = document.getElementById('nc-volcandle-thresh');
@@ -9864,26 +11024,113 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: isPivotVisible,
       });
 
-      // CPR (Central Pivot Range: TC, Pivot, BC)
-      const isCprVisible = document.getElementById('nc-toggle-cpr') ? document.getElementById('nc-toggle-cpr').checked : false;
+      // CPR (Central Pivot Range: TC, Pivot, BC + R1-R4 / S1-S4 / Prev H-L)
+      const isCprVisible = document.getElementById('nc-toggle-cpr') ? document.getElementById('nc-toggle-cpr').checked : true;
+      _cprEnabled = isCprVisible;
+      const stepOpts = (LightweightCharts.LineType && LightweightCharts.LineType.WithSteps !== undefined)
+        ? { lineType: LightweightCharts.LineType.WithSteps }
+        : {};
       _lwCprTcSeries = _lwChart.addLineSeries({
         color: '#38bdf8',
         lineWidth: 2,
         title: 'CPR TC',
-        visible: isCprVisible,
+        visible: isCprVisible && _cprShowBand,
+        ...stepOpts,
       });
       _lwCprPivotSeries = _lwChart.addLineSeries({
         color: '#f59e0b',
         lineWidth: 2,
         lineStyle: LightweightCharts.LineStyle.Dashed,
-        title: 'CPR Pivot',
-        visible: isCprVisible,
+        title: 'CPR P',
+        visible: isCprVisible && _cprShowBand,
+        ...stepOpts,
       });
       _lwCprBcSeries = _lwChart.addLineSeries({
         color: '#c084fc',
         lineWidth: 2,
         title: 'CPR BC',
-        visible: isCprVisible,
+        visible: isCprVisible && _cprShowBand,
+        ...stepOpts,
+      });
+      _lwCprR1Series = _lwChart.addLineSeries({
+        color: '#fca5a5',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        title: 'CPR R1',
+        visible: isCprVisible && _cprShowR12,
+        ...stepOpts,
+      });
+      _lwCprS1Series = _lwChart.addLineSeries({
+        color: '#6ee7b7',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        title: 'CPR S1',
+        visible: isCprVisible && _cprShowR12,
+        ...stepOpts,
+      });
+      _lwCprR2Series = _lwChart.addLineSeries({
+        color: '#fb7185',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        title: 'CPR R2',
+        visible: isCprVisible && _cprShowR12,
+        ...stepOpts,
+      });
+      _lwCprS2Series = _lwChart.addLineSeries({
+        color: '#34d399',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        title: 'CPR S2',
+        visible: isCprVisible && _cprShowR12,
+        ...stepOpts,
+      });
+      _lwCprR3Series = _lwChart.addLineSeries({
+        color: '#ef4444',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        title: 'CPR R3',
+        visible: isCprVisible && _cprShowR34,
+        ...stepOpts,
+      });
+      _lwCprS3Series = _lwChart.addLineSeries({
+        color: '#10b981',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        title: 'CPR S3',
+        visible: isCprVisible && _cprShowR34,
+        ...stepOpts,
+      });
+      _lwCprR4Series = _lwChart.addLineSeries({
+        color: '#dc2626',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.SparseDotted,
+        title: 'CPR R4',
+        visible: isCprVisible && _cprShowR34,
+        ...stepOpts,
+      });
+      _lwCprS4Series = _lwChart.addLineSeries({
+        color: '#059669',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.SparseDotted,
+        title: 'CPR S4',
+        visible: isCprVisible && _cprShowR34,
+        ...stepOpts,
+      });
+      _lwCprPrevHighSeries = _lwChart.addLineSeries({
+        color: '#facc15',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.LargeDashed,
+        title: 'CPR PDH',
+        visible: isCprVisible && _cprShowPrevHL,
+        ...stepOpts,
+      });
+      _lwCprPrevLowSeries = _lwChart.addLineSeries({
+        color: '#22d3ee',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.LargeDashed,
+        title: 'CPR PDL',
+        visible: isCprVisible && _cprShowPrevHL,
+        ...stepOpts,
       });
 
       // Supertrend (ST Point)
@@ -9904,7 +11151,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       loadIndicatorPreferences();
 
       _lwChart.subscribeCrosshairMove(param => {
-        if (!param || !param.time || !param.seriesData) return;
+        if (!param || !param.time || !param.seriesData) {
+          if (_lastCandle) {
+            updateOhlcvDisplay(_lastCandle.open, _lastCandle.high, _lastCandle.low, _lastCandle.close, _lastCandle.volume || 0, _lastCandle.time);
+          }
+          return;
+        }
         const candle = param.seriesData.get(_lwCandleSeries);
         const line = param.seriesData.get(_lwLineSeries);
         const area = param.seriesData.get(_lwAreaSeries);
@@ -10074,21 +11326,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_lwPivotR2Series) _lwPivotR2Series.setData(pivots.r2);
     if (_lwPivotS2Series) _lwPivotS2Series.setData(pivots.s2);
 
-    // 2. CPR (Central Pivot Range: TC, Pivot, BC)
-    const cpr = calculateCPR(standardCandles);
+    // 2. Multi-Timeframe CPR (TC, Pivot, BC + R1-R4 / S1-S4 / Prev H-L)
+    const cpr = calculateCPR(standardCandles, _lwInterval, _cprPeriodMode);
+    _cachedCprData = cpr;
     if (_lwCprTcSeries) _lwCprTcSeries.setData(cpr.tc);
     if (_lwCprPivotSeries) _lwCprPivotSeries.setData(cpr.pivot);
     if (_lwCprBcSeries) _lwCprBcSeries.setData(cpr.bc);
-    if (cpr.pivot && cpr.pivot.length > 0) {
-      const lastP = cpr.pivot[cpr.pivot.length - 1].value;
-      const lastTc = cpr.tc[cpr.tc.length - 1].value;
-      const lastBc = cpr.bc[cpr.bc.length - 1].value;
-      const cprWidth = Math.abs(lastTc - lastBc);
-      const cprPct = (cprWidth / (lastP || 1)) * 100;
-      const tag = cprPct < 0.25 ? 'Narrow (Trending)' : (cprPct > 0.55 ? 'Wide (Rangebound)' : 'Average');
+    if (_lwCprR1Series) _lwCprR1Series.setData(cpr.r1);
+    if (_lwCprS1Series) _lwCprS1Series.setData(cpr.s1);
+    if (_lwCprR2Series) _lwCprR2Series.setData(cpr.r2);
+    if (_lwCprS2Series) _lwCprS2Series.setData(cpr.s2);
+    if (_lwCprR3Series) _lwCprR3Series.setData(cpr.r3);
+    if (_lwCprS3Series) _lwCprS3Series.setData(cpr.s3);
+    if (_lwCprR4Series) _lwCprR4Series.setData(cpr.r4);
+    if (_lwCprS4Series) _lwCprS4Series.setData(cpr.s4);
+    if (_lwCprPrevHighSeries) _lwCprPrevHighSeries.setData(cpr.prevHigh);
+    if (_lwCprPrevLowSeries) _lwCprPrevLowSeries.setData(cpr.prevLow);
+    if (cpr.current) {
+      const cur = cpr.current;
+      const eff = String(cpr.effectivePeriod || 'daily').toUpperCase();
       const cprEl = document.getElementById('nc-cpr-legend');
-      if (cprEl) cprEl.innerText = `${lastP.toFixed(1)} (${tag})`;
+      if (cprEl) {
+        cprEl.innerText = `${eff}: P ${cur.pivot.toFixed(1)} | TC ${cur.tc.toFixed(1)} | BC ${cur.bc.toFixed(1)} (${cur.widthClass})`;
+      }
     }
+    renderCprLevelsPanel();
 
     // 3. Supertrend (ST Point)
     const stData = calculateSupertrend(standardCandles, 10, 3);
@@ -11892,6 +13154,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (intv === '1w' || intv === '1wk') label = '1 WEEK';
       intvBadge.innerText = label + ' TIMEFRAME';
     }
+    const cpTfBadge = document.getElementById('candle-panel-tf-badge');
+    if (cpTfBadge) cpTfBadge.innerText = intv.toUpperCase();
     const showIntradayTime = !(intv === '1d' || intv === '1w' || intv === '1wk');
     if (_lwChart) _lwChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
     if (_lwRsiChart) _lwRsiChart.timeScale().applyOptions({ timeVisible: showIntradayTime });
@@ -12052,9 +13316,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: isVolVisible,
       });
 
+      const qStepOpts = (LightweightCharts.LineType && LightweightCharts.LineType.WithSteps !== undefined)
+        ? { lineType: LightweightCharts.LineType.WithSteps }
+        : {};
+      const qCprVis = _cprEnabled && _cprShowQuad;
+      const qCprTc = chart.addLineSeries({ color: '#38bdf8', lineWidth: 1.5, title: 'TC', visible: qCprVis && _cprShowBand, ...qStepOpts });
+      const qCprP  = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dashed, title: 'P', visible: qCprVis && _cprShowBand, ...qStepOpts });
+      const qCprBc = chart.addLineSeries({ color: '#c084fc', lineWidth: 1.5, title: 'BC', visible: qCprVis && _cprShowBand, ...qStepOpts });
+      const qCprR1 = chart.addLineSeries({ color: '#fca5a5', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'R1', visible: qCprVis && _cprShowR12, ...qStepOpts });
+      const qCprS1 = chart.addLineSeries({ color: '#6ee7b7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'S1', visible: qCprVis && _cprShowR12, ...qStepOpts });
+
       _quadCharts[i] = chart;
       _quadCandleSeries[i] = candleSeries;
       _quadVolumeSeries[i] = volumeSeries;
+      _quadCprSeries[i] = { tc: qCprTc, pivot: qCprP, bc: qCprBc, r1: qCprR1, s1: qCprS1 };
     }
   }
 
@@ -12137,7 +13412,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
       const showIntradayTime = !(intv === '1d' || intv === '1w' || intv === '1wk');
       if (chart) chart.timeScale().applyOptions({ timeVisible: showIntradayTime });
-      if (cSeries) cSeries.setData(data.candles);
+      _quadCandles[idx] = data.candles;
+      if (cSeries) {
+        cSeries.setData(data.candles);
+        if (_candleIdentifierEnabled && _candlePatternQuadEnabled) {
+          const cpQuad = buildCandlePatternMarkers(data.candles, intv);
+          cpQuad.markers.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
+          cSeries.setMarkers(cpQuad.markers);
+        } else {
+          cSeries.setMarkers([]);
+        }
+      }
       if (vSeries) {
         const qVols = data.volumes || data.candles.map(c => ({
           time: c.time,
@@ -12146,6 +13431,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }));
         vSeries.setData(qVols);
       }
+      applyQuadCprForIndex(idx, data.candles, intv);
 
       const last = data.candles[data.candles.length - 1];
       const first = data.candles[0];
@@ -12162,6 +13448,46 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       console.warn(`Quad chart ${idx} fetch error:`, err);
       if (overlay) {
         overlay.innerHTML = `<span style="color:#ef4444; font-size: 0.7rem;">⚠️ Error</span>`;
+      }
+    }
+  }
+
+  function applyQuadCprForIndex(idx, candles, intv) {
+    const qSet = _quadCprSeries[idx];
+    if (!qSet || !candles || candles.length === 0) return;
+    const cpr = calculateCPR(candles, intv, _cprPeriodMode);
+    const vis = _cprEnabled && _cprShowQuad;
+    qSet.tc.setData(cpr.tc);
+    qSet.pivot.setData(cpr.pivot);
+    qSet.bc.setData(cpr.bc);
+    qSet.r1.setData(cpr.r1);
+    qSet.s1.setData(cpr.s1);
+    qSet.tc.applyOptions({ visible: vis && _cprShowBand });
+    qSet.pivot.applyOptions({ visible: vis && _cprShowBand });
+    qSet.bc.applyOptions({ visible: vis && _cprShowBand });
+    qSet.r1.applyOptions({ visible: vis && _cprShowR12 });
+    qSet.s1.applyOptions({ visible: vis && _cprShowR12 });
+  }
+
+  function refreshAllQuadCpr() {
+    for (let i = 0; i < 4; i++) {
+      if (_quadCandles[i] && _quadCandles[i].length > 0) {
+        applyQuadCprForIndex(i, _quadCandles[i], _quadIntervals[i]);
+      }
+    }
+  }
+
+  function refreshAllQuadPatternMarkers() {
+    for (let i = 0; i < 4; i++) {
+      const cSeries = _quadCandleSeries[i];
+      const candles = _quadCandles[i];
+      if (!cSeries || !candles || candles.length === 0) continue;
+      if (_candleIdentifierEnabled && _candlePatternQuadEnabled) {
+        const cpQuad = buildCandlePatternMarkers(candles, _quadIntervals[i]);
+        cpQuad.markers.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
+        cSeries.setMarkers(cpQuad.markers);
+      } else {
+        cSeries.setMarkers([]);
       }
     }
   }
@@ -14615,6 +15941,47 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({"error": str(ex)}).encode("utf-8"))
             return
+        elif self.path.startswith("/api/chart/cpr"):
+            try:
+                from nifty_trader.features.cpr_levels import resolve_cpr_period
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok",
+                    "periods": ["auto", "daily", "weekly", "monthly"],
+                    "levels": ["tc", "pivot", "bc", "r1", "r2", "r3", "r4", "s1", "s2", "s3", "s4", "prev_high", "prev_low"],
+                    "auto_mapping": {
+                        tf: resolve_cpr_period(tf, "auto")
+                        for tf in ["1m", "2m", "3m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"]
+                    },
+                }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path.startswith("/api/chart/candle_patterns"):
+            try:
+                from nifty_trader.features.candle_patterns import PATTERN_CATALOG
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok",
+                    "timeframes": ["1m", "2m", "3m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"],
+                    "selection_types": ["single", "double", "triple"],
+                    "catalog": PATTERN_CATALOG,
+                }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
         elif self.path.startswith("/api/chart/candles"):
             try:
                 from urllib.parse import parse_qs, urlparse
@@ -14624,22 +15991,22 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 intv = params.get("interval", ["5m"])[0].strip()
                 rng = params.get("range", [""])[0].strip()
 
-                valid_intervals = {"1m", "2m", "5m", "15m", "30m", "60m", "1h", "4h", "1d", "1w", "1wk"}
+                valid_intervals = {"1m", "2m", "3m", "5m", "15m", "30m", "60m", "1h", "4h", "1d", "1w", "1wk"}
                 if intv not in valid_intervals:
                     intv = "5m"
 
-                # Map 1w to 1wk and 4h to 1h for Yahoo Finance chart endpoint
+                # Map 1w to 1wk, 4h to 1h, and 3m to 1m for Yahoo Finance chart endpoint
                 if intv in ("1w", "1wk"):
                     yahoo_intv = "1wk"
                 elif intv == "4h":
                     yahoo_intv = "1h"
+                elif intv == "3m":
+                    yahoo_intv = "1m"
                 else:
                     yahoo_intv = intv
 
                 if not rng:
-                    if intv in {"1m", "2m"}:
-                        rng = "1d"
-                    elif intv in {"5m", "15m", "30m"}:
+                    if intv in {"1m", "2m", "3m", "5m", "15m", "30m"}:
                         rng = "5d"
                     elif intv in {"60m", "1h"}:
                         rng = "1mo"
@@ -14825,6 +16192,13 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                         from nifty_trader.market_data.dhan_futures_service import resample_candles_to_4h
                         candles = resample_candles_to_4h(
                             candles,
+                            align_ist_market=(sym not in {"AAPL", "BTCUSD", "GOLD"}),
+                        )
+                    elif intv == "3m" and candles:
+                        from nifty_trader.market_data.dhan_futures_service import resample_candles_to_minutes
+                        candles = resample_candles_to_minutes(
+                            candles,
+                            bucket_minutes=3,
                             align_ist_market=(sym not in {"AAPL", "BTCUSD", "GOLD"}),
                         )
                     if is_gift:
@@ -15739,6 +17113,60 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+        elif self.path == "/api/chart/cpr":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                candles = data.get("candles") or []
+                timeframe = str(data.get("timeframe", "5m"))
+                cpr_period = str(data.get("cpr_period", "auto"))
+                from nifty_trader.features.cpr_levels import calculate_cpr_with_levels
+                result = calculate_cpr_with_levels(candles, timeframe=timeframe, cpr_period=cpr_period)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", **result}).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/candle_patterns":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                candles = data.get("candles") or []
+                timeframe = str(data.get("timeframe", "5m"))
+                trend_context = bool(data.get("trend_context", True))
+                enabled_patterns = data.get("enabled_patterns")
+                selection_types = data.get("selection_types")
+                from nifty_trader.features.candle_patterns import PATTERN_CATALOG, identify_candle_patterns
+                matches = identify_candle_patterns(
+                    candles,
+                    timeframe=timeframe,
+                    trend_context=trend_context,
+                    enabled_patterns=enabled_patterns,
+                    selection_types=selection_types,
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok",
+                    "timeframe": timeframe,
+                    "count": len(matches),
+                    "patterns": matches,
+                    "catalog": PATTERN_CATALOG,
+                }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
         elif self.path == "/api/chart/execute_setup":
             try:
                 content_length = int(self.headers.get("Content-Length", 0))

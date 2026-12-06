@@ -46,6 +46,33 @@ def test_dashboard_server_endpoints():
             assert "level-action-bank-bias" in content
             assert "biasBlinkAnim" in content
             assert "SIDEWAYS" in content
+            assert "btn-toggle-candle-id" in content
+            assert "btn-toggle-cpr-sw" in content
+            assert "cpr-period-select" in content
+            assert "chart-cpr-levels-panel" in content
+            assert "computeCprLevelsFromHlc" in content
+            assert "candle-selection-type" in content
+            assert "cp-type-single" in content
+            assert "cp-type-double" in content
+            assert "cp-type-triple" in content
+            assert "chart-candle-pattern-panel" in content
+            assert "nc-candle-pattern-pill" in content
+            assert "detectCandlePatterns" in content
+            for pat_id in [
+                "DRAGONFLY_DOJI", "LONG_LEGGED_DOJI", "GRAVESTONE_DOJI",
+                "HANGING_MAN", "SHOOTING_STAR",
+                "BULLISH_MARUBOZU", "BEARISH_MARUBOZU",
+                "SPINNING_TOP", "SPINNING_BOTTOM",
+                "BULLISH_ENGULFING", "BEARISH_ENGULFING",
+                "BULLISH_HARAMI", "BEARISH_HARAMI",
+                "PIERCING_LINE", "DARK_CLOUD_COVER",
+                "BULLISH_KICKER", "BEARISH_KICKER",
+                "TWEEZER_BOTTOM", "TWEEZER_TOP",
+                "MORNING_STAR", "EVENING_STAR",
+            ]:
+                assert pat_id in content
+            for tf in ["'1m'", "'3m'", "'5m'", "'15m'", "'30m'", "'1h'", "'4h'", "'1d'", "'1w'"]:
+                assert tf in content
 
         # 2. Test JSON API endpoint
         url_api = "http://127.0.0.1:8899/api/data"
@@ -156,6 +183,72 @@ def test_dashboard_server_endpoints():
             assert oc_hist_data["status"] == "ok"
             assert oc_hist_data["database"] == "data/market/option_chain.db"
             assert "history" in oc_hist_data
+
+        # 12. Test Candle Pattern Identifier GET & POST endpoints
+        url_cp_get = "http://127.0.0.1:8899/api/chart/candle_patterns"
+        with urllib.request.urlopen(urllib.request.Request(url_cp_get), timeout=5.0) as res:
+            assert res.status == 200
+            cp_meta = json.loads(res.read().decode("utf-8"))
+            assert cp_meta["status"] == "ok"
+            assert "3m" in cp_meta["timeframes"]
+            assert cp_meta["selection_types"] == ["single", "double", "triple"]
+            assert len(cp_meta["catalog"]) == 21
+
+        cp_post_body = json.dumps({
+            "timeframe": "15m",
+            "trend_context": True,
+            "selection_types": ["double", "triple"],
+            "candles": [
+                {"time": 1700000000, "open": 24420, "high": 24425, "low": 24395, "close": 24400, "volume": 12000},
+                {"time": 1700000900, "open": 24400, "high": 24405, "low": 24375, "close": 24380, "volume": 12000},
+                {"time": 1700001800, "open": 24380, "high": 24385, "low": 24355, "close": 24360, "volume": 12000},
+                {"time": 1700002700, "open": 24358, "high": 24410, "low": 24356, "close": 24405, "volume": 18000},
+            ],
+        }).encode("utf-8")
+        req_cp_post = urllib.request.Request(
+            url_cp_get,
+            data=cp_post_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_cp_post, timeout=5.0) as res:
+            assert res.status == 200
+            cp_res = json.loads(res.read().decode("utf-8"))
+            assert cp_res["status"] == "ok"
+            assert cp_res["timeframe"] == "15m"
+            assert any(p["pattern_id"] == "BULLISH_ENGULFING" for p in cp_res["patterns"])
+
+        # 13. Test Multi-Timeframe CPR & S/R Levels GET & POST endpoints
+        url_cpr = "http://127.0.0.1:8899/api/chart/cpr"
+        with urllib.request.urlopen(urllib.request.Request(url_cpr), timeout=5.0) as res:
+            assert res.status == 200
+            cpr_meta = json.loads(res.read().decode("utf-8"))
+            assert cpr_meta["status"] == "ok"
+            assert cpr_meta["auto_mapping"]["5m"] == "daily"
+            assert cpr_meta["auto_mapping"]["1d"] == "weekly"
+            assert cpr_meta["auto_mapping"]["1w"] == "monthly"
+
+        cpr_post_body = json.dumps({
+            "timeframe": "15m",
+            "cpr_period": "auto",
+            "candles": [
+                {"time": 1701402300, "open": 24100, "high": 24200, "low": 24000, "close": 24150},
+                {"time": 1701488700, "open": 24160, "high": 24260, "low": 24120, "close": 24220},
+            ],
+        }).encode("utf-8")
+        req_cpr_post = urllib.request.Request(
+            url_cpr,
+            data=cpr_post_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_cpr_post, timeout=5.0) as res:
+            assert res.status == 200
+            cpr_res = json.loads(res.read().decode("utf-8"))
+            assert cpr_res["status"] == "ok"
+            assert cpr_res["effective_period"] == "daily"
+            assert cpr_res["current"]["tc"] >= cpr_res["current"]["pivot"] >= cpr_res["current"]["bc"]
+            assert "r4" in cpr_res["current"] and "s4" in cpr_res["current"]
     finally:
         server.shutdown()
         server.server_close()

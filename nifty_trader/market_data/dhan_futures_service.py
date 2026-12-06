@@ -139,6 +139,59 @@ DHAN_SECURITY_MAP: Dict[str, Tuple[str, str, str]] = {
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 
+def resample_candles_to_minutes(
+    candles: List[Dict[str, Any]],
+    bucket_minutes: int = 3,
+    align_ist_market: bool = True,
+) -> List[Dict[str, Any]]:
+    """Aggregates finer OHLCV candles (e.g. 1m) into `bucket_minutes` bars."""
+    if not candles or bucket_minutes <= 1:
+        return list(candles or [])
+
+    step_sec = bucket_minutes * 60
+    buckets: Dict[int, Dict[str, Any]] = {}
+    ordered_keys: List[int] = []
+    for c in sorted(candles, key=lambda x: int(x["time"])):
+        t_sec = int(c["time"])
+        o = float(c["open"])
+        h = float(c["high"])
+        l = float(c["low"])
+        cl = float(c["close"])
+        vol = int(c.get("volume") or 0)
+        oi_val = int(float(c.get("oi") or 0))
+
+        if align_ist_market:
+            dt_ist = datetime.fromtimestamp(t_sec, tz=IST_TZ)
+            day_anchor = int(dt_ist.replace(hour=9, minute=15, second=0, microsecond=0).timestamp())
+            offset = max(0, t_sec - day_anchor)
+            bucket_idx = offset // step_sec
+            bucket_ts = day_anchor + bucket_idx * step_sec
+        else:
+            bucket_ts = (t_sec // step_sec) * step_sec
+
+        if bucket_ts not in buckets:
+            buckets[bucket_ts] = {
+                "time": bucket_ts,
+                "open": round(o, 2),
+                "high": round(h, 2),
+                "low": round(l, 2),
+                "close": round(cl, 2),
+                "volume": vol,
+                "oi": oi_val,
+            }
+            ordered_keys.append(bucket_ts)
+        else:
+            b = buckets[bucket_ts]
+            b["high"] = round(max(b["high"], h), 2)
+            b["low"] = round(min(b["low"], l), 2)
+            b["close"] = round(cl, 2)
+            b["volume"] += vol
+            if oi_val > 0:
+                b["oi"] = oi_val
+
+    return [buckets[k] for k in ordered_keys]
+
+
 def resample_candles_to_4h(
     candles: List[Dict[str, Any]],
     align_ist_market: bool = True,
@@ -416,12 +469,13 @@ class DhanFuturesService:
         sec_id, exchange_seg, instrument = config
 
         intv_lower = interval.lower().strip()
-        intv_map = {"1m": "1", "2m": "2", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60", "4h": "60"}
+        intv_map = {"1m": "1", "2m": "2", "3m": "1", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60", "4h": "60"}
         days_map = {"1d": 1, "2d": 2, "5d": 5, "10d": 10, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "90d": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
 
         is_weekly = intv_lower in ("1w", "1wk")
         is_daily_or_longer = intv_lower == "1d" or is_weekly
         is_4h = intv_lower == "4h"
+        is_3m = intv_lower == "3m"
         now = datetime.now()
         default_days = 1825 if is_weekly else (730 if intv_lower == "1d" else (90 if is_4h else 5))
         days = days_map.get(range_str.lower(), default_days)
@@ -510,6 +564,8 @@ class DhanFuturesService:
 
                     if is_4h:
                         candles = resample_candles_to_4h(candles, align_ist_market=True)
+                    elif is_3m:
+                        candles = resample_candles_to_minutes(candles, bucket_minutes=3, align_ist_market=True)
                     elif is_weekly:
                         candles = resample_daily_to_weekly(candles)
 

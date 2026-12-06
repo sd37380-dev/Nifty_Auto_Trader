@@ -15,6 +15,18 @@ from nifty_trader.features.migrations import (
 from nifty_trader.features.manifest import ReleaseManifestManager
 from nifty_trader.features.volume_candles import VolumeBar, VolumeBarAggregator
 from nifty_trader.features.volume_signals import VolumePatternDetector
+from nifty_trader.features.candle_patterns import (
+    PATTERN_CATALOG,
+    CandlePatternMatch,
+    identify_candle_patterns,
+    identify_double_candle_patterns,
+    identify_single_candle_patterns,
+    identify_triple_candle_patterns,
+)
+from nifty_trader.features.cpr_levels import (
+    calculate_cpr_with_levels,
+    resolve_cpr_period,
+)
 
 __all__ = [
     "FeatureModule",
@@ -28,4 +40,12 @@ __all__ = [
     "VolumeBar",
     "VolumeBarAggregator",
     "VolumePatternDetector",
+    "PATTERN_CATALOG",
+    "CandlePatternMatch",
+    "identify_candle_patterns",
+    "identify_double_candle_patterns",
+    "identify_single_candle_patterns",
+    "identify_triple_candle_patterns",
+    "calculate_cpr_with_levels",
+    "resolve_cpr_period",
 ]
