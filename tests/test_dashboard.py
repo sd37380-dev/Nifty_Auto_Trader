@@ -80,6 +80,10 @@ def test_dashboard_server_endpoints():
                 "applyDashboardTheme",
                 "getChartThemeOptions",
                 "applyChartThemeToInstances",
+                "btn-toggle-next-cpr",
+                "cpr-show-next",
+                "renderNextCprPriceLines",
+                "toggleNextCprSwitch",
             ]:
                 assert theme_token in content
 
