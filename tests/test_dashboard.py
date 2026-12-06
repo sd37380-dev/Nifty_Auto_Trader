@@ -97,6 +97,11 @@ def test_dashboard_server_endpoints():
                 "chart-dow-panel",
                 "calculateDowTheory",
                 "renderDowPredictPriceLines",
+                "btn-toggle-trendline",
+                "nc-toggle-trendline",
+                "trendline-mtf-select",
+                "chart-trendline-panel",
+                "calculateAutoTrendlinesJS",
             ]:
                 assert theme_token in content
 
@@ -353,6 +358,35 @@ def test_dashboard_server_endpoints():
             assert dow_res["status"] == "ok"
             assert dow_res["trend"] == "UPTREND"
             assert dow_res["next_move"]["target_1"] > dow_res["next_move"]["trigger_level"]
+
+        # 16. Test Multi-Timeframe Auto Trendline GET & POST endpoints
+        url_tl = "http://127.0.0.1:8899/api/chart/trendlines"
+        with urllib.request.urlopen(urllib.request.Request(url_tl), timeout=5.0) as res:
+            assert res.status == 200
+            tl_meta = json.loads(res.read().decode("utf-8"))
+            assert tl_meta["status"] == "ok"
+            assert "auto_htf" in tl_meta["mtf_modes"]
+            assert tl_meta["auto_htf_map"]["5m"] == "1h"
+
+        req_tl_post = urllib.request.Request(
+            url_tl,
+            data=json.dumps({
+                "timeframe": "5m",
+                "pivot_len": 2,
+                "predict_bars": 12,
+                "mtf_mode": "auto_htf",
+                "candles": dow_candles,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_tl_post, timeout=5.0) as res:
+            assert res.status == 200
+            tl_res = json.loads(res.read().decode("utf-8"))
+            assert tl_res["status"] == "ok"
+            assert tl_res["resolved_htf"] == "1h"
+            assert tl_res["support_line"] is not None
+            assert tl_res["prediction"]["support_next_1"] is not None
     finally:
         server.shutdown()
         server.server_close()

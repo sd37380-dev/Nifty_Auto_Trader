@@ -29,6 +29,10 @@ from nifty_trader.features.cpr_levels import (
 )
 from nifty_trader.features.chart_layouts import ChartLayoutStore
 from nifty_trader.features.dow_theory import analyze_dow_theory, detect_swing_points
+from nifty_trader.features.trendlines import (
+    calculate_auto_trendlines,
+    resolve_htf_for_timeframe,
+)
 
 __all__ = [
     "FeatureModule",
@@ -53,4 +57,6 @@ __all__ = [
     "ChartLayoutStore",
     "analyze_dow_theory",
     "detect_swing_points",
+    "calculate_auto_trendlines",
+    "resolve_htf_for_timeframe",
 ]

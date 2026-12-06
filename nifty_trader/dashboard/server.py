@@ -1116,6 +1116,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   html[data-theme="light"] #chart-cpr-levels-panel,
   html[data-theme="light"] #chart-layouts-panel,
   html[data-theme="light"] #chart-dow-panel,
+  html[data-theme="light"] #chart-trendline-panel,
   html[data-theme="light"] #chart-replay-panel,
   html[data-theme="light"] #chart-trade-setup-panel,
   html[data-theme="light"] #chart-drawing-panel,
@@ -2668,6 +2669,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Trigger, T1/T2, Pullback, Flip</span>
               </label>
 
+              <!-- Auto Predict & Draw Trendline (Multi-Timeframe) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-trendline" checked onchange="toggleIndicator('trendline')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">📈 Auto Trendline + Predict (MTF)</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Auto Sup/Res Rays + HTF</span>
+              </label>
+
               <!-- Section: Trend, Volume & Momentum -->
               <div style="font-size: 0.62rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; margin: 5px 0 2px 2px; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 4px;">⚡ Trend, Volume &amp; Momentum</div>
 
@@ -2837,6 +2848,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </button>
         <button type="button" class="btn" id="btn-toggle-dow-panel" onclick="toggleDowPanel()" style="background: #1e293b; color: #f0abfc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #c026d3; cursor: pointer;" title="Open Dow Theory &amp; Next Move Prediction Studio">
           📐 Dow Studio ▼
+        </button>
+        <button type="button" class="btn" id="btn-toggle-trendline" onclick="toggleTrendlineSwitch()" style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto-Draw &amp; Predict Multi-Timeframe Trendlines (ON/OFF)">
+          <span>📈 Auto TL</span>
+          <span id="nc-trendline-status-badge" style="background: rgba(56, 189, 248, 0.25); color: #38bdf8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+        </button>
+        <select id="trendline-mtf-select" onchange="onTrendlineMtfChange(this.value)" style="background: #1e293b; color: #38bdf8; border: 1px solid #0284c7; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Select Multi-Timeframe Trendline Mode (Current TF + Higher TF Overlay)">
+          <option value="auto_htf" selected>📈 TL: MTF Auto (TF+HTF)</option>
+          <option value="current">📈 TL: Chart TF Only</option>
+          <option value="15m">📈 TL: TF + 15m HTF</option>
+          <option value="1h">📈 TL: TF + 1H HTF</option>
+          <option value="4h">📈 TL: TF + 4H HTF</option>
+          <option value="1d">📈 TL: TF + 1D HTF</option>
+          <option value="1w">📈 TL: TF + 1W HTF</option>
+        </select>
+        <button type="button" class="btn" id="btn-toggle-trendline-panel" onclick="toggleTrendlinePanel()" style="background: #1e293b; color: #7dd3fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer;" title="Open Multi-Timeframe Auto Trendline &amp; Prediction Studio">
+          📏 TL Studio ▼
         </button>
         <button type="button" class="btn" id="btn-broker-connect" onclick="openBrokerModal()" style="background: #1e1b4b; color: #a5b4fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6366f1; cursor: pointer;" title="Broker Live / Paper Mode Settings">
           🏦 Broker
@@ -3175,6 +3202,30 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <!-- Collapsible Multi-Timeframe Auto Trendline & Predict Studio -->
+    <div id="chart-trendline-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.96); padding: 12px; border-radius: 6px; border: 1px solid #38bdf8; box-shadow: 0 4px 18px rgba(56, 189, 248, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; font-weight: 800; color: #38bdf8;">📈 Multi-Timeframe Auto Trendline &amp; Predict Studio</span>
+          <span class="badge badge-blue" id="tl-panel-status-badge" style="font-size: 0.68rem;">SCANNING...</span>
+          <span class="badge badge-yellow" id="tl-panel-htf-badge" style="font-size: 0.68rem;">HTF: --</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; cursor:pointer;">
+            <input type="checkbox" id="tl-panel-predict-chk" checked onchange="toggleTrendlinePredictRays(this.checked)">
+            <span>🔮 Predict Forward Rays</span>
+          </label>
+          <button type="button" onclick="toggleTrendlinePanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+      <div id="tl-panel-summary" style="background: rgba(56, 189, 248, 0.09); border: 1px solid rgba(56, 189, 248, 0.35); border-left: 3px solid #38bdf8; border-radius: 5px; padding: 7px 10px; font-size: 0.74rem; color: var(--text-primary); font-weight: 600; margin-bottom: 10px;">
+        Calculating Auto Trendlines...
+      </div>
+      <div id="tl-panel-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 6px; font-size: 0.72rem;">
+        <span style="color: var(--text-secondary); font-style: italic;">Waiting for candles...</span>
+      </div>
+    </div>
+
   <!-- Dedicated Candle Bar Replay Control Bar -->
   <div id="chart-replay-panel" style="display: none; margin-top: 8px; margin-bottom: 8px; background: linear-gradient(135deg, rgba(15, 23, 42, 0.98) 0%, rgba(30, 41, 59, 0.95) 100%); padding: 10px 14px; border-radius: 6px; border: 1px solid #f59e0b; box-shadow: 0 4px 20px rgba(245, 158, 11, 0.2);">
     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
@@ -3366,6 +3417,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </span>
         <span id="nc-dow-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(162, 28, 175, 0.22); border: 1px solid rgba(232, 121, 249, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-dow-text" style="color: #f0abfc;">🏛️ DOW: Scanning...</span>
+        </span>
+        <span id="nc-tl-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(2, 132, 199, 0.22); border: 1px solid rgba(56, 189, 248, 0.45); font-size: 0.70rem; font-weight: 700;">
+          <span id="nc-tl-text" style="color: #38bdf8;">📈 TL: Scanning...</span>
         </span>
         <span id="nc-legend-atr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ATR(14): <b id="nc-atr-legend" style="color: #f43f5e;">--</b></span>
         <span id="nc-legend-cpr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">CPR: <b id="nc-cpr-legend" style="color: #38bdf8;">--</b></span>
@@ -7698,6 +7752,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _quadCprNextPriceLines = [[], [], [], []];
   let _quadDowZigzagSeries = [null, null, null, null];
   let _quadDowPredictLines = [[], [], [], []];
+  let _quadTrendSupSeries = [null, null, null, null];
+  let _quadTrendResSeries = [null, null, null, null];
+  let _quadTrendPriceLines = [[], [], [], []];
   let _quadCandles = [null, null, null, null];
   let _quadSymbols = ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'];
   let _quadIntervals = ['5m', '5m', '5m', '5m'];
@@ -7762,6 +7819,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _dowPivotLen = 3;
   let _cachedDowData = null;
   let _lwDowPredictPriceLines = [];
+
+  // Multi-Timeframe Auto Trendline & Predict State
+  let _lwTrendSupSeries = null;
+  let _lwTrendResSeries = null;
+  let _lwHtfTrendSupSeries = null;
+  let _lwHtfTrendResSeries = null;
+  let _trendlineEnabled = true;
+  let _trendlinePredictRays = true;
+  let _trendlineMtfMode = 'auto_htf';
+  let _cachedTrendlineData = null;
+  let _cachedHtfTrendlineData = null;
+  let _lwTrendlinePriceLines = [];
+  let _htfCandlesCache = {};
 
   // Supertrend (ST Point)
   let _lwSupertrendBullSeries = null;
@@ -9584,8 +9654,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
-  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'supertrend', 'atr'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'supertrend', 'atr'];
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'supertrend', 'atr'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -9669,6 +9739,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'nextcpr') label = 'Next CPR';
         else if (id === 'dow') label = 'Dow Theory';
         else if (id === 'dowpredict') label = 'Dow Predict';
+        else if (id === 'trendline') label = 'Auto TL';
         else if (id === 'atr') label = 'ATR';
         else if (id === 'ema9') label = 'EMA9';
         else if (id === 'ema20') label = 'EMA20';
@@ -9706,6 +9777,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'nextcpr') col = '#f59e0b';
           else if (item.id === 'dow') col = '#e879f9';
           else if (item.id === 'dowpredict') col = '#2dd4bf';
+          else if (item.id === 'trendline') col = '#38bdf8';
           else if (item.id === 'supertrend' || item.id === 'vol') col = '#10b981';
           return `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(30, 41, 59, 0.85); border: 1px solid ${col}; color: ${col}; font-size: 0.64rem; font-weight: 700; padding: 1px 7px; border-radius: 4px;">` +
                  item.label +
@@ -9735,7 +9807,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function resetDefaultIndicators() {
-    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, nextcpr: true, dow: true, dowpredict: true, supertrend: true };
+    const defaults = { vol: true, volsignals: true, candleid: true, ema9: true, ema20: true, cpr: true, nextcpr: true, dow: true, dowpredict: true, trendline: true, supertrend: true };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) {
@@ -9746,7 +9818,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   function saveIndicatorPreferences() {
-    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2, schemaVersion_dow: 1 };
+    const prefs = { custom_ema_period: getCustomEmaPeriod(), schemaVersion_cpr: 2, schemaVersion_dow: 1, schemaVersion_tl: 1 };
     ALL_INDICATOR_IDS.forEach(id => {
       const el = document.getElementById('nc-toggle-' + id);
       if (el) prefs[id] = el.checked;
@@ -9773,6 +9845,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           prefs.dow = true;
           prefs.dowpredict = true;
         }
+        if (prefs.schemaVersion_tl !== 1) {
+          prefs.trendline = true;
+        }
         Object.keys(prefs).forEach(id => {
           const el = document.getElementById('nc-toggle-' + id);
           if (el && typeof prefs[id] === 'boolean') {
@@ -9797,6 +9872,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
     loadCprPreferences();
     loadDowPreferences();
+    loadTrendlinePreferences();
     updateActiveIndicatorCount();
   }
 
@@ -10174,6 +10250,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       renderDowPanel();
       refreshAllQuadDow();
       setTimeout(renderCustomZones, 20);
+    }
+
+    if (ind === 'trendline') {
+      _trendlineEnabled = show;
+      syncTrendlineButtons();
+      updateTrendlineVisibility();
+      refreshAllQuadTrendlines();
     }
 
     if (ind === 'supertrend' || ind === 'st') {
@@ -11098,6 +11181,607 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  // --- Multi-Timeframe Auto Trendline Drawing & Predict Engine ---
+  const TL_MTF_AUTO_MAP = {
+    '1m': '15m', '2m': '15m', '3m': '15m',
+    '5m': '1h', '15m': '1h', '30m': '4h',
+    '1h': '1d', '60m': '1d', '4h': '1d',
+    '1d': '1w', '1w': '1w', '1wk': '1w',
+  };
+
+  function resolveHtfForTrendline(tf, mode) {
+    const m = String(mode || 'auto_htf').toLowerCase();
+    if (['5m', '15m', '30m', '1h', '4h', '1d', '1w'].includes(m)) return m;
+    const t = String(tf || '5m').toLowerCase();
+    if (m === 'current') return t;
+    return TL_MTF_AUTO_MAP[t] || '1h';
+  }
+
+  function inferBarStepSec(candles) {
+    if (!candles || candles.length < 2) return 300;
+    const diffs = [];
+    for (let i = 1; i < Math.min(candles.length, 25); i++) {
+      const d = getUnixSec(candles[i].time) - getUnixSec(candles[i - 1].time);
+      if (d > 0) diffs.push(d);
+    }
+    if (!diffs.length) return 300;
+    diffs.sort((a, b) => a - b);
+    return Math.max(60, diffs[Math.floor(diffs.length / 2)]);
+  }
+
+  function tfToSeconds(tf) {
+    const t = String(tf || '5m').toLowerCase();
+    if (t === '1m') return 60;
+    if (t === '2m') return 120;
+    if (t === '3m') return 180;
+    if (t === '5m') return 300;
+    if (t === '15m') return 900;
+    if (t === '30m') return 1800;
+    if (t === '1h' || t === '60m') return 3600;
+    if (t === '4h') return 14400;
+    if (t === '1d') return 86400;
+    if (t === '1w' || t === '1wk') return 604800;
+    return 3600;
+  }
+
+  function resampleCandlesForMtf(candles, targetTf) {
+    if (!candles || candles.length === 0) return [];
+    const step = tfToSeconds(targetTf);
+    const buckets = new Map();
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      const sec = getUnixSec(c.time);
+      const bKey = Math.floor(sec / step) * step;
+      if (!buckets.has(bKey)) {
+        buckets.set(bKey, {
+          time: bKey,
+          open: Number(c.open),
+          high: Number(c.high),
+          low: Number(c.low),
+          close: Number(c.close),
+          volume: Number(c.volume) || 0,
+        });
+      } else {
+        const b = buckets.get(bKey);
+        b.high = Math.max(b.high, Number(c.high));
+        b.low = Math.min(b.low, Number(c.low));
+        b.close = Number(c.close);
+        b.volume += (Number(c.volume) || 0);
+      }
+    }
+    return Array.from(buckets.values()).sort((a, b) => a.time - b.time);
+  }
+
+  function findBestTrendlinePair(candles, candidates, isSupport, priceTol) {
+    const nBars = candles.length;
+    let cands = candidates ? [...candidates] : [];
+    if (cands.length < 2 && nBars >= 6) {
+      const mid = Math.floor(nBars / 2);
+      let i1 = 0, i2 = mid;
+      for (let k = 0; k < mid; k++) {
+        if (isSupport ? (Number(candles[k].low) < Number(candles[i1].low)) : (Number(candles[k].high) > Number(candles[i1].high))) i1 = k;
+      }
+      for (let k = mid; k < nBars; k++) {
+        if (isSupport ? (Number(candles[k].low) < Number(candles[i2].low)) : (Number(candles[k].high) > Number(candles[i2].high))) i2 = k;
+      }
+      cands = [
+        { index: i1, time: candles[i1].time, unixSec: getUnixSec(candles[i1].time), price: isSupport ? Number(candles[i1].low) : Number(candles[i1].high) },
+        { index: i2, time: candles[i2].time, unixSec: getUnixSec(candles[i2].time), price: isSupport ? Number(candles[i2].low) : Number(candles[i2].high) },
+      ];
+    }
+    if (cands.length < 2) return null;
+
+    const recent = cands.slice(-10);
+    let bestScore = null;
+    let best = null;
+    const better = (a, b) => {
+      for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return a[i] > b[i];
+      }
+      return false;
+    };
+
+    for (let a = 0; a < recent.length - 1; a++) {
+      const p1 = recent[a];
+      for (let b = a + 1; b < recent.length; b++) {
+        const p2 = recent[b];
+        const idx1 = Number(p1.index), idx2 = Number(p2.index);
+        if (idx2 <= idx1) continue;
+        const y1 = Number(p1.price), y2 = Number(p2.price);
+        const slopeOk = isSupport ? (y2 >= y1 ? 1 : 0) : (y2 <= y1 ? 1 : 0);
+        const slopeBar = (y2 - y1) / (idx2 - idx1);
+        let violations = 0, touches = 0;
+        for (let k = idx1; k < nBars; k++) {
+          const lineY = y1 + slopeBar * (k - idx1);
+          const cl = Number(candles[k].close);
+          const extrema = isSupport ? Number(candles[k].low) : Number(candles[k].high);
+          if (isSupport ? (cl < lineY - priceTol) : (cl > lineY + priceTol)) violations++;
+          if (Math.abs(extrema - lineY) <= priceTol) touches++;
+        }
+        const score = [slopeOk, -violations, touches, idx2];
+        if (!bestScore || better(score, bestScore)) {
+          bestScore = score;
+          best = { p1, p2, slopeBar, curPrice: y1 + slopeBar * ((nBars - 1) - idx1), violations, touches };
+        }
+      }
+    }
+    if (!best) return null;
+    const t1Sec = getUnixSec(best.p1.time);
+    const t2Sec = getUnixSec(best.p2.time);
+    const dt = Math.max(1, t2Sec - t1Sec);
+    const slopeSec = (Number(best.p2.price) - Number(best.p1.price)) / dt;
+    return {
+      kind: isSupport ? 'SUPPORT' : 'RESISTANCE',
+      p1: { index: Number(best.p1.index), time: best.p1.time, unixSec: t1Sec, price: Math.round(Number(best.p1.price) * 100) / 100 },
+      p2: { index: Number(best.p2.index), time: best.p2.time, unixSec: t2Sec, price: Math.round(Number(best.p2.price) * 100) / 100 },
+      slopePerBar: Math.round(best.slopeBar * 10000) / 10000,
+      slopePerSec: slopeSec,
+      currentPrice: Math.round(best.curPrice * 100) / 100,
+      violations: best.violations,
+      touches: best.touches,
+      direction: isSupport
+        ? (best.slopeBar > 0 ? 'ASCENDING' : (best.slopeBar === 0 ? 'FLAT' : 'DESCENDING'))
+        : (best.slopeBar < 0 ? 'DESCENDING' : (best.slopeBar === 0 ? 'FLAT' : 'ASCENDING')),
+    };
+  }
+
+  function calculateAutoTrendlinesJS(candles, timeframe = '5m', pivotLen = 3, predictBars = 12) {
+    if (!candles || candles.length < 8) {
+      return {
+        timeframe,
+        statusSignal: 'INSUFFICIENT_DATA',
+        supportLine: null,
+        resistanceLine: null,
+        supportSeries: [],
+        resistanceSeries: [],
+        prediction: null,
+        summary: 'Need at least 8 candles for Auto Trendlines.',
+      };
+    }
+    let swings = detectDowSwingPoints(candles, pivotLen, pivotLen);
+    let highs = swings.filter(s => s.kind === 'HIGH');
+    let lows = swings.filter(s => s.kind === 'LOW');
+    if ((highs.length < 2 || lows.length < 2) && pivotLen > 1) {
+      swings = detectDowSwingPoints(candles, 1, 1);
+      highs = swings.filter(s => s.kind === 'HIGH');
+      lows = swings.filter(s => s.kind === 'LOW');
+    }
+
+    const avgRange = candles.reduce((a, c) => a + Math.abs(Number(c.high) - Number(c.low)), 0) / Math.max(1, candles.length);
+    const lastClose = Number(candles[candles.length - 1].close);
+    const priceTol = Math.max(0.5, avgRange * 0.25, lastClose * 0.0005);
+
+    const sup = findBestTrendlinePair(candles, lows, true, priceTol);
+    const res = findBestTrendlinePair(candles, highs, false, priceTol);
+    const barStepSec = inferBarStepSec(candles);
+    const lastTSec = getUnixSec(candles[candles.length - 1].time);
+    const nLast = candles.length - 1;
+
+    const buildSeries = (line) => {
+      if (!line) return [];
+      const arr = [];
+      for (let k = line.p1.index; k < candles.length; k++) {
+        arr.push({
+          time: candles[k].time,
+          value: Math.round((line.p1.price + line.slopePerBar * (k - line.p1.index)) * 100) / 100,
+        });
+      }
+      return arr;
+    };
+
+    const rnd = v => Math.round(Number(v) * 100) / 100;
+    const supNow = sup ? sup.currentPrice : null;
+    const resNow = res ? res.currentPrice : null;
+    const supNext1 = sup ? rnd(sup.p1.price + sup.slopePerBar * (nLast + 1 - sup.p1.index)) : null;
+    const resNext1 = res ? rnd(res.p1.price + res.slopePerBar * (nLast + 1 - res.p1.index)) : null;
+    const supHorizon = sup ? rnd(sup.p1.price + sup.slopePerBar * (nLast + predictBars - sup.p1.index)) : null;
+    const resHorizon = res ? rnd(res.p1.price + res.slopePerBar * (nLast + predictBars - res.p1.index)) : null;
+
+    let apexBars = null, apexPrice = null;
+    if (sup && res) {
+      const ds = sup.slopePerBar - res.slopePerBar;
+      if (ds > 1e-6) {
+        const bta = (resNow - supNow) / ds;
+        if (bta > 0 && bta <= 60) {
+          apexBars = Math.round(bta * 10) / 10;
+          apexPrice = rnd(supNow + sup.slopePerBar * bta);
+        }
+      }
+    }
+
+    let statusSignal = 'TRENDING', predictedBias = 'NEUTRAL', predictedTarget = null;
+    let channelW = Math.abs((resNow || lastClose) - (supNow || lastClose));
+    if (channelW < avgRange) channelW = Math.max(avgRange * 2, lastClose * 0.003);
+
+    if (resNow !== null && lastClose > resNow + priceTol * 0.4) {
+      statusSignal = 'BREAKOUT_ABOVE';
+      predictedBias = 'BULLISH';
+      predictedTarget = rnd(resNow + channelW * 0.85);
+    } else if (supNow !== null && lastClose < supNow - priceTol * 0.4) {
+      statusSignal = 'BREAKDOWN_BELOW';
+      predictedBias = 'BEARISH';
+      predictedTarget = rnd(supNow - channelW * 0.85);
+    } else if (supNow !== null && Math.abs(lastClose - supNow) <= priceTol * 1.5) {
+      statusSignal = 'TESTING_SUPPORT';
+      predictedBias = 'BULLISH';
+      predictedTarget = rnd((resNext1 && resNext1 > lastClose) ? resNext1 : (lastClose + channelW * 0.75));
+    } else if (resNow !== null && Math.abs(lastClose - resNow) <= priceTol * 1.5) {
+      statusSignal = 'TESTING_RESISTANCE';
+      predictedBias = 'BEARISH';
+      predictedTarget = rnd((supNext1 && supNext1 < lastClose) ? supNext1 : (lastClose - channelW * 0.75));
+    } else if (apexBars !== null) {
+      statusSignal = 'APEX_SQUEEZE';
+      predictedBias = (sup && sup.slopePerBar > Math.abs(res.slopePerBar)) ? 'BULLISH' : 'NEUTRAL';
+      predictedTarget = rnd((apexPrice || lastClose) + channelW * 0.75);
+    } else if (sup && sup.slopePerBar > 0 && (!res || res.slopePerBar >= 0)) {
+      statusSignal = 'ASCENDING_CHANNEL';
+      predictedBias = 'BULLISH';
+      predictedTarget = rnd(resHorizon || (lastClose + channelW * 0.75));
+    } else if (res && res.slopePerBar < 0 && (!sup || sup.slopePerBar <= 0)) {
+      statusSignal = 'DESCENDING_CHANNEL';
+      predictedBias = 'BEARISH';
+      predictedTarget = rnd(supHorizon || (lastClose - channelW * 0.75));
+    }
+
+    const fmt = v => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 1 });
+    const parts = [`TF ${String(timeframe).toUpperCase()}: ${statusSignal}`];
+    if (supNow !== null) parts.push(`Sup ${fmt(supNow)} (Next ${fmt(supNext1)})`);
+    if (resNow !== null) parts.push(`Res ${fmt(resNow)} (Next ${fmt(resNext1)})`);
+    if (apexBars !== null && apexPrice !== null) parts.push(`Apex ~${apexBars} bars @ ${fmt(apexPrice)}`);
+    if (predictedTarget !== null) parts.push(`Pred Target ${fmt(predictedTarget)}`);
+
+    return {
+      timeframe,
+      statusSignal,
+      supportLine: sup,
+      resistanceLine: res,
+      supportSeries: buildSeries(sup),
+      resistanceSeries: buildSeries(res),
+      prediction: {
+        timeframe,
+        statusSignal,
+        predictedBias,
+        predictBars,
+        barStepSec,
+        horizonUnixSec: lastTSec + predictBars * barStepSec,
+        supportNow: supNow,
+        supportNext1: supNext1,
+        supportHorizon,
+        resistanceNow: resNow,
+        resistanceNext1: resNext1,
+        resistanceHorizon,
+        apexBars,
+        apexPrice,
+        predictedTarget,
+      },
+      summary: parts.join(' | '),
+    };
+  }
+
+  function projectTimeLineToChartCandles(chartCandles, lineObj) {
+    if (!chartCandles || !chartCandles.length || !lineObj) return [];
+    const anchorSec = lineObj.p1.unixSec;
+    const anchorPrice = lineObj.p1.price;
+    const slopeSec = lineObj.slopePerSec || 0;
+    const out = [];
+    for (let i = 0; i < chartCandles.length; i++) {
+      const tRaw = chartCandles[i].time;
+      const tSec = getUnixSec(tRaw);
+      if (tSec >= anchorSec) {
+        out.push({
+          time: tRaw,
+          value: Math.round((anchorPrice + slopeSec * (tSec - anchorSec)) * 100) / 100,
+        });
+      }
+    }
+    if (out.length === 0 && chartCandles.length >= 2) {
+      // Fallback: project across visible chart tail
+      const startIdx = Math.max(0, chartCandles.length - 30);
+      for (let i = startIdx; i < chartCandles.length; i++) {
+        const tRaw = chartCandles[i].time;
+        const tSec = getUnixSec(tRaw);
+        out.push({
+          time: tRaw,
+          value: Math.round((anchorPrice + slopeSec * (tSec - anchorSec)) * 100) / 100,
+        });
+      }
+    }
+    return out;
+  }
+
+  function saveTrendlinePreferences() {
+    try {
+      localStorage.setItem('nifty_trader_trendline_prefs', JSON.stringify({
+        enabled: _trendlineEnabled,
+        predictRays: _trendlinePredictRays,
+        mtfMode: _trendlineMtfMode,
+      }));
+    } catch (e) {}
+  }
+
+  function loadTrendlinePreferences() {
+    try {
+      const raw = localStorage.getItem('nifty_trader_trendline_prefs');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (typeof p.enabled === 'boolean') _trendlineEnabled = p.enabled;
+        if (typeof p.predictRays === 'boolean') _trendlinePredictRays = p.predictRays;
+        if (p.mtfMode) _trendlineMtfMode = String(p.mtfMode);
+      }
+      const sel = document.getElementById('trendline-mtf-select');
+      if (sel) sel.value = _trendlineMtfMode;
+      const pChk = document.getElementById('tl-panel-predict-chk');
+      if (pChk) pChk.checked = _trendlinePredictRays;
+      const ddChk = document.getElementById('nc-toggle-trendline');
+      if (ddChk) ddChk.checked = _trendlineEnabled;
+      syncTrendlineButtons();
+      updateTrendlineVisibility();
+    } catch (e) {}
+  }
+
+  function syncTrendlineButtons() {
+    const btn = document.getElementById('btn-toggle-trendline');
+    const bdg = document.getElementById('nc-trendline-status-badge');
+    const ddChk = document.getElementById('nc-toggle-trendline');
+    if (ddChk) ddChk.checked = !!_trendlineEnabled;
+    if (bdg) {
+      bdg.innerText = _trendlineEnabled ? 'ON' : 'OFF';
+      bdg.style.background = _trendlineEnabled ? 'rgba(56, 189, 248, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      bdg.style.color = _trendlineEnabled ? '#38bdf8' : 'var(--text-secondary)';
+    }
+    if (btn) {
+      btn.style.background = _trendlineEnabled ? 'rgba(56, 189, 248, 0.22)' : 'var(--btn-muted-bg)';
+      btn.style.borderColor = _trendlineEnabled ? '#38bdf8' : '#64748b';
+      btn.style.color = _trendlineEnabled ? '#38bdf8' : 'var(--text-secondary)';
+    }
+  }
+
+  function toggleTrendlineSwitch(forceState) {
+    const next = typeof forceState === 'boolean' ? forceState : !_trendlineEnabled;
+    _trendlineEnabled = next;
+    saveTrendlinePreferences();
+    syncTrendlineButtons();
+    updateTrendlineVisibility();
+    refreshAllQuadTrendlines();
+    updateActiveIndicatorCount();
+    saveIndicatorPreferences();
+  }
+
+  function toggleTrendlinePredictRays(checked) {
+    _trendlinePredictRays = !!checked;
+    saveTrendlinePreferences();
+    renderTrendlinePriceLines();
+    setTimeout(renderCustomZones, 20);
+  }
+
+  function onTrendlineMtfChange(val) {
+    _trendlineMtfMode = String(val || 'auto_htf');
+    saveTrendlinePreferences();
+    if (!_trendlineEnabled) {
+      toggleTrendlineSwitch(true);
+    } else if (_cachedCandles && _cachedCandles.length > 0) {
+      applyAutoTrendlinesToMainChart(_cachedCandles);
+    }
+    autoSaveChartWorkspace();
+  }
+
+  function toggleTrendlinePanel(forceState) {
+    const p = document.getElementById('chart-trendline-panel');
+    const b = document.getElementById('btn-toggle-trendline-panel');
+    if (!p) return;
+    const willOpen = typeof forceState === 'boolean' ? forceState : (p.style.display === 'none' || !p.style.display);
+    p.style.display = willOpen ? 'block' : 'none';
+    if (b) {
+      b.innerText = willOpen ? '📏 TL Studio ▲' : '📏 TL Studio ▼';
+      b.style.background = willOpen ? '#0284c7' : 'var(--btn-muted-bg)';
+      b.style.color = willOpen ? '#ffffff' : '#7dd3fc';
+    }
+    if (willOpen) renderTrendlinePanel();
+  }
+
+  function updateTrendlineVisibility() {
+    const show = !!_trendlineEnabled;
+    const showHtf = show && _trendlineMtfMode !== 'current';
+    if (_lwTrendSupSeries) _lwTrendSupSeries.applyOptions({ visible: show });
+    if (_lwTrendResSeries) _lwTrendResSeries.applyOptions({ visible: show });
+    if (_lwHtfTrendSupSeries) _lwHtfTrendSupSeries.applyOptions({ visible: showHtf });
+    if (_lwHtfTrendResSeries) _lwHtfTrendResSeries.applyOptions({ visible: showHtf });
+    renderTrendlinePriceLines();
+    updateTrendlineLegendPill();
+    renderTrendlinePanel();
+    setTimeout(renderCustomZones, 20);
+  }
+
+  function renderTrendlinePriceLines() {
+    [_lwCandleSeries, _lwLineSeries, _lwAreaSeries].forEach(s => {
+      if (s && _lwTrendlinePriceLines.length > 0) {
+        _lwTrendlinePriceLines.forEach(pl => { try { s.removePriceLine(pl); } catch (e) {} });
+      }
+    });
+    _lwTrendlinePriceLines = [];
+
+    if (!_trendlineEnabled || !_trendlinePredictRays || !_cachedTrendlineData || !_cachedTrendlineData.prediction) return;
+    if (typeof LightweightCharts === 'undefined') return;
+    const series = getActiveMainChartSeries();
+    if (!series) return;
+
+    const pred = _cachedTrendlineData.prediction;
+    const specs = [];
+    if (pred.supportNext1 !== null) {
+      specs.push({ price: pred.supportNext1, color: '#10b981', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, title: 'TL Sup Next' });
+    }
+    if (pred.resistanceNext1 !== null) {
+      specs.push({ price: pred.resistanceNext1, color: '#ef4444', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, title: 'TL Res Next' });
+    }
+    if (pred.predictedTarget !== null) {
+      specs.push({
+        price: pred.predictedTarget,
+        color: pred.predictedBias === 'BEARISH' ? '#fb7185' : '#38bdf8',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
+        title: 'TL Pred Tgt',
+      });
+    }
+    specs.forEach(sp => {
+      try {
+        const pl = series.createPriceLine({
+          price: Number(sp.price),
+          color: sp.color,
+          lineWidth: sp.lineWidth,
+          lineStyle: sp.lineStyle,
+          axisLabelVisible: true,
+          title: sp.title,
+        });
+        _lwTrendlinePriceLines.push(pl);
+      } catch (e) {}
+    });
+  }
+
+  function updateTrendlineLegendPill() {
+    const pill = document.getElementById('nc-tl-pill');
+    const txt = document.getElementById('nc-tl-text');
+    if (!pill || !txt) return;
+    if (!_trendlineEnabled) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = 'inline-flex';
+    const d = _cachedTrendlineData;
+    if (!d || !d.prediction) {
+      txt.innerText = '📈 TL: Scanning...';
+      return;
+    }
+    const p = d.prediction;
+    const fmt = v => v !== null && v !== undefined ? Number(v).toLocaleString('en-IN', { maximumFractionDigits: 1 }) : '--';
+    const htfTag = (_trendlineMtfMode !== 'current' && _cachedHtfTrendlineData) ? ` + ${_cachedHtfTrendlineData.timeframe.toUpperCase()} HTF` : '';
+    const isBull = p.predictedBias === 'BULLISH';
+    const isBear = p.predictedBias === 'BEARISH';
+    pill.style.background = isBull ? 'rgba(16, 185, 129, 0.16)' : (isBear ? 'rgba(239, 68, 68, 0.16)' : 'rgba(56, 189, 248, 0.16)');
+    pill.style.borderColor = isBull ? 'rgba(16, 185, 129, 0.5)' : (isBear ? 'rgba(239, 68, 68, 0.5)' : 'rgba(56, 189, 248, 0.5)');
+    txt.style.color = isBull ? 'var(--green)' : (isBear ? 'var(--red)' : '#38bdf8');
+    txt.innerText = `📈 TL (${String(_lwInterval || '5m').toUpperCase()}${htfTag}): ${p.statusSignal} • Sup ${fmt(p.supportNext1)} / Res ${fmt(p.resistanceNext1)}`;
+  }
+
+  function renderTrendlinePanel() {
+    const stBdg = document.getElementById('tl-panel-status-badge');
+    const htfBdg = document.getElementById('tl-panel-htf-badge');
+    const sumEl = document.getElementById('tl-panel-summary');
+    const grid = document.getElementById('tl-panel-grid');
+    if (!grid) return;
+
+    const d = _cachedTrendlineData;
+    const htf = _cachedHtfTrendlineData;
+    const htfTf = resolveHtfForTrendline(_lwInterval, _trendlineMtfMode);
+    if (htfBdg) htfBdg.innerText = _trendlineMtfMode === 'current' ? 'HTF: OFF (Chart TF Only)' : `HTF: ${htfTf.toUpperCase()}`;
+
+    if (!d || !d.prediction) {
+      if (stBdg) stBdg.innerText = 'WAITING';
+      grid.innerHTML = '<span style="color: var(--text-secondary); font-style: italic;">Waiting for candle data...</span>';
+      return;
+    }
+
+    const p = d.prediction;
+    if (stBdg) {
+      stBdg.innerText = `${String(_lwInterval || '5m').toUpperCase()} • ${p.statusSignal}`;
+      stBdg.className = p.predictedBias === 'BULLISH' ? 'badge badge-green' : (p.predictedBias === 'BEARISH' ? 'badge badge-red' : 'badge badge-blue');
+    }
+    if (sumEl) {
+      sumEl.innerText = d.summary + (htf && htf.prediction ? `  ||  MTF ${htf.summary}` : '');
+    }
+
+    const fmt = v => (v !== null && v !== undefined) ? `₹${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '--';
+    const cards = [
+      {
+        lbl: `🟢 Support Line (${d.supportLine ? d.supportLine.direction : '--'})`,
+        val: fmt(p.supportNow),
+        sub: `Next Bar: ${fmt(p.supportNext1)} • +${p.predictBars}B: ${fmt(p.supportHorizon)} (${d.supportLine ? d.supportLine.touches : 0} touches)`,
+        col: '#10b981',
+      },
+      {
+        lbl: `🔴 Resistance Line (${d.resistanceLine ? d.resistanceLine.direction : '--'})`,
+        val: fmt(p.resistanceNow),
+        sub: `Next Bar: ${fmt(p.resistanceNext1)} • +${p.predictBars}B: ${fmt(p.resistanceHorizon)} (${d.resistanceLine ? d.resistanceLine.touches : 0} touches)`,
+        col: '#ef4444',
+      },
+      {
+        lbl: `🎯 Predicted Target (${p.predictedBias})`,
+        val: fmt(p.predictedTarget),
+        sub: p.apexBars !== null ? `Apex Squeeze in ~${p.apexBars} bars @ ${fmt(p.apexPrice)}` : `Signal: ${p.statusSignal}`,
+        col: '#38bdf8',
+      },
+    ];
+    if (_trendlineMtfMode !== 'current' && htf && htf.prediction) {
+      const hp = htf.prediction;
+      cards.push({
+        lbl: `🌐 HTF ${htf.timeframe.toUpperCase()} MTF Trendlines`,
+        val: `${fmt(hp.supportNow)} / ${fmt(hp.resistanceNow)}`,
+        sub: `HTF Signal: ${hp.statusSignal} • Pred Target: ${fmt(hp.predictedTarget)}`,
+        col: '#f59e0b',
+      });
+    }
+    grid.innerHTML = cards.map(c =>
+      `<div style="background: var(--bg-surface); border: 1px solid ${c.col}55; border-left: 3px solid ${c.col}; border-radius: 5px; padding: 6px 8px;">` +
+      `<div style="font-size: 0.64rem; color: ${c.col}; font-weight: 800;">${c.lbl}</div>` +
+      `<div style="font-size: 0.78rem; color: var(--text-primary); font-weight: 800; font-family: monospace;">${c.val}</div>` +
+      `<div style="font-size: 0.62rem; color: var(--text-secondary);">${c.sub}</div>` +
+      `</div>`
+    ).join('');
+  }
+
+  async function applyAutoTrendlinesToMainChart(standardCandles) {
+    const tl = calculateAutoTrendlinesJS(standardCandles, _lwInterval, _dowPivotLen, 12);
+    _cachedTrendlineData = tl;
+    if (_lwTrendSupSeries) _lwTrendSupSeries.setData(tl.supportSeries);
+    if (_lwTrendResSeries) _lwTrendResSeries.setData(tl.resistanceSeries);
+
+    const htfTf = resolveHtfForTrendline(_lwInterval, _trendlineMtfMode);
+    if (_trendlineMtfMode !== 'current' && htfTf !== String(_lwInterval || '5m').toLowerCase()) {
+      const cacheKey = `${_lwSymbol}_${htfTf}`;
+      const cached = _htfCandlesCache[cacheKey];
+      const nowMs = Date.now();
+      let htfCandles = null;
+      if (cached && (nowMs - cached.ts) < 60000 && cached.candles && cached.candles.length >= 8) {
+        htfCandles = cached.candles;
+      } else {
+        // Immediate local resampled fallback while live HTF fetch runs in background
+        const resampled = resampleCandlesForMtf(standardCandles, htfTf);
+        if (resampled.length >= 8) htfCandles = resampled;
+        if (!cached || (nowMs - cached.ts) >= 60000) {
+          _htfCandlesCache[cacheKey] = { ts: nowMs, candles: htfCandles || [], fetching: true };
+          fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(htfTf)}`)
+            .then(r => r.ok ? r.json() : null)
+            .then(d => {
+              if (d && d.status === 'ok' && d.candles && d.candles.length >= 8) {
+                _htfCandlesCache[cacheKey] = { ts: Date.now(), candles: d.candles, fetching: false };
+                if (_cachedCandles && _cachedCandles.length > 0 && resolveHtfForTrendline(_lwInterval, _trendlineMtfMode) === htfTf) {
+                  const htfRes = calculateAutoTrendlinesJS(d.candles, htfTf, _dowPivotLen, 8);
+                  _cachedHtfTrendlineData = htfRes;
+                  if (_lwHtfTrendSupSeries) _lwHtfTrendSupSeries.setData(projectTimeLineToChartCandles(_cachedCandles, htfRes.supportLine));
+                  if (_lwHtfTrendResSeries) _lwHtfTrendResSeries.setData(projectTimeLineToChartCandles(_cachedCandles, htfRes.resistanceLine));
+                  updateTrendlineVisibility();
+                }
+              }
+            }).catch(() => {});
+        }
+      }
+      if (htfCandles && htfCandles.length >= 8) {
+        const htfRes = calculateAutoTrendlinesJS(htfCandles, htfTf, _dowPivotLen, 8);
+        _cachedHtfTrendlineData = htfRes;
+        if (_lwHtfTrendSupSeries) _lwHtfTrendSupSeries.setData(projectTimeLineToChartCandles(standardCandles, htfRes.supportLine));
+        if (_lwHtfTrendResSeries) _lwHtfTrendResSeries.setData(projectTimeLineToChartCandles(standardCandles, htfRes.resistanceLine));
+      } else {
+        _cachedHtfTrendlineData = null;
+        if (_lwHtfTrendSupSeries) _lwHtfTrendSupSeries.setData([]);
+        if (_lwHtfTrendResSeries) _lwHtfTrendResSeries.setData([]);
+      }
+    } else {
+      _cachedHtfTrendlineData = null;
+      if (_lwHtfTrendSupSeries) _lwHtfTrendSupSeries.setData([]);
+      if (_lwHtfTrendResSeries) _lwHtfTrendResSeries.setData([]);
+    }
+    updateTrendlineVisibility();
+  }
+
   function toggleOrderFlowDelta(forceState) {
     _orderFlowDeltaEnabled = typeof forceState === 'boolean' ? forceState : !_orderFlowDeltaEnabled;
     const btn = document.getElementById('btn-toggle-order-flow');
@@ -11941,6 +12625,73 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    // Render Multi-Timeframe Auto Trendline Forward Predicted Rays & Apex Convergence
+    if (_trendlineEnabled && _trendlinePredictRays && _cachedTrendlineData && _cachedTrendlineData.prediction && _lwCandleSeries && _lwChart) {
+      const tp = _cachedTrendlineData.prediction;
+      let startX = Math.max(0, chartWidth - 135);
+      if (_cachedCandles && _cachedCandles.length > 0) {
+        const lastX = _lwChart.timeScale().timeToCoordinate(_cachedCandles[_cachedCandles.length - 1].time);
+        if (lastX !== null && !isNaN(lastX)) {
+          startX = Math.min(Math.max(lastX, 0), Math.max(0, chartWidth - 70));
+        }
+      }
+      const endX = chartWidth - 6;
+
+      const drawPredictedRay = (nowPrice, horizonPrice, color, labelTxt, yOffset) => {
+        if (nowPrice === null || horizonPrice === null) return;
+        const y0 = _lwCandleSeries.priceToCoordinate(nowPrice);
+        const y1 = _lwCandleSeries.priceToCoordinate(horizonPrice);
+        if (y0 === null || y1 === null) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(startX, y0);
+        ctx.lineTo(endX, y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = 'bold 9px Inter, sans-serif';
+        const tw = ctx.measureText(labelTxt).width;
+        const lx = Math.max(10, endX - tw - 10);
+        const ly = Math.max(14, Math.min(rect.height - 8, y1 + yOffset));
+        ctx.fillStyle = isLightTheme ? 'rgba(255, 255, 255, 0.92)' : 'rgba(15, 23, 42, 0.90)';
+        ctx.fillRect(lx - 4, ly - 10, tw + 8, 13);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lx - 4, ly - 10, tw + 8, 13);
+        ctx.fillStyle = color;
+        ctx.fillText(labelTxt, lx, ly);
+        ctx.restore();
+      };
+
+      const supCol = isLightTheme ? '#059669' : '#10b981';
+      const resCol = isLightTheme ? '#dc2626' : '#ef4444';
+      if (tp.supportNow !== null && tp.supportHorizon !== null) {
+        drawPredictedRay(tp.supportNow, tp.supportHorizon, supCol, `📈 Pred Sup ${Number(tp.supportHorizon).toFixed(1)}`, 12);
+      }
+      if (tp.resistanceNow !== null && tp.resistanceHorizon !== null) {
+        drawPredictedRay(tp.resistanceNow, tp.resistanceHorizon, resCol, `📉 Pred Res ${Number(tp.resistanceHorizon).toFixed(1)}`, -4);
+      }
+
+      if (tp.apexBars !== null && tp.apexPrice !== null) {
+        const yApex = _lwCandleSeries.priceToCoordinate(tp.apexPrice);
+        if (yApex !== null && yApex >= 10 && yApex <= rect.height - 10) {
+          const xApex = Math.min(endX - 10, startX + Math.min(1.0, tp.apexBars / Math.max(1, tp.predictBars)) * (endX - startX));
+          ctx.save();
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.moveTo(xApex, yApex - 6);
+          ctx.lineTo(xApex + 6, yApex);
+          ctx.lineTo(xApex, yApex + 6);
+          ctx.lineTo(xApex - 6, yApex);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
     // Equivolume Clean "Little Fat" Candle Bodies (when in Volume Candles mode)
     if (_currentChartType === 'volumecandles' && _cachedCandles && _cachedCandles.length > 0 && _lwChart) {
       const threshInput = document.getElementById('nc-volcandle-thresh');
@@ -12533,6 +13284,43 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         priceLineVisible: false,
       });
 
+      // Multi-Timeframe Auto Trendline Series (Current TF + HTF Overlay)
+      const isTlVisible = document.getElementById('nc-toggle-trendline') ? document.getElementById('nc-toggle-trendline').checked : true;
+      _lwTrendSupSeries = _lwChart.addLineSeries({
+        color: '#10b981',
+        lineWidth: 2,
+        title: 'Auto TL Sup',
+        visible: isTlVisible,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      _lwTrendResSeries = _lwChart.addLineSeries({
+        color: '#ef4444',
+        lineWidth: 2,
+        title: 'Auto TL Res',
+        visible: isTlVisible,
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      _lwHtfTrendSupSeries = _lwChart.addLineSeries({
+        color: '#f59e0b',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        title: 'HTF TL Sup',
+        visible: isTlVisible && _trendlineMtfMode !== 'current',
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+      _lwHtfTrendResSeries = _lwChart.addLineSeries({
+        color: '#a855f7',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        title: 'HTF TL Res',
+        visible: isTlVisible && _trendlineMtfMode !== 'current',
+        lastValueVisible: false,
+        priceLineVisible: false,
+      });
+
       // Supertrend (ST Point)
       const isStVisible = document.getElementById('nc-toggle-supertrend') ? document.getElementById('nc-toggle-supertrend').checked : false;
       _lwSupertrendBullSeries = _lwChart.addLineSeries({
@@ -12762,6 +13550,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     updateDowLegendPill();
     renderDowPanel();
     updateVolumeMarkers();
+
+    // 2C. Multi-Timeframe Auto Trendline Drawing & Prediction
+    applyAutoTrendlinesToMainChart(standardCandles);
 
     // 3. Supertrend (ST Point)
     const stData = calculateSupertrend(standardCandles, 10, 3);
@@ -14698,6 +15489,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         showQuad: _cprShowQuad,
       },
       dowPivotLen: _dowPivotLen,
+      trendlineMtfMode: _trendlineMtfMode,
+      trendlinePredictRays: _trendlinePredictRays,
       candlePatternPrefs: {
         enabled: Array.from(_enabledCandlePatterns || []),
         trendContext: !!_candlePatternTrendFilter,
@@ -14841,6 +15634,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (dowSel) dowSel.value = String(_dowPivotLen);
         saveDowPreferences();
       }
+
+      if (layout.trendlineMtfMode) {
+        _trendlineMtfMode = String(layout.trendlineMtfMode);
+        const tlSel = document.getElementById('trendline-mtf-select');
+        if (tlSel) tlSel.value = _trendlineMtfMode;
+      }
+      if (typeof layout.trendlinePredictRays === 'boolean') {
+        _trendlinePredictRays = layout.trendlinePredictRays;
+        const tlChk = document.getElementById('tl-panel-predict-chk');
+        if (tlChk) tlChk.checked = _trendlinePredictRays;
+      }
+      saveTrendlinePreferences();
+      syncTrendlineButtons();
+      updateTrendlineVisibility();
 
       // 3. Candle Pattern Preferences
       if (layout.candlePatternPrefs && typeof layout.candlePatternPrefs === 'object') {
@@ -15255,12 +16062,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const qCprR1 = chart.addLineSeries({ color: '#fca5a5', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'R1', visible: qCprVis && _cprShowR12, ...qStepOpts });
       const qCprS1 = chart.addLineSeries({ color: '#6ee7b7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'S1', visible: qCprVis && _cprShowR12, ...qStepOpts });
       const qDowZz = chart.addLineSeries({ color: '#e879f9', lineWidth: 1.5, title: 'Dow', visible: _dowEnabled, lastValueVisible: false, priceLineVisible: false });
+      const qTlSup = chart.addLineSeries({ color: '#10b981', lineWidth: 1.5, title: 'TL Sup', visible: _trendlineEnabled, lastValueVisible: false, priceLineVisible: false });
+      const qTlRes = chart.addLineSeries({ color: '#ef4444', lineWidth: 1.5, title: 'TL Res', visible: _trendlineEnabled, lastValueVisible: false, priceLineVisible: false });
 
       _quadCharts[i] = chart;
       _quadCandleSeries[i] = candleSeries;
       _quadVolumeSeries[i] = volumeSeries;
       _quadCprSeries[i] = { tc: qCprTc, pivot: qCprP, bc: qCprBc, r1: qCprR1, s1: qCprS1 };
       _quadDowZigzagSeries[i] = qDowZz;
+      _quadTrendSupSeries[i] = qTlSup;
+      _quadTrendResSeries[i] = qTlRes;
     }
   }
 
@@ -15371,6 +16182,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
       applyQuadCprForIndex(idx, data.candles, intv);
       applyQuadDowForIndex(idx, data.candles, intv);
+      applyQuadTrendlineForIndex(idx, data.candles, intv);
 
       const last = data.candles[data.candles.length - 1];
       const first = data.candles[0];
@@ -15482,6 +16294,53 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
     refreshAllQuadPatternMarkers();
+  }
+
+  function applyQuadTrendlineForIndex(idx, candles, intv) {
+    const qSup = _quadTrendSupSeries[idx];
+    const qRes = _quadTrendResSeries[idx];
+    const qCSeries = _quadCandleSeries[idx];
+    if (!candles || candles.length === 0) return;
+    const tl = calculateAutoTrendlinesJS(candles, intv, _dowPivotLen, 12);
+    if (qSup) {
+      qSup.setData(tl.supportSeries);
+      qSup.applyOptions({ visible: _trendlineEnabled });
+    }
+    if (qRes) {
+      qRes.setData(tl.resistanceSeries);
+      qRes.applyOptions({ visible: _trendlineEnabled });
+    }
+    if (qCSeries) {
+      clearNextCprPriceLinesOnSeries(qCSeries, _quadTrendPriceLines[idx]);
+      if (_trendlineEnabled && _trendlinePredictRays && tl.prediction && typeof LightweightCharts !== 'undefined') {
+        const p = tl.prediction;
+        [
+          { price: p.supportNext1, color: '#10b981', title: 'TL-S' },
+          { price: p.resistanceNext1, color: '#ef4444', title: 'TL-R' },
+        ].forEach(sp => {
+          if (sp.price === null || sp.price === undefined) return;
+          try {
+            const pl = qCSeries.createPriceLine({
+              price: Number(sp.price),
+              color: sp.color,
+              lineWidth: 1,
+              lineStyle: LightweightCharts.LineStyle.Dashed,
+              axisLabelVisible: true,
+              title: sp.title,
+            });
+            _quadTrendPriceLines[idx].push(pl);
+          } catch (e) {}
+        });
+      }
+    }
+  }
+
+  function refreshAllQuadTrendlines() {
+    for (let i = 0; i < 4; i++) {
+      if (_quadCandles[i] && _quadCandles[i].length > 0) {
+        applyQuadTrendlineForIndex(i, _quadCandles[i], _quadIntervals[i]);
+      }
+    }
   }
 
   function refreshAllQuadPatternMarkers() {
@@ -18043,6 +18902,24 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
             return
+        elif self.path.startswith("/api/chart/trendlines"):
+            try:
+                from nifty_trader.features.trendlines import MTF_AUTO_MAP
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({
+                    "status": "ok",
+                    "mtf_modes": ["auto_htf", "current", "15m", "1h", "4h", "1d", "1w"],
+                    "auto_htf_map": MTF_AUTO_MAP,
+                }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
         elif self.path.startswith("/api/chart/candles"):
             try:
                 from urllib.parse import parse_qs, urlparse
@@ -19284,6 +20161,34 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     pivot_left=pivot_left,
                     pivot_right=pivot_right,
                 )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", **res}).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/trendlines":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                candles = data.get("candles") or []
+                timeframe = str(data.get("timeframe", "5m"))
+                pivot_len = int(data.get("pivot_len", 3))
+                predict_bars = int(data.get("predict_bars", 12))
+                mtf_mode = str(data.get("mtf_mode", "auto_htf"))
+                from nifty_trader.features.trendlines import calculate_auto_trendlines, resolve_htf_for_timeframe
+                res = calculate_auto_trendlines(
+                    candles,
+                    timeframe=timeframe,
+                    pivot_len=pivot_len,
+                    predict_bars=predict_bars,
+                )
+                res["resolved_htf"] = resolve_htf_for_timeframe(timeframe, mtf_mode)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
