@@ -124,8 +124,19 @@ def test_dashboard_server_endpoints():
                 "openIndependentBrowserTab",
                 "popOutChartWorkspaceTab",
                 "sessionStorage",
+                "btn-refresh-chart",
+                "refreshChartAndResetSwitches",
+                "turnOffAllChartSwitches",
+                "manualRefreshDashboard",
             ]:
                 assert theme_token in content
+            for sw_id in [
+                "nc-toggle-ema9", "nc-toggle-ema20", "nc-toggle-cpr", "nc-toggle-nextcpr",
+                "nc-toggle-dow", "nc-toggle-dowpredict", "nc-toggle-trendline",
+                "nc-toggle-oiscale", "nc-toggle-vol", "nc-toggle-volsignals", "nc-toggle-candleid",
+            ]:
+                assert f'id="{sw_id}" checked' not in content
+            assert '<span id="indicator-active-count">0</span>' in content
 
         # 2. Test JSON API endpoint
         url_api = "http://127.0.0.1:8899/api/data"

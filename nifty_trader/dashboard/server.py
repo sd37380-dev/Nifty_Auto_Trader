@@ -1290,7 +1290,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </div>
     <span class="badge badge-red" id="header-broker-badge" onclick="openBrokerModal()" style="cursor: pointer; padding: 4px 10px; font-weight: 800;" title="Click to connect Dhan HQ Broker API credentials">🏦 Live Broker: DISABLED (Click to Connect)</span>
     <button type="button" id="theme-toggle-btn" class="btn" onclick="toggleDashboardTheme()" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700;" title="Switch between Dark and Light Theme">☀️ Light</button>
-    <button class="btn" onclick="fetchData()">🔄 Refresh</button>
+    <button class="btn" id="btn-header-refresh" onclick="manualRefreshDashboard()">🔄 Refresh</button>
     <a href="/report" target="_blank" class="btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 10px; border-radius: 4px; font-weight: 700; font-size: 0.72rem;" title="Open Latest 15-Minute Trade Intelligence Report in new tab">📄 15M Report</a>
   </div>
 </header>
@@ -2609,7 +2609,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span style="font-size: 0.72rem; color: var(--text-secondary); font-weight: 700;">INDICATORS:</span>
         <div style="position: relative; display: inline-block;">
           <button type="button" id="btn-indicators-dropdown" onclick="toggleIndicatorsDropdownMenu(event)" class="btn" style="background: #1e293b; color: #38bdf8; padding: 4px 11px; font-size: 0.74rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;" title="Technical Indicators (Click to open dropdown &amp; tick indicators)">
-            <span>📊 Indicators (<span id="indicator-active-count">3</span>)</span>
+            <span>📊 Indicators (<span id="indicator-active-count">0</span>)</span>
             <span style="font-size: 0.65rem;" id="indicator-caret">▼</span>
           </button>
 
@@ -2634,7 +2634,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- EMA 9 -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-ema9" checked onchange="toggleIndicator('ema9')">
+                  <input type="checkbox" id="nc-toggle-ema9" onchange="toggleIndicator('ema9')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #facc15;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #facc15;">EMA 9 (Fast Trend)</span>
                 </div>
@@ -2644,7 +2644,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- EMA 20 -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-ema20" checked onchange="toggleIndicator('ema20')">
+                  <input type="checkbox" id="nc-toggle-ema20" onchange="toggleIndicator('ema20')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">EMA 20 (Pullback Base)</span>
                 </div>
@@ -2710,7 +2710,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- CPR (Central Pivot Range & Levels) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-cpr" checked onchange="toggleIndicator('cpr')">
+                  <input type="checkbox" id="nc-toggle-cpr" onchange="toggleIndicator('cpr')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">CPR + Levels (MTF)</span>
                 </div>
@@ -2720,7 +2720,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Next-Day / Projected CPR -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-nextcpr" checked onchange="toggleIndicator('nextcpr')">
+                  <input type="checkbox" id="nc-toggle-nextcpr" onchange="toggleIndicator('nextcpr')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f59e0b;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #fbbf24;">🔮 Next-Day CPR (Projected)</span>
                 </div>
@@ -2730,7 +2730,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Dow Theory Market Structure -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-dow" checked onchange="toggleIndicator('dow')">
+                  <input type="checkbox" id="nc-toggle-dow" onchange="toggleIndicator('dow')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #e879f9;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #e879f9;">🏛️ Dow Theory Structure</span>
                 </div>
@@ -2740,7 +2740,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Dow Theory Next Move Predict Add-On -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-dowpredict" checked onchange="toggleIndicator('dowpredict')">
+                  <input type="checkbox" id="nc-toggle-dowpredict" onchange="toggleIndicator('dowpredict')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #14b8a6;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #2dd4bf;">🎯 Dow Next Move Predict</span>
                 </div>
@@ -2750,7 +2750,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Auto Predict & Draw Trendline (Multi-Timeframe) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-trendline" checked onchange="toggleIndicator('trendline')">
+                  <input type="checkbox" id="nc-toggle-trendline" onchange="toggleIndicator('trendline')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">📈 Auto Trendline + Predict (MTF)</span>
                 </div>
@@ -2760,7 +2760,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Left-Side OI Scale Horizontal Bars (Max Call / Put Walls) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-oiscale" checked onchange="toggleIndicator('oiscale')">
+                  <input type="checkbox" id="nc-toggle-oiscale" onchange="toggleIndicator('oiscale')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #fb923c;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #fb923c;">📊 OI Scale Bars (Left Max CE/PE)</span>
                 </div>
@@ -2813,7 +2813,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Volume -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-vol" checked onchange="toggleIndicator('vol')">
+                  <input type="checkbox" id="nc-toggle-vol" onchange="toggleIndicator('vol')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #38bdf8;">Volume Bars</span>
                 </div>
@@ -2823,7 +2823,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Volume Signals (VPA Breakout & Absorption) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-volsignals" checked onchange="toggleIndicator('volsignals')">
+                  <input type="checkbox" id="nc-toggle-volsignals" onchange="toggleIndicator('volsignals')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #eab308;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #eab308;">⚡ Volume Signals (VPA)</span>
                 </div>
@@ -2833,7 +2833,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <!-- Candle Pattern Identifier (Single & Double Stick) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <input type="checkbox" id="nc-toggle-candleid" checked onchange="toggleIndicator('candleid')">
+                  <input type="checkbox" id="nc-toggle-candleid" onchange="toggleIndicator('candleid')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #22d3ee;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #22d3ee;">🕯️ Candle Identifier</span>
                 </div>
@@ -2877,25 +2877,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-chart-short-tool" onclick="openLongShortTool('SHORT')" style="background: #4c0519; color: #fb7185; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; border: 1px solid #f43f5e; cursor: pointer;" title="Place Visual Short Position (Buy PE) with Entry, Target &amp; Stop Loss Lines">
           🔴 Short (Buy PE)
         </button>
-        <button type="button" class="btn" id="btn-toggle-volsignals-sw" onclick="toggleVolSignalsSwitch()" style="background: rgba(245, 158, 11, 0.25); color: #fbbf24; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #f59e0b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="⚡ Volume Signals ON/OFF Switch (Toggle volume spike signals under candles)">
+        <button type="button" class="btn" id="btn-toggle-volsignals-sw" onclick="toggleVolSignalsSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="⚡ Volume Signals ON/OFF Switch (Toggle volume spike signals under candles)">
           <span>⚡ Vol Signals</span>
-          <span id="nc-volsignals-status-badge" style="background: rgba(245, 158, 11, 0.25); color: #fbbf24; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-volsignals-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
-        <button type="button" class="btn" id="btn-toggle-order-flow" onclick="toggleOrderFlowDelta()" style="background: rgba(14, 116, 144, 0.4); color: #38bdf8; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Show/Hide Order Flow Delta (Only shown on volume candles)">
+        <button type="button" class="btn" id="btn-toggle-order-flow" onclick="toggleOrderFlowDelta()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Show/Hide Order Flow Delta (Only shown on volume candles)">
           <span>⚖️ Order Flow Delta</span>
-          <span id="nc-delta-status-badge" style="background: rgba(16, 185, 129, 0.25); color: #34d399; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-delta-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
-        <button type="button" class="btn" id="btn-toggle-liquidity-radar" onclick="toggleLiquidityRadar()" style="background: rgba(124, 58, 237, 0.4); color: #c084fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #a855f7; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Liquidity Hunt Identifier: Auto PDH/PDL, 2D Ceiling/Floor, 50% Wick Retest, Gap Box &amp; Sweep Detection">
+        <button type="button" class="btn" id="btn-toggle-liquidity-radar" onclick="toggleLiquidityRadar()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6b21a8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Liquidity Hunt Identifier: Auto PDH/PDL, 2D Ceiling/Floor, 50% Wick Retest, Gap Box &amp; Sweep Detection">
           <span>🎯 Liquidity Radar</span>
-          <span id="nc-liq-status-badge" style="background: rgba(168, 85, 247, 0.25); color: #c084fc; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-liq-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
-        <button type="button" class="btn" id="btn-toggle-poc-engine" onclick="togglePocEngine()" style="background: rgba(234, 179, 8, 0.25); color: #fde047; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #eab308; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto Volume Profile &amp; Fair Value POC Engine (VAH, VAL, POC, vPOC)">
+        <button type="button" class="btn" id="btn-toggle-poc-engine" onclick="togglePocEngine()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto Volume Profile &amp; Fair Value POC Engine (VAH, VAL, POC, vPOC)">
           <span>📊 Fair Value POC</span>
-          <span id="nc-poc-status-badge" style="background: rgba(234, 179, 8, 0.25); color: #fde047; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-poc-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
-        <button type="button" class="btn" id="btn-toggle-candle-id" onclick="toggleCandleIdentifierSwitch()" style="background: rgba(6, 182, 212, 0.28); color: #22d3ee; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #06b6d4; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Candle Pattern Identifier across all timeframes (Single, Double &amp; Triple Stick patterns)">
+        <button type="button" class="btn" id="btn-toggle-candle-id" onclick="toggleCandleIdentifierSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Candle Pattern Identifier across all timeframes (Single, Double &amp; Triple Stick patterns)">
           <span>🕯️ Candle ID</span>
-          <span id="nc-candleid-status-badge" style="background: rgba(34, 211, 238, 0.25); color: #22d3ee; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-candleid-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <select id="candle-selection-type" onchange="onCandleSelectionTypeChange(this.value)" style="background: #1e293b; color: #67e8f9; border: 1px solid #0891b2; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Select Candle Pattern Type: 1. Single, 2. Double, or 3. Triple">
           <option value="all" selected>🕯️ All Types (1+2+3)</option>
@@ -2909,9 +2909,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-candle-panel" onclick="toggleCandlePatternPanel()" style="background: #1e293b; color: #67e8f9; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0891b2; cursor: pointer;" title="Open Candle Pattern Filter &amp; Live Scanner Panel">
           🔍 Patterns (<span id="nc-candleid-hits-count">0</span>) ▼
         </button>
-        <button type="button" class="btn" id="btn-toggle-cpr-sw" onclick="toggleCprSwitch()" style="background: rgba(56, 189, 248, 0.25); color: #38bdf8; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Multi-Timeframe CPR + Support/Resistance Levels">
+        <button type="button" class="btn" id="btn-toggle-cpr-sw" onclick="toggleCprSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Multi-Timeframe CPR + Support/Resistance Levels">
           <span>📐 CPR</span>
-          <span id="nc-cpr-status-badge" style="background: rgba(56, 189, 248, 0.25); color: #38bdf8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-cpr-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <select id="cpr-period-select" onchange="onCprPeriodChange(this.value)" style="background: #1e293b; color: #38bdf8; border: 1px solid #0284c7; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="CPR Calculation Timeframe (Auto adapts Daily on Intraday, Weekly on 1D, Monthly on 1W)">
           <option value="auto" selected>📐 CPR: Auto (TF)</option>
@@ -2922,24 +2922,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-cpr-levels-panel" onclick="toggleCprLevelsPanel()" style="background: #1e293b; color: #7dd3fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer;" title="Open CPR &amp; S/R Levels Inspector Panel">
           🎚️ Levels ▼
         </button>
-        <button type="button" class="btn" id="btn-toggle-next-cpr" onclick="toggleNextCprSwitch()" style="background: rgba(245, 158, 11, 0.22); color: #fbbf24; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #f59e0b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Draw Next-Day (Developing/Projected) CPR lines on chart">
+        <button type="button" class="btn" id="btn-toggle-next-cpr" onclick="toggleNextCprSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Draw Next-Day (Developing/Projected) CPR lines on chart">
           <span>🔮 Next CPR</span>
-          <span id="nc-nextcpr-status-badge" style="background: rgba(245, 158, 11, 0.25); color: #fbbf24; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-nextcpr-status-badge" style="background: rgba(148, 163, 184, 0.2); color: var(--text-secondary); font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
-        <button type="button" class="btn" id="btn-toggle-dow" onclick="toggleDowSwitch()" style="background: rgba(217, 70, 239, 0.22); color: #f0abfc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #d946ef; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Dow Theory Market Structure (HH/HL/LH/LL ZigZag &amp; Trend)">
+        <button type="button" class="btn" id="btn-toggle-dow" onclick="toggleDowSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Dow Theory Market Structure (HH/HL/LH/LL ZigZag &amp; Trend)">
           <span>🏛️ Dow</span>
-          <span id="nc-dow-status-badge" style="background: rgba(217, 70, 239, 0.25); color: #f0abfc; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-dow-status-badge" style="background: rgba(148, 163, 184, 0.2); color: var(--text-secondary); font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
-        <button type="button" class="btn" id="btn-toggle-dowpredict" onclick="toggleDowPredictSwitch()" style="background: rgba(20, 184, 166, 0.22); color: #2dd4bf; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #14b8a6; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Dow Theory Add-On: Next Move Predict Levels (Pullback, Trigger, T1/T2, Flip)">
+        <button type="button" class="btn" id="btn-toggle-dowpredict" onclick="toggleDowPredictSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Dow Theory Add-On: Next Move Predict Levels (Pullback, Trigger, T1/T2, Flip)">
           <span>🎯 Predict</span>
-          <span id="nc-dowpredict-status-badge" style="background: rgba(20, 184, 166, 0.25); color: #2dd4bf; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-dowpredict-status-badge" style="background: rgba(148, 163, 184, 0.2); color: var(--text-secondary); font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <button type="button" class="btn" id="btn-toggle-dow-panel" onclick="toggleDowPanel()" style="background: #1e293b; color: #f0abfc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #c026d3; cursor: pointer;" title="Open Dow Theory &amp; Next Move Prediction Studio">
           📐 Dow Studio ▼
         </button>
-        <button type="button" class="btn" id="btn-toggle-trendline" onclick="toggleTrendlineSwitch()" style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto-Draw &amp; Predict Multi-Timeframe Trendlines (ON/OFF)">
+        <button type="button" class="btn" id="btn-toggle-trendline" onclick="toggleTrendlineSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto-Draw &amp; Predict Multi-Timeframe Trendlines (ON/OFF)">
           <span>📈 Auto TL</span>
-          <span id="nc-trendline-status-badge" style="background: rgba(56, 189, 248, 0.25); color: #38bdf8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-trendline-status-badge" style="background: rgba(148, 163, 184, 0.2); color: var(--text-secondary); font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <select id="trendline-mtf-select" onchange="onTrendlineMtfChange(this.value)" style="background: #1e293b; color: #38bdf8; border: 1px solid #0284c7; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem; font-weight: 700; cursor: pointer;" title="Select Multi-Timeframe Trendline Mode (Current TF + Higher TF Overlay)">
           <option value="auto_htf" selected>📈 TL: MTF Auto (TF+HTF)</option>
@@ -2953,9 +2953,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-trendline-panel" onclick="toggleTrendlinePanel()" style="background: #1e293b; color: #7dd3fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer;" title="Open Multi-Timeframe Auto Trendline &amp; Prediction Studio">
           📏 TL Studio ▼
         </button>
-        <button type="button" class="btn" id="btn-toggle-oiscale" onclick="toggleOiScaleBar()" style="background: rgba(249, 115, 22, 0.22); color: #fb923c; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #f97316; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Left-Side Horizontal OI Scale Bars on Max Call &amp; Max Put OI Levels">
+        <button type="button" class="btn" id="btn-toggle-oiscale" onclick="toggleOiScaleBar()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Toggle Left-Side Horizontal OI Scale Bars on Max Call &amp; Max Put OI Levels">
           <span>📊 OI Scale</span>
-          <span id="nc-oiscale-status-badge" style="background: rgba(249, 115, 22, 0.25); color: #fb923c; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">ON</span>
+          <span id="nc-oiscale-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <button type="button" class="btn" id="btn-broker-connect" onclick="openBrokerModal()" style="background: #1e1b4b; color: #a5b4fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6366f1; cursor: pointer;" title="Broker Live / Paper Mode Settings">
           🏦 Broker
@@ -2978,8 +2978,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" onclick="clearAllDrawings()" style="background: #1e293b; color: var(--text-secondary); padding: 3px 8px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border); cursor: pointer;" title="Clear all drawn lines and zones">
           🗑️ Clear
         </button>
+        <button type="button" class="btn" id="btn-refresh-chart" onclick="refreshChartAndResetSwitches()" style="background: #1e293b; color: #38bdf8; padding: 3px 8px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer;" title="Refresh Chart &amp; Reset All Switches OFF">
+          🔄 Refresh
+        </button>
         <button type="button" class="btn" onclick="resetChartZoom()" style="background: #1e293b; color: var(--text-secondary); padding: 3px 8px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border); cursor: pointer;" title="Auto-scale & Fit content">
-          🔄 Fit
+          📐 Fit
         </button>
         <button type="button" class="btn" onclick="takeChartSnapshot()" style="background: #1e293b; color: var(--text-secondary); padding: 3px 8px; font-size: 0.72rem; border-radius: 4px; border: 1px solid var(--border); cursor: pointer;" title="Download PNG screenshot">
           📷 Snapshot
@@ -3208,7 +3211,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
           <label style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; cursor:pointer;"><input type="checkbox" id="cpr-show-band" checked onchange="toggleCprLevelGroup()"> TC / Pivot / BC + Band</label>
-          <label style="display:inline-flex; align-items:center; gap:5px; color:#fbbf24; cursor:pointer;"><input type="checkbox" id="cpr-show-next" checked onchange="toggleCprLevelGroup()"> Next-Day CPR Lines</label>
+          <label style="display:inline-flex; align-items:center; gap:5px; color:#fbbf24; cursor:pointer;"><input type="checkbox" id="cpr-show-next" onchange="toggleCprLevelGroup()"> Next-Day CPR Lines</label>
           <label style="display:inline-flex; align-items:center; gap:5px; color:#34d399; cursor:pointer;"><input type="checkbox" id="cpr-show-r12" checked onchange="toggleCprLevelGroup()"> R1/S1 &amp; R2/S2</label>
           <label style="display:inline-flex; align-items:center; gap:5px; color:#fb7185; cursor:pointer;"><input type="checkbox" id="cpr-show-r34" checked onchange="toggleCprLevelGroup()"> R3/S3 &amp; R4/S4</label>
           <label style="display:inline-flex; align-items:center; gap:5px; color:#cbd5e1; cursor:pointer;"><input type="checkbox" id="cpr-show-prevhl" checked onchange="toggleCprLevelGroup()"> Prev High/Low</label>
@@ -3273,7 +3276,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <option value="5">Major (5-Bar)</option>
           </select>
           <label style="display:inline-flex; align-items:center; gap:5px; color:#2dd4bf; cursor:pointer;">
-            <input type="checkbox" id="dow-panel-predict-chk" checked onchange="toggleDowPredictSwitch(this.checked)">
+            <input type="checkbox" id="dow-panel-predict-chk" onchange="toggleDowPredictSwitch(this.checked)">
             <span>🎯 Show Next Move Predict Levels</span>
           </label>
           <button type="button" onclick="toggleDowPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
@@ -3500,22 +3503,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <span id="nc-delta-sellers" style="color: #ef4444; font-weight: 700;">🔴 Sell: --%</span>
           <span id="nc-delta-signal" style="padding: 1px 5px; border-radius: 3px; font-weight: 800; font-size: 0.65rem; display: none;"></span>
         </span>
-        <span id="nc-liq-radar-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(88, 28, 135, 0.4); border: 1px solid rgba(168, 85, 247, 0.45); font-size: 0.70rem; font-weight: 700;">
+        <span id="nc-liq-radar-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(88, 28, 135, 0.4); border: 1px solid rgba(168, 85, 247, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-liq-radar-text" style="color: #e9d5ff;">🎯 Radar: Watching Liquidity Pools</span>
         </span>
-        <span id="nc-poc-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(161, 98, 7, 0.3); border: 1px solid rgba(234, 179, 8, 0.45); font-size: 0.70rem; font-weight: 700;">
+        <span id="nc-poc-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(161, 98, 7, 0.3); border: 1px solid rgba(234, 179, 8, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-poc-text" style="color: #fef08a;">⚖️ Fair Value: Watching POC</span>
         </span>
-        <span id="nc-candle-pattern-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(8, 145, 178, 0.25); border: 1px solid rgba(34, 211, 238, 0.45); font-size: 0.70rem; font-weight: 700;">
+        <span id="nc-candle-pattern-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(8, 145, 178, 0.25); border: 1px solid rgba(34, 211, 238, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-candle-pattern-text" style="color: #67e8f9;">🕯️ Candle ID: Scanning...</span>
         </span>
-        <span id="nc-dow-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(162, 28, 175, 0.22); border: 1px solid rgba(232, 121, 249, 0.45); font-size: 0.70rem; font-weight: 700;">
+        <span id="nc-dow-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(162, 28, 175, 0.22); border: 1px solid rgba(232, 121, 249, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-dow-text" style="color: #f0abfc;">🏛️ DOW: Scanning...</span>
         </span>
-        <span id="nc-tl-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(2, 132, 199, 0.22); border: 1px solid rgba(56, 189, 248, 0.45); font-size: 0.70rem; font-weight: 700;">
+        <span id="nc-tl-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(2, 132, 199, 0.22); border: 1px solid rgba(56, 189, 248, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-tl-text" style="color: #38bdf8;">📈 TL: Scanning...</span>
         </span>
-        <span id="nc-oi-wall-pill" style="display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(249, 115, 22, 0.20); border: 1px solid rgba(251, 146, 60, 0.45); font-size: 0.70rem; font-weight: 700;">
+        <span id="nc-oi-wall-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(249, 115, 22, 0.20); border: 1px solid rgba(251, 146, 60, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-oi-wall-text" style="color: #fb923c;">📊 OI Walls: Loading...</span>
         </span>
         <span id="nc-legend-atr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ATR(14): <b id="nc-atr-legend" style="color: #f43f5e;">--</b></span>
@@ -6028,6 +6031,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  async function manualRefreshDashboard() {
+    await fetchData();
+    if (window._currentDashboardTabId === 'tab-charts' && typeof refreshChartAndResetSwitches === 'function') {
+      refreshChartAndResetSwitches();
+    } else if (typeof turnOffAllChartSwitches === 'function') {
+      turnOffAllChartSwitches();
+    }
+  }
+
   async function fetchData() {
     try {
       const res = await fetch('/api/data');
@@ -7910,10 +7922,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lwCprS4Series = null;
   let _lwCprPrevHighSeries = null;
   let _lwCprPrevLowSeries = null;
-  let _cprEnabled = true;
+  let _cprEnabled = false;
   let _cprPeriodMode = 'auto';
   let _cprShowBand = true;
-  let _cprShowNext = true;
+  let _cprShowNext = false;
   let _cprShowR12 = true;
   let _cprShowR34 = true;
   let _cprShowPrevHL = true;
@@ -7923,8 +7935,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   // Dow Theory Structure & Next Move Predict Add-On
   let _lwDowZigzagSeries = null;
-  let _dowEnabled = true;
-  let _dowPredictEnabled = true;
+  let _dowEnabled = false;
+  let _dowPredictEnabled = false;
   let _dowPivotLen = 3;
   let _cachedDowData = null;
   let _lwDowPredictPriceLines = [];
@@ -7934,7 +7946,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lwTrendResSeries = null;
   let _lwHtfTrendSupSeries = null;
   let _lwHtfTrendResSeries = null;
-  let _trendlineEnabled = true;
+  let _trendlineEnabled = false;
   let _trendlinePredictRays = true;
   let _trendlineMtfMode = 'auto_htf';
   let _cachedTrendlineData = null;
@@ -7953,14 +7965,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _cachedCandles = [];
   let _lastCandle = null;
   let _currentChartType = 'candles';
-  let _orderFlowDeltaEnabled = true;
-  let _liquidityRadarEnabled = true;
-  let _pocEngineEnabled = true;
-  let _oiScaleBarEnabled = true;
+  let _orderFlowDeltaEnabled = false;
+  let _liquidityRadarEnabled = false;
+  let _pocEngineEnabled = false;
+  let _oiScaleBarEnabled = false;
   window._chartOiCache = window._chartOiCache || {};
   window._chartOiFetchTs = window._chartOiFetchTs || {};
   window._chartOiFetching = window._chartOiFetching || {};
-  let _candleIdentifierEnabled = true;
+  let _candleIdentifierEnabled = false;
   let _candlePatternTrendFilter = true;
   let _candlePatternQuadEnabled = true;
   let _candlePatternMatches = [];
@@ -9963,6 +9975,93 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     } catch (e) {}
   }
 
+  function turnOffAllChartSwitches() {
+    const prevSuppress = _suppressLayoutAutoSave;
+    _suppressLayoutAutoSave = true;
+    try {
+      ALL_INDICATOR_IDS.forEach(id => {
+        const el = document.getElementById('nc-toggle-' + id);
+        if (el) {
+          el.checked = false;
+          toggleIndicator(id);
+        }
+      });
+
+      _orderFlowDeltaEnabled = false;
+      toggleOrderFlowDelta(false);
+
+      _liquidityRadarEnabled = false;
+      toggleLiquidityRadar(false);
+
+      _pocEngineEnabled = false;
+      togglePocEngine(false);
+
+      _oiScaleBarEnabled = false;
+      toggleOiScaleBar(false);
+
+      _cprEnabled = false;
+      _cprShowNext = false;
+      _dowEnabled = false;
+      _dowPredictEnabled = false;
+      _trendlineEnabled = false;
+      _candleIdentifierEnabled = false;
+
+      syncVolSignalsButton(false);
+      syncCandleIdentifierButton(false);
+      syncCprButton(false);
+      syncNextCprButton(false);
+      syncDowButtons();
+      syncTrendlineButtons();
+      syncOiScaleButton(false);
+      updateCprVisibility();
+      updateTrendlineVisibility();
+      if (_lwDowZigzagSeries) _lwDowZigzagSeries.applyOptions({ visible: false });
+
+      const cpPill = document.getElementById('nc-candle-pattern-pill');
+      if (cpPill) cpPill.style.display = 'none';
+      const deltaPill = document.getElementById('nc-delta-pill');
+      if (deltaPill) deltaPill.style.display = 'none';
+      const liqPill = document.getElementById('nc-liq-radar-pill');
+      if (liqPill) liqPill.style.display = 'none';
+      const pocPill = document.getElementById('nc-poc-pill');
+      if (pocPill) pocPill.style.display = 'none';
+
+      updateOiWallLegendPill();
+      updateDowLegendPill();
+      updateTrendlineLegendPill();
+      updateActiveIndicatorCount();
+      renderCustomZones();
+      updateVolumeMarkers();
+      refreshAllQuadPatternMarkers();
+      refreshAllQuadCpr();
+      refreshAllQuadDow();
+      refreshAllQuadTrendlines();
+
+      saveIndicatorPreferences();
+      saveCprPreferences();
+      saveDowPreferences();
+      saveTrendlinePreferences();
+    } finally {
+      _suppressLayoutAutoSave = prevSuppress;
+    }
+    autoSaveChartWorkspace();
+  }
+
+  function refreshChartAndResetSwitches() {
+    turnOffAllChartSwitches();
+    _lwShouldFitOnLoad = true;
+    fetchNativeCandles();
+    ensureChartOiData(_lwSymbol, true);
+    if (_currentLayoutView === 'quad') {
+      for (let i = 0; i < 4; i++) {
+        fetchQuadCandles(i);
+      }
+    }
+    if (typeof showGotoToast === 'function') {
+      showGotoToast('🔄 Chart Refreshed • All Switches OFF');
+    }
+  }
+
   function loadIndicatorPreferences() {
     try {
       const saved = sessionStorage.getItem('nt_tab_indicator_prefs') || localStorage.getItem('nifty_trader_indicator_prefs');
@@ -9973,51 +10072,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           syncCustomEmaInputs(p);
           if (_lwEmaCustomSeries) _lwEmaCustomSeries.applyOptions({ title: `EMA ${p}` });
         }
-        if (prefs.schemaVersion_cpr !== 2) {
-          prefs.cpr = true;
-        }
-        if (prefs.schemaVersion_dow !== 1) {
-          prefs.dow = true;
-          prefs.dowpredict = true;
-        }
-        if (prefs.schemaVersion_tl !== 1) {
-          prefs.trendline = true;
-        }
-        if (prefs.schemaVersion_oi !== 1) {
-          prefs.oiscale = true;
-        }
-        Object.keys(prefs).forEach(id => {
-          const el = document.getElementById('nc-toggle-' + id);
-          if (el && typeof prefs[id] === 'boolean') {
-            el.checked = prefs[id];
-            toggleIndicator(id);
-          }
-        });
       }
     } catch (e) {}
-    const chkVol = document.getElementById('nc-toggle-volsignals');
-    if (chkVol) syncVolSignalsButton(chkVol.checked);
-    const chkCid = document.getElementById('nc-toggle-candleid');
-    if (chkCid) {
-      _candleIdentifierEnabled = !!chkCid.checked;
-      syncCandleIdentifierButton(_candleIdentifierEnabled);
-    }
     loadCandlePatternPreferences();
-    const chkCpr = document.getElementById('nc-toggle-cpr');
-    if (chkCpr) {
-      _cprEnabled = !!chkCpr.checked;
-      syncCprButton(_cprEnabled);
-    }
     loadCprPreferences();
     loadDowPreferences();
     loadTrendlinePreferences();
-    const chkOi = document.getElementById('nc-toggle-oiscale');
-    if (chkOi) {
-      _oiScaleBarEnabled = !!chkOi.checked;
-      syncOiScaleButton(_oiScaleBarEnabled);
-    }
-    updateOiWallLegendPill();
-    updateActiveIndicatorCount();
+    turnOffAllChartSwitches();
   }
 
   document.addEventListener('click', function(e) {
@@ -10837,9 +10898,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const prefix = eff === 'weekly' ? 'Next-W' : (eff === 'monthly' ? 'Next-M' : 'Next');
 
     const specs = [
-      { price: n.tc, color: '#06b6d4', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, title: `${prefix} TC` },
-      { price: n.pivot, color: '#f59e0b', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dashed, title: `${prefix} P` },
-      { price: n.bc, color: '#a855f7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, title: `${prefix} BC` },
+      { price: n.tc, color: '#06b6d4', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: `${prefix} TC` },
+      { price: n.pivot, color: '#f59e0b', lineWidth: 2, lineStyle: LightweightCharts.LineStyle.Dotted, title: `${prefix} P` },
+      { price: n.bc, color: '#a855f7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: `${prefix} BC` },
     ];
     if (_cprShowR12) {
       specs.push(
@@ -10958,12 +11019,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const p = JSON.parse(raw);
         if (p.periodMode) _cprPeriodMode = p.periodMode;
         if (typeof p.showBand === 'boolean') _cprShowBand = p.showBand;
-        if (typeof p.showNext === 'boolean') _cprShowNext = p.showNext;
         if (typeof p.showR12 === 'boolean') _cprShowR12 = p.showR12;
         if (typeof p.showR34 === 'boolean') _cprShowR34 = p.showR34;
         if (typeof p.showPrevHL === 'boolean') _cprShowPrevHL = p.showPrevHL;
         if (typeof p.showQuad === 'boolean') _cprShowQuad = p.showQuad;
       }
+      _cprShowNext = false;
       const sel = document.getElementById('cpr-period-select');
       if (sel) sel.value = _cprPeriodMode;
       const b = document.getElementById('cpr-show-band');
@@ -11065,9 +11126,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (p.pivotLen && [2, 3, 5].includes(Number(p.pivotLen))) {
           _dowPivotLen = Number(p.pivotLen);
         }
-        if (typeof p.dowEnabled === 'boolean') _dowEnabled = p.dowEnabled;
-        if (typeof p.dowPredictEnabled === 'boolean') _dowPredictEnabled = p.dowPredictEnabled;
       }
+      _dowEnabled = false;
+      _dowPredictEnabled = false;
       const sel = document.getElementById('dow-pivot-len-select');
       if (sel) sel.value = String(_dowPivotLen);
       const ddDow = document.getElementById('nc-toggle-dow');
@@ -11659,10 +11720,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const raw = localStorage.getItem('nifty_trader_trendline_prefs');
       if (raw) {
         const p = JSON.parse(raw);
-        if (typeof p.enabled === 'boolean') _trendlineEnabled = p.enabled;
         if (typeof p.predictRays === 'boolean') _trendlinePredictRays = p.predictRays;
         if (p.mtfMode) _trendlineMtfMode = String(p.mtfMode);
       }
+      _trendlineEnabled = false;
       const sel = document.getElementById('trendline-mtf-select');
       if (sel) sel.value = _trendlineMtfMode;
       const pChk = document.getElementById('tl-panel-predict-chk');
@@ -12846,7 +12907,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           ctx.save();
           ctx.fillStyle = isLightTheme ? 'rgba(217, 119, 6, 0.14)' : 'rgba(245, 158, 11, 0.14)';
           ctx.fillRect(startX, minNY, projW, hN);
-          ctx.setLineDash([4, 3]);
+          ctx.setLineDash([2, 3]);
           ctx.strokeStyle = isLightTheme ? 'rgba(217, 119, 6, 0.7)' : 'rgba(245, 158, 11, 0.65)';
           ctx.lineWidth = 1;
           ctx.strokeRect(startX, minNY, projW, hN);
@@ -13526,7 +13587,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: false,
       });
 
-      const isVolVisible = document.getElementById('nc-toggle-vol') ? document.getElementById('nc-toggle-vol').checked : true;
+      const isVolVisible = document.getElementById('nc-toggle-vol') ? document.getElementById('nc-toggle-vol').checked : false;
       _lwVolumeSeries = _lwChart.addHistogramSeries({
         color: '#38bdf8',
         priceFormat: { type: 'volume' },
@@ -13535,7 +13596,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: isVolVisible,
       });
 
-      const isEma9Visible = document.getElementById('nc-toggle-ema9') ? document.getElementById('nc-toggle-ema9').checked : true;
+      const isEma9Visible = document.getElementById('nc-toggle-ema9') ? document.getElementById('nc-toggle-ema9').checked : false;
       _lwEma9Series = _lwChart.addLineSeries({
         color: '#facc15',
         lineWidth: 2,
@@ -13543,7 +13604,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: isEma9Visible,
       });
 
-      const isEma20Visible = document.getElementById('nc-toggle-ema20') ? document.getElementById('nc-toggle-ema20').checked : true;
+      const isEma20Visible = document.getElementById('nc-toggle-ema20') ? document.getElementById('nc-toggle-ema20').checked : false;
       _lwEma20Series = _lwChart.addLineSeries({
         color: '#38bdf8',
         lineWidth: 2,
@@ -13651,7 +13712,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
 
       // CPR (Central Pivot Range: TC, Pivot, BC + R1-R4 / S1-S4 / Prev H-L)
-      const isCprVisible = document.getElementById('nc-toggle-cpr') ? document.getElementById('nc-toggle-cpr').checked : true;
+      const isCprVisible = document.getElementById('nc-toggle-cpr') ? document.getElementById('nc-toggle-cpr').checked : false;
       _cprEnabled = isCprVisible;
       const stepOpts = (LightweightCharts.LineType && LightweightCharts.LineType.WithSteps !== undefined)
         ? { lineType: LightweightCharts.LineType.WithSteps }
@@ -13659,6 +13720,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprTcSeries = _lwChart.addLineSeries({
         color: '#38bdf8',
         lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR TC',
         visible: isCprVisible && _cprShowBand,
         ...stepOpts,
@@ -13666,7 +13728,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprPivotSeries = _lwChart.addLineSeries({
         color: '#f59e0b',
         lineWidth: 2,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR P',
         visible: isCprVisible && _cprShowBand,
         ...stepOpts,
@@ -13674,6 +13736,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprBcSeries = _lwChart.addLineSeries({
         color: '#c084fc',
         lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR BC',
         visible: isCprVisible && _cprShowBand,
         ...stepOpts,
@@ -13681,7 +13744,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprR1Series = _lwChart.addLineSeries({
         color: '#fca5a5',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR R1',
         visible: isCprVisible && _cprShowR12,
         ...stepOpts,
@@ -13689,7 +13752,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprS1Series = _lwChart.addLineSeries({
         color: '#6ee7b7',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.Dashed,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR S1',
         visible: isCprVisible && _cprShowR12,
         ...stepOpts,
@@ -13729,7 +13792,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprR4Series = _lwChart.addLineSeries({
         color: '#dc2626',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.SparseDotted,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR R4',
         visible: isCprVisible && _cprShowR34,
         ...stepOpts,
@@ -13737,7 +13800,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprS4Series = _lwChart.addLineSeries({
         color: '#059669',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.SparseDotted,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR S4',
         visible: isCprVisible && _cprShowR34,
         ...stepOpts,
@@ -13745,7 +13808,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprPrevHighSeries = _lwChart.addLineSeries({
         color: '#facc15',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.LargeDashed,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR PDH',
         visible: isCprVisible && _cprShowPrevHL,
         ...stepOpts,
@@ -13753,14 +13816,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _lwCprPrevLowSeries = _lwChart.addLineSeries({
         color: '#22d3ee',
         lineWidth: 1,
-        lineStyle: LightweightCharts.LineStyle.LargeDashed,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'CPR PDL',
         visible: isCprVisible && _cprShowPrevHL,
         ...stepOpts,
       });
 
       // Dow Theory Swing ZigZag Line
-      const isDowVisible = document.getElementById('nc-toggle-dow') ? document.getElementById('nc-toggle-dow').checked : true;
+      const isDowVisible = document.getElementById('nc-toggle-dow') ? document.getElementById('nc-toggle-dow').checked : false;
       _lwDowZigzagSeries = _lwChart.addLineSeries({
         color: '#e879f9',
         lineWidth: 2,
@@ -13771,7 +13834,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
 
       // Multi-Timeframe Auto Trendline Series (Current TF + HTF Overlay)
-      const isTlVisible = document.getElementById('nc-toggle-trendline') ? document.getElementById('nc-toggle-trendline').checked : true;
+      const isTlVisible = document.getElementById('nc-toggle-trendline') ? document.getElementById('nc-toggle-trendline').checked : false;
       _lwTrendSupSeries = _lwChart.addLineSeries({
         color: '#10b981',
         lineWidth: 2,
@@ -16710,6 +16773,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     } finally {
       _suppressLayoutAutoSave = false;
     }
+    if (isInitialRestore && typeof turnOffAllChartSwitches === 'function') {
+      turnOffAllChartSwitches();
+    }
     autoSaveChartWorkspace();
   }
 
@@ -17061,7 +17127,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         wickDownColor: '#ef4444',
       });
 
-      const isVolVisible = document.getElementById('nc-toggle-vol') ? document.getElementById('nc-toggle-vol').checked : true;
+      const isVolVisible = document.getElementById('nc-toggle-vol') ? document.getElementById('nc-toggle-vol').checked : false;
       const volumeSeries = chart.addHistogramSeries({
         priceFormat: { type: 'volume' },
         priceScaleId: '',
@@ -17073,9 +17139,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         ? { lineType: LightweightCharts.LineType.WithSteps }
         : {};
       const qCprVis = _cprEnabled && _cprShowQuad;
-      const qCprTc = chart.addLineSeries({ color: '#38bdf8', lineWidth: 1.5, title: 'TC', visible: qCprVis && _cprShowBand, ...qStepOpts });
-      const qCprP  = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dashed, title: 'P', visible: qCprVis && _cprShowBand, ...qStepOpts });
-      const qCprBc = chart.addLineSeries({ color: '#c084fc', lineWidth: 1.5, title: 'BC', visible: qCprVis && _cprShowBand, ...qStepOpts });
+      const qCprTc = chart.addLineSeries({ color: '#38bdf8', lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'TC', visible: qCprVis && _cprShowBand, ...qStepOpts });
+      const qCprP  = chart.addLineSeries({ color: '#f59e0b', lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'P', visible: qCprVis && _cprShowBand, ...qStepOpts });
+      const qCprBc = chart.addLineSeries({ color: '#c084fc', lineWidth: 1.5, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'BC', visible: qCprVis && _cprShowBand, ...qStepOpts });
       const qCprR1 = chart.addLineSeries({ color: '#fca5a5', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'R1', visible: qCprVis && _cprShowR12, ...qStepOpts });
       const qCprS1 = chart.addLineSeries({ color: '#6ee7b7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'S1', visible: qCprVis && _cprShowR12, ...qStepOpts });
       const qDowZz = chart.addLineSeries({ color: '#e879f9', lineWidth: 1.5, title: 'Dow', visible: _dowEnabled, lastValueVisible: false, priceLineVisible: false });
