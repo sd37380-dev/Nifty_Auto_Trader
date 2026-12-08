@@ -60,7 +60,7 @@ def test_dashboard_server_endpoints():
             assert "detectCandlePatterns" in content
             for pat_id in [
                 "DRAGONFLY_DOJI", "LONG_LEGGED_DOJI", "GRAVESTONE_DOJI",
-                "HANGING_MAN", "SHOOTING_STAR",
+                "HAMMER", "HANGING_MAN", "INVERTED_HAMMER", "SHOOTING_STAR",
                 "BULLISH_MARUBOZU", "BEARISH_MARUBOZU",
                 "SPINNING_TOP", "SPINNING_BOTTOM",
                 "BULLISH_ENGULFING", "BEARISH_ENGULFING",
@@ -245,7 +245,7 @@ def test_dashboard_server_endpoints():
             assert cp_meta["status"] == "ok"
             assert "3m" in cp_meta["timeframes"]
             assert cp_meta["selection_types"] == ["single", "double", "triple"]
-            assert len(cp_meta["catalog"]) == 21
+            assert len(cp_meta["catalog"]) == 23
 
         cp_post_body = json.dumps({
             "timeframe": "15m",

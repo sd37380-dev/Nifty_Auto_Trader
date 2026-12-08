@@ -6,7 +6,7 @@ across 1m, 2m, 3m, 5m, 15m, 30m, 1h, 4h, 1D, and 1W timeframes.
 
 Single-Stick Patterns:
   1. Doji Family: Dragonfly Doji, Long-Legged Doji, Gravestone Doji
-  2. Pin / Top Reversals: Hanging Man, Shooting Star
+  2. Pin / Reversals: Hammer, Hanging Man, Inverted Hammer, Shooting Star
   3. Momentum / Indecision: Bullish & Bearish Marubozu, Spinning Top, Spinning Bottom
 
 Double-Stick Patterns:
@@ -41,12 +41,26 @@ PATTERN_CATALOG: Dict[str, Dict[str, str]] = {
         "bias": "BEARISH",
         "description": "Tiny/zero body at candle low with long upper shadow; signals rejection of higher prices.",
     },
+    "HAMMER": {
+        "name": "Hammer",
+        "short": "Hammer",
+        "category": "single",
+        "bias": "BULLISH",
+        "description": "Small upper body and long lower shadow (>=2x body) after a decline or base; bullish reversal.",
+    },
     "HANGING_MAN": {
         "name": "Hanging Man",
         "short": "HangMan",
         "category": "single",
         "bias": "BEARISH",
         "description": "Small upper body and long lower shadow (>=2x body) appearing in an uptrend; bearish warning.",
+    },
+    "INVERTED_HAMMER": {
+        "name": "Inverted Hammer",
+        "short": "InvHammer",
+        "category": "single",
+        "bias": "BULLISH",
+        "description": "Small lower body and long upper shadow (>=2x body) after a decline or base; potential bullish reversal.",
     },
     "SHOOTING_STAR": {
         "name": "Shooting Star",
@@ -306,22 +320,35 @@ def identify_single_candle_patterns(
         elif m.upper_ratio >= 0.30 and m.lower_ratio >= 0.30 and (avg_spread <= 0 or m.spread >= avg_spread * 0.70):
             matches.append(_make_match(idx, candles[idx], "LONG_LEGGED_DOJI", timeframe))
 
-    # 2. Hanging Man & Shooting Star (small body 10%-35% with one dominant >=2x shadow)
+    # 2. Hammer, Hanging Man, Inverted Hammer & Shooting Star
+    #    (small body 10%-35% with one dominant >=2x shadow and small opposite wick <= 20%)
     elif 0.10 < m.body_ratio <= 0.35:
-        is_hanging_man_shape = (
-            m.upper_ratio <= 0.12
+        is_lower_pin_shape = (
+            m.upper_ratio <= 0.20
             and m.lower_wick >= 2.0 * m.body
             and m.lower_ratio >= 0.55
         )
-        is_shooting_star_shape = (
-            m.lower_ratio <= 0.12
+        is_upper_pin_shape = (
+            m.lower_ratio <= 0.20
             and m.upper_wick >= 2.0 * m.body
             and m.upper_ratio >= 0.55
         )
-        if is_hanging_man_shape and (not trend_context or trend == "UP"):
-            matches.append(_make_match(idx, candles[idx], "HANGING_MAN", timeframe))
-        elif is_shooting_star_shape and (not trend_context or trend == "UP"):
-            matches.append(_make_match(idx, candles[idx], "SHOOTING_STAR", timeframe))
+        if is_lower_pin_shape:
+            if not trend_context:
+                matches.append(_make_match(idx, candles[idx], "HAMMER", timeframe))
+                matches.append(_make_match(idx, candles[idx], "HANGING_MAN", timeframe))
+            elif trend == "UP":
+                matches.append(_make_match(idx, candles[idx], "HANGING_MAN", timeframe))
+            else:
+                matches.append(_make_match(idx, candles[idx], "HAMMER", timeframe))
+        elif is_upper_pin_shape:
+            if not trend_context:
+                matches.append(_make_match(idx, candles[idx], "INVERTED_HAMMER", timeframe))
+                matches.append(_make_match(idx, candles[idx], "SHOOTING_STAR", timeframe))
+            elif trend == "UP":
+                matches.append(_make_match(idx, candles[idx], "SHOOTING_STAR", timeframe))
+            else:
+                matches.append(_make_match(idx, candles[idx], "INVERTED_HAMMER", timeframe))
         elif (
             m.upper_ratio >= 0.22
             and m.lower_ratio >= 0.22

@@ -2837,7 +2837,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #22d3ee;"></span>
                   <span style="font-size: 0.74rem; font-weight: 700; color: #22d3ee;">🕯️ Candle Identifier</span>
                 </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">Doji, Pin, Marubozu, Engulf, Harami</span>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Doji, Hammer, Pin, Marubozu, Engulf</span>
               </label>
 
               <!-- RSI (14) -->
@@ -3090,7 +3090,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
           <span style="font-size: 0.85rem; font-weight: 800; color: #22d3ee;">🕯️ Candlestick Pattern Identifier</span>
           <span class="badge badge-blue" id="candle-panel-tf-badge" style="font-size: 0.68rem;">5M</span>
-          <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #cbd5e1; cursor: pointer; background: rgba(30, 41, 59, 0.7); padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(148,163,184,0.25);" title="Require uptrend/downtrend context for Hanging Man, Shooting Star, and Spinning Bottom">
+          <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #cbd5e1; cursor: pointer; background: rgba(30, 41, 59, 0.7); padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(148,163,184,0.25);" title="Require uptrend/downtrend context for Hammer, Hanging Man, Inverted Hammer, Shooting Star, and Spinning Bottom">
             <input type="checkbox" id="candle-trend-context-chk" checked onchange="toggleCandlePatternTrendFilter()">
             <span>Trend Context</span>
           </label>
@@ -3100,7 +3100,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </label>
         </div>
         <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
-          <button type="button" onclick="setCandlePatternPreset('all')" class="btn" style="background: rgba(34, 211, 238, 0.16); color: #22d3ee; border: 1px solid rgba(34, 211, 238, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">All (21)</button>
+          <button type="button" onclick="setCandlePatternPreset('all')" class="btn" style="background: rgba(34, 211, 238, 0.16); color: #22d3ee; border: 1px solid rgba(34, 211, 238, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">All (23)</button>
           <button type="button" onclick="setCandlePatternPreset('single')" class="btn" style="background: #1e293b; color: #a5b4fc; border: 1px solid rgba(129, 140, 248, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">1. Single</button>
           <button type="button" onclick="setCandlePatternPreset('double')" class="btn" style="background: #1e293b; color: #f0abfc; border: 1px solid rgba(217, 70, 239, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">2. Double</button>
           <button type="button" onclick="setCandlePatternPreset('triple')" class="btn" style="background: #1e293b; color: #fcd34d; border: 1px solid rgba(251, 191, 36, 0.35); padding: 2px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; cursor: pointer;">3. Triple</button>
@@ -3116,7 +3116,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span style="font-size: 0.70rem; font-weight: 800; color: #38bdf8; text-transform: uppercase;">Selection Type:</span>
         <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:700; color:#a5b4fc; cursor:pointer;">
           <input type="checkbox" id="cp-type-single" checked onchange="toggleCandleCategoryGroup('single', this.checked)">
-          <span>1. Single Candle Pattern (9)</span>
+          <span>1. Single Candle Pattern (11)</span>
         </label>
         <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.72rem; font-weight:700; color:#f0abfc; cursor:pointer;">
           <input type="checkbox" id="cp-type-double" checked onchange="toggleCandleCategoryGroup('double', this.checked)">
@@ -3140,11 +3140,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           </div>
         </div>
 
-        <!-- Single-Stick Group 2: Hanging Man & Shooting Star -->
+        <!-- Single-Stick Group 2: Hammer, Hanging Man, Inverted Hammer & Shooting Star -->
         <div style="background: rgba(0,0,0,0.28); padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.06);">
           <div style="font-size: 0.68rem; font-weight: 800; color: #fb923c; text-transform: uppercase; margin-bottom: 5px;">2. Single-Stick • Reversal Pins</div>
           <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#10b981;"><input type="checkbox" class="cp-filter-chk" value="HAMMER" checked onchange="toggleSingleCandlePattern('HAMMER', this.checked)"> 🔨 Hammer <span style="font-size:0.62rem; opacity:0.75;">(Bull Base)</span></label>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#fb923c;"><input type="checkbox" class="cp-filter-chk" value="HANGING_MAN" checked onchange="toggleSingleCandlePattern('HANGING_MAN', this.checked)"> 🪢 Hanging Man <span style="font-size:0.62rem; opacity:0.75;">(Bear Top)</span></label>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#34d399;"><input type="checkbox" class="cp-filter-chk" value="INVERTED_HAMMER" checked onchange="toggleSingleCandlePattern('INVERTED_HAMMER', this.checked)"> 🔼 Inverted Hammer <span style="font-size:0.62rem; opacity:0.75;">(Bull Base)</span></label>
             <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#f87171;"><input type="checkbox" class="cp-filter-chk" value="SHOOTING_STAR" checked onchange="toggleSingleCandlePattern('SHOOTING_STAR', this.checked)"> ☄️ Shooting Star <span style="font-size:0.62rem; opacity:0.75;">(Bear Top)</span></label>
           </div>
         </div>
@@ -8554,7 +8556,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     DRAGONFLY_DOJI:   { name: 'Dragonfly Doji',   short: 'DF Doji',     category: 'single', bias: 'BULLISH', color: '#22d3ee', shape: 'circle',    position: 'belowBar', icon: '🐉' },
     LONG_LEGGED_DOJI: { name: 'Long-Legged Doji', short: 'LL Doji',     category: 'single', bias: 'NEUTRAL', color: '#facc15', shape: 'circle',    position: 'aboveBar', icon: '⚖️' },
     GRAVESTONE_DOJI:  { name: 'Gravestone Doji',  short: 'GS Doji',     category: 'single', bias: 'BEARISH', color: '#fb7185', shape: 'circle',    position: 'aboveBar', icon: '🪦' },
+    HAMMER:           { name: 'Hammer',           short: 'Hammer',      category: 'single', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🔨' },
     HANGING_MAN:      { name: 'Hanging Man',      short: 'HangMan',     category: 'single', bias: 'BEARISH', color: '#fb923c', shape: 'arrowDown', position: 'aboveBar', icon: '🪢' },
+    INVERTED_HAMMER:  { name: 'Inverted Hammer',  short: 'InvHammer',   category: 'single', bias: 'BULLISH', color: '#34d399', shape: 'arrowUp',   position: 'belowBar', icon: '🔼' },
     SHOOTING_STAR:    { name: 'Shooting Star',    short: 'ShootStar',   category: 'single', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '☄️' },
     BULLISH_MARUBOZU: { name: 'Bullish Marubozu', short: 'Bull Maru',   category: 'single', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🟩' },
     BEARISH_MARUBOZU: { name: 'Bearish Marubozu', short: 'Bear Maru',   category: 'single', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '🟥' },
@@ -8783,12 +8787,26 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           pushMatch(i, c, 'LONG_LEGGED_DOJI');
         }
       } else if (m.bodyRatio > 0.10 && m.bodyRatio <= 0.35) {
-        const isHangShape = m.upperRatio <= 0.12 && m.lowerWick >= 2.0 * m.body && m.lowerRatio >= 0.55;
-        const isShootShape = m.lowerRatio <= 0.12 && m.upperWick >= 2.0 * m.body && m.upperRatio >= 0.55;
-        if (isHangShape && (!trendContext || trend === 'UP')) {
-          pushMatch(i, c, 'HANGING_MAN');
-        } else if (isShootShape && (!trendContext || trend === 'UP')) {
-          pushMatch(i, c, 'SHOOTING_STAR');
+        const isLowerPinShape = m.upperRatio <= 0.20 && m.lowerWick >= 2.0 * m.body && m.lowerRatio >= 0.55;
+        const isUpperPinShape = m.lowerRatio <= 0.20 && m.upperWick >= 2.0 * m.body && m.upperRatio >= 0.55;
+        if (isLowerPinShape) {
+          if (!trendContext) {
+            pushMatch(i, c, 'HAMMER');
+            pushMatch(i, c, 'HANGING_MAN');
+          } else if (trend === 'UP') {
+            pushMatch(i, c, 'HANGING_MAN');
+          } else {
+            pushMatch(i, c, 'HAMMER');
+          }
+        } else if (isUpperPinShape) {
+          if (!trendContext) {
+            pushMatch(i, c, 'INVERTED_HAMMER');
+            pushMatch(i, c, 'SHOOTING_STAR');
+          } else if (trend === 'UP') {
+            pushMatch(i, c, 'SHOOTING_STAR');
+          } else {
+            pushMatch(i, c, 'INVERTED_HAMMER');
+          }
         } else if (
           m.upperRatio >= 0.22 &&
           m.lowerRatio >= 0.22 &&

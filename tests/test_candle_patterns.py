@@ -57,21 +57,37 @@ def test_single_stick_hanging_man_and_shooting_star():
     res_hm = identify_candle_patterns(up + [hanging_man], timeframe="15m", trend_context=True)
     assert any(m["pattern_id"] == "HANGING_MAN" and m["time"] == t_hm for m in res_hm)
 
-    # Same candle in a downtrend should NOT trigger Hanging Man when trend_context=True
+    # Same candle in a downtrend triggers Hammer (not Hanging Man) when trend_context=True
     down = _downtrend_prefix()
     t_down = down[-1]["time"] + 300
     hm_in_down = _bar(t_down, 24380, 24382, 24340, 24375)
     res_hm_down = identify_candle_patterns(down + [hm_in_down], timeframe="15m", trend_context=True)
     assert not any(m["pattern_id"] == "HANGING_MAN" and m["time"] == t_down for m in res_hm_down)
-    # With trend_context=False (pure geometry), it DOES match
+    assert any(m["pattern_id"] == "HAMMER" and m["time"] == t_down for m in res_hm_down)
+    # Real-world Hammer with small ~16% upper wick (e.g., NIFTY_FUT 09:15 pin bar)
+    t_ham_uw = t_down + 300
+    hammer_uw = _bar(t_ham_uw, 26034.0, 26050.0, 26005.6, 26042.7)
+    res_ham_uw = identify_candle_patterns(down + [hammer_uw], timeframe="5m", trend_context=True)
+    assert any(m["pattern_id"] == "HAMMER" and m["time"] == t_ham_uw for m in res_ham_uw)
+    # With trend_context=False (pure geometry), both Hanging Man and Hammer match
     res_hm_pure = identify_candle_patterns(down + [hm_in_down], timeframe="15m", trend_context=False)
     assert any(m["pattern_id"] == "HANGING_MAN" and m["time"] == t_down for m in res_hm_pure)
+    assert any(m["pattern_id"] == "HAMMER" and m["time"] == t_down for m in res_hm_pure)
 
     # Shooting star after uptrend: small body (10%-35% of range) at bottom, long upper wick >= 2x body, tiny lower wick
     t_ss = up[-1]["time"] + 300
     shooting_star = _bar(t_ss, 24128, 24170, 24120, 24121)
     res_ss = identify_candle_patterns(up + [shooting_star], timeframe="1h", trend_context=True)
     assert any(m["pattern_id"] == "SHOOTING_STAR" and m["time"] == t_ss for m in res_ss)
+
+    # Inverted Hammer after downtrend: small lower body, long upper wick >= 2x body
+    inv_hammer = _bar(t_down, 24348, 24390, 24340, 24341)
+    res_ih = identify_candle_patterns(down + [inv_hammer], timeframe="5m", trend_context=True)
+    assert any(m["pattern_id"] == "INVERTED_HAMMER" and m["time"] == t_down for m in res_ih)
+    assert not any(m["pattern_id"] == "SHOOTING_STAR" and m["time"] == t_down for m in res_ih)
+    res_ih_pure = identify_candle_patterns(down + [inv_hammer], timeframe="5m", trend_context=False)
+    assert any(m["pattern_id"] == "INVERTED_HAMMER" and m["time"] == t_down for m in res_ih_pure)
+    assert any(m["pattern_id"] == "SHOOTING_STAR" and m["time"] == t_down for m in res_ih_pure)
 
 
 def test_single_stick_marubozu_and_spinning_top_bottom():
@@ -170,7 +186,7 @@ def test_scale_invariance_across_all_timeframes(tf: str, scale: float):
     assert "DRAGONFLY_DOJI" in found
     assert "BULLISH_ENGULFING" in found
     assert all(m["timeframe"] == tf for m in matches)
-    assert len(PATTERN_CATALOG) == 21
+    assert len(PATTERN_CATALOG) == 23
 
 
 def test_double_stick_kickers_and_tweezers():
