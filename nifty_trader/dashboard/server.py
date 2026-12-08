@@ -7880,6 +7880,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _quadSymbols = ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'];
   let _quadIntervals = ['5m', '5m', '5m', '5m'];
   let _quadFetchSeq = [0, 0, 0, 0];
+  let _quadLoadedKey = ['', '', '', ''];
+  let _quadAbortControllers = [null, null, null, null];
   let _quadRefreshTimer = null;
 
   let _lwChart = null;
@@ -11662,10 +11664,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         horizonUnixSec: lastTSec + predictBars * barStepSec,
         supportNow: supNow,
         supportNext1: supNext1,
-        supportHorizon,
+        supportHorizon: supHorizon,
         resistanceNow: resNow,
         resistanceNext1: resNext1,
-        resistanceHorizon,
+        resistanceHorizon: resHorizon,
         apexBars,
         apexPrice,
         predictedTarget,
@@ -14137,6 +14139,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   }
 
   async function fetchNativeCandles() {
+    if (_currentLayoutView === 'quad' && _cachedCandles && _cachedCandles.length > 0 && !_isReplayActive) {
+      return;
+    }
     if (_isReplayActive) {
       try {
         const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(_lwInterval)}`);
@@ -16183,6 +16188,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         btnQuad.style.color = 'var(--text-secondary)';
       }
       setTimeout(resizeCharts, 50);
+      fetchNativeCandles();
     } else {
       if (singleCont) singleCont.style.display = 'none';
       if (quadCont) quadCont.style.display = 'block';
@@ -16197,9 +16203,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
       initQuadCharts();
       setTimeout(resizeQuadCharts, 50);
-      fetchAllQuadCharts();
+      fetchAllQuadCharts(false);
       if (!_quadRefreshTimer) {
-        _quadRefreshTimer = setInterval(fetchAllQuadCharts, 15000);
+        _quadRefreshTimer = setInterval(() => fetchAllQuadCharts(true), 15000);
       }
     }
     autoSaveChartWorkspace();
@@ -17219,9 +17225,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     onSymbolDropdownChange(sym);
   }
 
-  async function fetchQuadCandles(idx) {
+  async function fetchQuadCandles(idx, isBackgroundRefresh = false) {
     const sym = _quadSymbols[idx];
     const intv = _quadIntervals[idx];
+    const loadKey = `${sym}|${intv}`;
     const chart = _quadCharts[idx];
     const cSeries = _quadCandleSeries[idx];
     const vSeries = _quadVolumeSeries[idx];
@@ -17229,31 +17236,47 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const overlay = document.getElementById(`quad-loading-${idx}`);
     const reqSeq = ++_quadFetchSeq[idx];
 
-    if (overlay) overlay.style.display = 'flex';
+    if (_quadAbortControllers[idx]) {
+      try { _quadAbortControllers[idx].abort(); } catch (e) {}
+    }
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    _quadAbortControllers[idx] = ctrl;
+
+    const hasLoadedSameKey = (_quadLoadedKey[idx] === loadKey && _quadCandles[idx] && _quadCandles[idx].length > 0);
+    if (overlay && (!isBackgroundRefresh || !hasLoadedSameKey)) {
+      overlay.innerHTML = '⏳ Loading...';
+      overlay.style.display = 'flex';
+    }
 
     try {
-      const resp = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(intv)}`);
+      const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
+      const resp = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(intv)}`, fetchOpts);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       if (reqSeq !== _quadFetchSeq[idx]) return;
-      if (!data.candles || data.candles.length === 0) throw new Error('No candle data returned');
+      if (!data.candles || data.candles.length === 0) throw new Error(data.error || data.message || 'No candle data returned');
 
       const showIntradayTime = !(intv === '1d' || intv === '1w' || intv === '1wk');
       if (chart) chart.timeScale().applyOptions({ timeVisible: showIntradayTime });
       _quadCandles[idx] = data.candles;
+      _quadLoadedKey[idx] = loadKey;
       if (cSeries) {
         cSeries.setData(data.candles);
-        let qMerged = [];
-        if (_candleIdentifierEnabled && _candlePatternQuadEnabled) {
-          const cpQuad = buildCandlePatternMarkers(data.candles, intv);
-          qMerged = qMerged.concat(cpQuad.markers);
+        try {
+          let qMerged = [];
+          if (_candleIdentifierEnabled && _candlePatternQuadEnabled) {
+            const cpQuad = buildCandlePatternMarkers(data.candles, intv);
+            qMerged = qMerged.concat(cpQuad.markers);
+          }
+          if (_dowEnabled) {
+            const qDowRes = calculateDowTheory(data.candles, intv, _dowPivotLen);
+            qMerged = qMerged.concat(buildDowSwingMarkers(qDowRes.swings));
+          }
+          qMerged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
+          cSeries.setMarkers(qMerged);
+        } catch (mErr) {
+          console.warn(`Quad chart ${idx} markers error:`, mErr);
         }
-        if (_dowEnabled) {
-          const qDowRes = calculateDowTheory(data.candles, intv, _dowPivotLen);
-          qMerged = qMerged.concat(buildDowSwingMarkers(qDowRes.swings));
-        }
-        qMerged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
-        cSeries.setMarkers(qMerged);
       }
       if (vSeries) {
         const qVols = data.volumes || data.candles.map(c => ({
@@ -17263,25 +17286,29 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }));
         vSeries.setData(qVols);
       }
-      applyQuadCprForIndex(idx, data.candles, intv);
-      applyQuadDowForIndex(idx, data.candles, intv);
-      applyQuadTrendlineForIndex(idx, data.candles, intv);
+      try { applyQuadCprForIndex(idx, data.candles, intv); } catch (e) { console.warn(`Quad chart ${idx} CPR error:`, e); }
+      try { applyQuadDowForIndex(idx, data.candles, intv); } catch (e) { console.warn(`Quad chart ${idx} Dow error:`, e); }
+      try { applyQuadTrendlineForIndex(idx, data.candles, intv); } catch (e) { console.warn(`Quad chart ${idx} Trendline error:`, e); }
 
       const last = data.candles[data.candles.length - 1];
       const first = data.candles[0];
       const chg = last.close - first.open;
-      const chgPct = (chg / first.open) * 100;
+      const chgPct = first.open ? ((chg / first.open) * 100) : 0;
       const isUp = chg >= 0;
 
       if (priceEl) {
         priceEl.innerHTML = `₹${Number(last.close).toLocaleString('en-IN', { minimumFractionDigits: 2 })} <span style="color:${isUp ? '#10b981' : '#ef4444'}; font-size: 0.70rem;">(${isUp ? '+' : ''}${chgPct.toFixed(2)}%)</span>`;
       }
       if (overlay) overlay.style.display = 'none';
-      if (chart) chart.timeScale().fitContent();
+      if (chart && !hasLoadedSameKey) chart.timeScale().fitContent();
     } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (reqSeq !== _quadFetchSeq[idx]) return;
       console.warn(`Quad chart ${idx} fetch error:`, err);
-      if (overlay) {
-        overlay.innerHTML = `<span style="color:#ef4444; font-size: 0.7rem;">⚠️ Error</span>`;
+      if (overlay && !hasLoadedSameKey) {
+        const errMsg = String((err && err.message) || err || 'Fetch failed').replace(/["<>]/g, '');
+        overlay.innerHTML = `<span title="${errMsg}" style="color:#ef4444; font-size: 0.7rem;">⚠️ Error</span>`;
+        overlay.style.display = 'flex';
       }
     }
   }
@@ -17445,10 +17472,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
-  function fetchAllQuadCharts() {
+  function fetchAllQuadCharts(isBackgroundRefresh = false) {
     if (_currentLayoutView !== 'quad') return;
     for (let i = 0; i < 4; i++) {
-      fetchQuadCandles(i);
+      fetchQuadCandles(i, isBackgroundRefresh);
     }
   }
 
@@ -20102,10 +20129,35 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
 
                 is_gift = sym in ("GIFT", "GIFTNIFTY", "GIFT NIFTY", "GIFT_NIFTY", "NSEIX:NIFTY1!")
 
-                # Priority 1: Exclusive Dhan HQ Chart Feed for all Spot Indices & Heavyweight Equities
-                if dhan_fut_svc.is_configured and not is_gift:
-                    dhan_chart = dhan_fut_svc.fetch_dhan_candles(sym, interval=intv, range_str=rng)
+                # Priority 1: Exclusive Dhan HQ Chart Feed for all Spot Indices & Heavyweight Equities (and GIFT NIFTY anchored via NIFTY + spot offset)
+                if dhan_fut_svc.is_configured:
+                    dhan_sym = "NIFTY" if is_gift else sym
+                    dhan_chart = dhan_fut_svc.fetch_dhan_candles(dhan_sym, interval=intv, range_str=rng)
                     if dhan_chart and dhan_chart.get("candles") and len(dhan_chart["candles"]) > 0:
+                        if is_gift:
+                            gift_spot = 0.0
+                            try:
+                                import sqlite3
+                                db_file = "data/market/nse_spot_data.db"
+                                if os.path.exists(db_file):
+                                    with sqlite3.connect(db_file) as s_conn:
+                                        s_r = s_conn.cursor().execute("SELECT spot_price FROM nse_spot_records WHERE symbol='GIFT NIFTY' ORDER BY id DESC LIMIT 1").fetchone()
+                                        if s_r:
+                                            gift_spot = float(s_r[0])
+                            except Exception:
+                                pass
+                            dhan_candles = dhan_chart["candles"]
+                            if gift_spot > 0 and dhan_candles:
+                                offset = gift_spot - dhan_candles[-1]["close"]
+                                for c in dhan_candles:
+                                    c["open"] = round(c["open"] + offset, 2)
+                                    c["high"] = round(c["high"] + offset, 2)
+                                    c["low"] = round(c["low"] + offset, 2)
+                                    c["close"] = round(c["close"] + offset, 2)
+                            dhan_chart["symbol"] = sym
+                            dhan_chart["source"] = "Dhan HQ API (NIFTY Anchor + GIFT Offset)"
+                            dhan_chart["regularMarketPrice"] = round(dhan_candles[-1]["close"], 2)
+                            dhan_chart["previousClose"] = round(dhan_candles[0]["open"], 2)
                         self.send_response(200)
                         self.send_header("Content-Type", "application/json")
                         self.send_header("Cache-Control", "no-cache")

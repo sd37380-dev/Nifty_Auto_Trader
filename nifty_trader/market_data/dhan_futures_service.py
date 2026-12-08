@@ -15,6 +15,8 @@ Configured to use Dhan HQ API exclusively for all charts and market data.
 import os
 import json
 import logging
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from pathlib import Path
@@ -310,6 +312,10 @@ class DhanFuturesService:
         }
         self._telemetry_cache: Optional[Dict[str, Any]] = None
         self._telemetry_cache_ts: float = 0.0
+        self._chart_cache_lock = threading.Lock()
+        self._chart_cache: Dict[Tuple[str, str, str], Tuple[float, Dict[str, Any]]] = {}
+        self._chart_pace_lock = threading.Lock()
+        self._last_chart_req_ts: float = 0.0
 
     def _reload_env_if_needed(self):
         """Ensures active token from .env is loaded dynamically."""
@@ -469,6 +475,17 @@ class DhanFuturesService:
         sec_id, exchange_seg, instrument = config
 
         intv_lower = interval.lower().strip()
+        cache_key = (sym_clean, intv_lower, str(range_str or ""))
+        now_mono = time.monotonic()
+        with self._chart_cache_lock:
+            cached_entry = self._chart_cache.get(cache_key)
+            if cached_entry and (now_mono - cached_entry[0]) <= 10.0:
+                cached_payload = cached_entry[1]
+                return {
+                    **cached_payload,
+                    "candles": [dict(c) for c in cached_payload.get("candles", [])],
+                }
+
         intv_map = {"1m": "1", "2m": "2", "3m": "1", "5m": "5", "15m": "15", "25m": "25", "30m": "30", "60m": "60", "1h": "60", "4h": "60"}
         days_map = {"1d": 1, "2d": 2, "5d": 5, "10d": 10, "15d": 15, "1mo": 30, "30d": 30, "2mo": 60, "60d": 60, "3mo": 90, "90d": 90, "6mo": 180, "1y": 365, "2y": 730, "5y": 1825}
 
@@ -504,7 +521,13 @@ class DhanFuturesService:
                 }
                 if include_oi:
                     payload["oi"] = True
-                resp = httpx.post(f"{self.base_url}/v2/charts/historical", headers=headers, json=payload, timeout=12.0)
+                resp = self._post_dhan_chart(
+                    f"{self.base_url}/v2/charts/historical",
+                    headers=headers,
+                    payload=payload,
+                    symbol=symbol,
+                    timeout=12.0,
+                )
             else:
                 # Query intraday endpoint
                 dhan_intv = intv_map.get(intv_lower, "5")
@@ -518,9 +541,15 @@ class DhanFuturesService:
                 }
                 if include_oi:
                     payload["oi"] = True
-                resp = httpx.post(f"{self.base_url}/v2/charts/intraday", headers=headers, json=payload, timeout=12.0)
+                resp = self._post_dhan_chart(
+                    f"{self.base_url}/v2/charts/intraday",
+                    headers=headers,
+                    payload=payload,
+                    symbol=symbol,
+                    timeout=12.0,
+                )
 
-            if resp.status_code == 200:
+            if resp is not None and resp.status_code == 200:
                 data = resp.json()
                 if "open" in data and len(data["open"]) > 0:
                     candles = []
@@ -571,7 +600,7 @@ class DhanFuturesService:
 
                     if candles:
                         logger.info("Successfully fetched %d live Dhan bars for %s (%s)", len(candles), symbol, interval)
-                        return {
+                        result_payload = {
                             "symbol": symbol,
                             "interval": interval,
                             "range": range_str,
@@ -582,12 +611,46 @@ class DhanFuturesService:
                             "previousClose": candles[0]["open"],
                             "candles": candles,
                         }
-            else:
+                        with self._chart_cache_lock:
+                            self._chart_cache[cache_key] = (
+                                time.monotonic(),
+                                {
+                                    **result_payload,
+                                    "candles": [dict(c) for c in candles],
+                                },
+                            )
+                        return result_payload
+            elif resp is not None:
                 logger.warning("Dhan chart endpoint returned HTTP %s for %s: %s", resp.status_code, symbol, resp.text[:120])
         except Exception as e:
             logger.error("Error fetching Dhan candles for %s: %s", symbol, e)
 
         return None
+
+    def _post_dhan_chart(
+        self,
+        url: str,
+        headers: Dict[str, str],
+        payload: Dict[str, Any],
+        symbol: str,
+        timeout: float = 12.0,
+    ) -> Optional[httpx.Response]:
+        """Paces concurrent Dhan chart requests and retries briefly on HTTP 429 rate limits."""
+        resp: Optional[httpx.Response] = None
+        for attempt in range(3):
+            with self._chart_pace_lock:
+                elapsed = time.monotonic() - self._last_chart_req_ts
+                if elapsed < 0.12:
+                    time.sleep(0.12 - elapsed)
+                self._last_chart_req_ts = time.monotonic()
+            resp = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+            if resp.status_code != 429:
+                return resp
+            if attempt < 2:
+                backoff = 0.55 * (attempt + 1)
+                logger.debug("Dhan chart HTTP 429 for %s (attempt %d), retrying in %.2fs", symbol, attempt + 1, backoff)
+                time.sleep(backoff)
+        return resp
 
     def _fetch_today_intraday_as_daily_bar(
         self,
@@ -846,7 +909,7 @@ class DhanFuturesService:
         """
         import time as _time
         now_ts = _time.time()
-        if not force_refresh and self._telemetry_cache and (now_ts - self._telemetry_cache_ts) < 4.0:
+        if not force_refresh and self._telemetry_cache and (now_ts - self._telemetry_cache_ts) < 9.0:
             return self._telemetry_cache
 
         ist_tz = timezone(timedelta(hours=5, minutes=30))
