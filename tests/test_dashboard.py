@@ -108,6 +108,12 @@ def test_dashboard_server_endpoints():
                 "toggleOiScaleBar",
                 "getChartOiStats",
                 "drawMaxOiWallLevel",
+                "btn-toggle-reaction-zone",
+                "nc-toggle-reactionzone",
+                "nc-reaction-zone-pill",
+                "ensureReactionZonePulseLoop",
+                "calculateReactionZonesJS",
+                "toggleReactionZone",
                 "strike-chart-builder-bar",
                 "chart-strike-select",
                 "chart-strike-input",
@@ -281,6 +287,43 @@ def test_dashboard_server_endpoints():
             assert cp_res["status"] == "ok"
             assert cp_res["timeframe"] == "15m"
             assert any(p["pattern_id"] == "BULLISH_ENGULFING" for p in cp_res["patterns"])
+
+        # 12B. Test Adaptive Reaction Zones POST endpoint
+        url_rz = "http://127.0.0.1:8899/api/chart/reaction_zones"
+        rz_body = json.dumps({
+            "symbol": "NIFTY_FUT",
+            "timeframe": "5m",
+            "candles": [
+                {"time": 1700000000 + i * 300, "open": o, "high": h, "low": l, "close": c, "volume": 12000}
+                for i, (o, h, l, c) in enumerate([
+                    (26040, 26085, 26035, 26080),
+                    (26080, 26125, 26075, 26120),
+                    (26120, 26185, 26115, 26175),
+                    (26175, 26230, 26170, 26220),
+                    (26220, 26275, 26212, 26250),
+                    (26250, 26264, 26225, 26234),
+                    (26234, 26242, 26202, 26237),
+                    (26237, 26265, 26235, 26256),
+                    (26257, 26298, 26250, 26295),
+                    (26296, 26300, 26280, 26296.5),
+                    (26296.5, 26298, 26260, 26275),
+                    (26275, 26281, 26232, 26232),
+                    (26232, 26240, 26186, 26198),
+                ])
+            ],
+            "structural_levels": [{"price": 26300.0, "label": "HTF High", "side": "RESISTANCE"}],
+        }).encode("utf-8")
+        req_rz = urllib.request.Request(
+            url_rz,
+            data=rz_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_rz, timeout=8.0) as res:
+            assert res.status == 200
+            rz_res = json.loads(res.read().decode("utf-8"))
+            assert rz_res["status"] == "ok"
+            assert any(z["blinking"] and z["confirmed_pattern"] == "Evening Star" for z in rz_res["confirmed_zones"])
 
         # 13. Test Multi-Timeframe CPR & S/R Levels GET & POST endpoints
         url_cpr = "http://127.0.0.1:8899/api/chart/cpr"

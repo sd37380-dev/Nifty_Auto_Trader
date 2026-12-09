@@ -33,6 +33,10 @@ from nifty_trader.features.trendlines import (
     calculate_auto_trendlines,
     resolve_htf_for_timeframe,
 )
+from nifty_trader.features.reaction_zones import (
+    detect_reaction_zones,
+    get_timeframe_rz_profile,
+)
 
 __all__ = [
     "FeatureModule",
@@ -59,4 +63,6 @@ __all__ = [
     "detect_swing_points",
     "calculate_auto_trendlines",
     "resolve_htf_for_timeframe",
+    "detect_reaction_zones",
+    "get_timeframe_rz_profile",
 ]

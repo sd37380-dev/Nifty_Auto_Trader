@@ -2840,6 +2840,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Doji, Hammer, Pin, Marubozu, Engulf</span>
               </label>
 
+              <!-- Adaptive Reaction Zone (Round Spot + Pattern Blink) -->
+              <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <input type="checkbox" id="nc-toggle-reactionzone" onchange="toggleIndicator('reactionzone')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f472b6;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #f472b6;">⭕ Reaction Zone</span>
+                </div>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Sideways &amp; Swing Spot Blink</span>
+              </label>
+
               <!-- RSI (14) -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -2888,6 +2898,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-liquidity-radar" onclick="toggleLiquidityRadar()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6b21a8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Liquidity Hunt Identifier: Auto PDH/PDL, 2D Ceiling/Floor, 50% Wick Retest, Gap Box &amp; Sweep Detection">
           <span>🎯 Liquidity Radar</span>
           <span id="nc-liq-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
+        </button>
+        <button type="button" class="btn" id="btn-toggle-reaction-zone" onclick="toggleReactionZone()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #db2777; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto Reaction Zone (Timeframe-Adaptive Round Spot Zones + Blink on Single/Multi Candle Confirmation)">
+          <span>⭕ Reaction Zone</span>
+          <span id="nc-rz-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <button type="button" class="btn" id="btn-toggle-poc-engine" onclick="togglePocEngine()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto Volume Profile &amp; Fair Value POC Engine (VAH, VAL, POC, vPOC)">
           <span>📊 Fair Value POC</span>
@@ -3505,6 +3519,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </span>
         <span id="nc-liq-radar-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(88, 28, 135, 0.4); border: 1px solid rgba(168, 85, 247, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-liq-radar-text" style="color: #e9d5ff;">🎯 Radar: Watching Liquidity Pools</span>
+        </span>
+        <span id="nc-reaction-zone-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(157, 23, 77, 0.35); border: 1px solid rgba(244, 114, 182, 0.55); font-size: 0.70rem; font-weight: 700;">
+          <span id="nc-reaction-zone-text" style="color: #fbcfe8;">⭕ RZ: Scanning Levels...</span>
         </span>
         <span id="nc-poc-pill" style="display: none; align-items: center; gap: 5px; margin-left: 6px; padding: 2px 8px; border-radius: 4px; background: rgba(161, 98, 7, 0.3); border: 1px solid rgba(234, 179, 8, 0.45); font-size: 0.70rem; font-weight: 700;">
           <span id="nc-poc-text" style="color: #fef08a;">⚖️ Fair Value: Watching POC</span>
@@ -7981,6 +7998,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _candlePatternByTime = new Map();
   let _cachedLiquidityMatrix = null;
   let _cachedVolumeProfile = null;
+  let _reactionZoneEnabled = false;
+  let _cachedReactionZones = null;
+  let _rzAnimRafId = null;
+  let _rzLastFrameTs = 0;
   let _srPriceLines = [];
 
   // Saved Chart Layouts & Independent Multi-Tab Workspaces State
@@ -8893,6 +8914,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _candlePatternByTime = new Map();
     }
 
+    if (_reactionZoneEnabled && _cachedCandles && _cachedCandles.length > 0) {
+      const rz = _cachedReactionZones || calculateReactionZonesJS(_cachedCandles, _lwInterval, _lwSymbol);
+      _cachedReactionZones = rz;
+      if (rz && Array.isArray(rz.confirmedZones)) {
+        rz.confirmedZones.forEach(z => {
+          merged.push({
+            time: z.spotTime,
+            position: z.role === 'SUPPORT' ? 'belowBar' : 'aboveBar',
+            color: z.role === 'SUPPORT' ? '#34d399' : '#fb7185',
+            shape: 'circle',
+            text: `⭕ RZ BLINK: ${z.confirmedPattern} [${z.triggerLabel}]`,
+          });
+        });
+      }
+    }
+
     if (_dowEnabled && _cachedDowData && Array.isArray(_cachedDowData.swings)) {
       merged = merged.concat(buildDowSwingMarkers(_cachedDowData.swings));
     }
@@ -9800,8 +9837,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
-  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr', 'reactionzone'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'reactionzone', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -9887,6 +9924,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'dowpredict') label = 'Dow Predict';
         else if (id === 'trendline') label = 'Auto TL';
         else if (id === 'oiscale') label = 'OI Scale';
+        else if (id === 'reactionzone') label = 'Reaction Zone';
         else if (id === 'atr') label = 'ATR';
         else if (id === 'ema9') label = 'EMA9';
         else if (id === 'ema20') label = 'EMA20';
@@ -9926,6 +9964,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'dowpredict') col = '#2dd4bf';
           else if (item.id === 'trendline') col = '#38bdf8';
           else if (item.id === 'oiscale') col = '#fb923c';
+          else if (item.id === 'reactionzone') col = '#f472b6';
           else if (item.id === 'supertrend' || item.id === 'vol') col = '#10b981';
           return `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(30, 41, 59, 0.85); border: 1px solid ${col}; color: ${col}; font-size: 0.64rem; font-weight: 700; padding: 1px 7px; border-radius: 4px;">` +
                  item.label +
@@ -10001,6 +10040,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _oiScaleBarEnabled = false;
       toggleOiScaleBar(false);
 
+      _reactionZoneEnabled = false;
+      toggleReactionZone(false);
+
       _cprEnabled = false;
       _cprShowNext = false;
       _dowEnabled = false;
@@ -10027,6 +10069,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (liqPill) liqPill.style.display = 'none';
       const pocPill = document.getElementById('nc-poc-pill');
       if (pocPill) pocPill.style.display = 'none';
+      const rzPill = document.getElementById('nc-reaction-zone-pill');
+      if (rzPill) {
+        rzPill.style.display = 'none';
+      }
 
       updateOiWallLegendPill();
       updateDowLegendPill();
@@ -10393,6 +10439,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (_lastCandle) {
         updateOhlcvDisplay(_lastCandle.open, _lastCandle.high, _lastCandle.low, _lastCandle.close, _lastCandle.volume || 0, _lastCandle.time);
       }
+    }
+
+    if (ind === 'reactionzone') {
+      toggleReactionZone(show);
     }
 
     if (ind === 'vol') {
@@ -12050,6 +12100,575 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  // =========================================================================
+  // ADAPTIVE REACTION ZONE ENGINE (Timeframe-Aware, Round Spot + Blinking)
+  // =========================================================================
+  const REACTION_ZONE_TF_PROFILES = {
+    '1m':  { mode: 'INTRADAY_SCALP',   pivotLr: 2, baseAtr: 0.42, mergeAtr: 0.80, revAtr: 1.00, preAtr: 0.65, brkAtr: 0.70, lookback: 240, scanBars: 120 },
+    '2m':  { mode: 'INTRADAY_SCALP',   pivotLr: 2, baseAtr: 0.44, mergeAtr: 0.82, revAtr: 1.00, preAtr: 0.65, brkAtr: 0.70, lookback: 240, scanBars: 110 },
+    '3m':  { mode: 'INTRADAY_SCALP',   pivotLr: 2, baseAtr: 0.45, mergeAtr: 0.85, revAtr: 1.05, preAtr: 0.68, brkAtr: 0.75, lookback: 240, scanBars: 100 },
+    '5m':  { mode: 'INTRADAY',         pivotLr: 3, baseAtr: 0.48, mergeAtr: 0.90, revAtr: 1.10, preAtr: 0.70, brkAtr: 0.80, lookback: 240, scanBars: 90 },
+    '15m': { mode: 'INTRADAY',         pivotLr: 3, baseAtr: 0.55, mergeAtr: 0.95, revAtr: 1.15, preAtr: 0.72, brkAtr: 0.85, lookback: 180, scanBars: 45 },
+    '30m': { mode: 'INTRADAY_SWING',   pivotLr: 3, baseAtr: 0.60, mergeAtr: 1.05, revAtr: 1.20, preAtr: 0.75, brkAtr: 0.90, lookback: 160, scanBars: 35 },
+    '60m': { mode: 'SWING',            pivotLr: 4, baseAtr: 0.68, mergeAtr: 1.15, revAtr: 1.25, preAtr: 0.80, brkAtr: 0.95, lookback: 150, scanBars: 28 },
+    '1h':  { mode: 'SWING',            pivotLr: 4, baseAtr: 0.68, mergeAtr: 1.15, revAtr: 1.25, preAtr: 0.80, brkAtr: 0.95, lookback: 150, scanBars: 28 },
+    '4h':  { mode: 'SWING',            pivotLr: 4, baseAtr: 0.75, mergeAtr: 1.25, revAtr: 1.30, preAtr: 0.85, brkAtr: 1.00, lookback: 130, scanBars: 22 },
+    '1d':  { mode: 'POSITIONAL_SWING', pivotLr: 5, baseAtr: 0.85, mergeAtr: 1.35, revAtr: 1.35, preAtr: 0.85, brkAtr: 1.10, lookback: 220, scanBars: 20 },
+    '1w':  { mode: 'POSITIONAL_SWING', pivotLr: 5, baseAtr: 0.95, mergeAtr: 1.45, revAtr: 1.45, preAtr: 0.90, brkAtr: 1.15, lookback: 140, scanBars: 16 },
+    '1wk': { mode: 'POSITIONAL_SWING', pivotLr: 5, baseAtr: 0.95, mergeAtr: 1.45, revAtr: 1.45, preAtr: 0.90, brkAtr: 1.15, lookback: 140, scanBars: 16 },
+  };
+  let _rzFetchSeq = 0;
+
+  function _rzTrigLabel(trig) {
+    if (trig === 'POST_BREAK_RECLAIM') return 'BREAK-RECLAIM';
+    if (trig === 'IN_ZONE') return 'IN-ZONE';
+    if (trig === 'CLOSE_PREV_LEVEL') return 'CLOSE-PREV';
+    if (trig === 'PRE_REACH') return 'PRE-REACH';
+    return trig || '';
+  }
+
+  function _collectReactionStructuralLevels(candles, symbol) {
+    const levels = [];
+    const lastClose = (candles && candles.length) ? Number(candles[candles.length - 1].close) || 0 : 0;
+    const pushLv = (px, label, strength = 2.4, side = null) => {
+      const p = Number(px);
+      if (Number.isFinite(p) && p > 0) {
+        levels.push({ price: p, label, strength, side: side || (p <= lastClose ? 'SUPPORT' : 'RESISTANCE') });
+      }
+    };
+    try {
+      const liq = calculateLiquidityMatrix(candles);
+      if (liq) {
+        pushLv(liq.pdh, 'PDH', 2.4);
+        pushLv(liq.pdl, 'PDL', 2.4);
+        pushLv(liq.twoDayHigh, '2D-H', 2.6, 'RESISTANCE');
+        pushLv(liq.twoDayLow, '2D-L', 2.6, 'SUPPORT');
+      }
+    } catch (e) {}
+    try {
+      const vp = (candles === _cachedCandles && _cachedVolumeProfile) ? _cachedVolumeProfile : calculateVolumeProfile(candles);
+      if (vp) {
+        pushLv(vp.poc, 'POC', 2.2);
+        pushLv(vp.vah, 'VAH', 2.0, 'RESISTANCE');
+        pushLv(vp.val, 'VAL', 2.0, 'SUPPORT');
+      }
+    } catch (e) {}
+    try {
+      const oi = getChartOiStats(symbol);
+      if (oi) {
+        if (oi.maxCallStrike) pushLv(oi.maxCallStrike, 'CE-Wall', 2.7, 'RESISTANCE');
+        if (oi.maxPutStrike) pushLv(oi.maxPutStrike, 'PE-Floor', 2.7, 'SUPPORT');
+      }
+    } catch (e) {}
+    return levels;
+  }
+
+  async function fetchServerReactionZones() {
+    if (!_reactionZoneEnabled || _isReplayActive || !_cachedCandles || _cachedCandles.length < 10) return;
+    const reqSeq = ++_rzFetchSeq;
+    const sym = _lwSymbol || 'NIFTY_FUT';
+    const tf = _lwInterval || '5m';
+    try {
+      const resp = await fetch('/api/chart/reaction_zones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: sym,
+          timeframe: tf,
+          candles: _cachedCandles,
+          structural_levels: _collectReactionStructuralLevels(_cachedCandles, sym),
+          max_zones: 6,
+        }),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (reqSeq !== _rzFetchSeq || !_reactionZoneEnabled) return;
+      if (data && data.status === 'ok' && Array.isArray(data.zones)) {
+        _cachedReactionZones = {
+          timeframe: data.timeframe || String(tf).toUpperCase(),
+          timeframeMode: data.timeframe_mode || getTimeframeReactionProfileJS(tf).mode,
+          regime: data.regime || 'SWING',
+          atr: Number(data.atr || 0),
+          zones: data.zones.map(z => ({
+            id: z.id,
+            role: z.role,
+            regime: z.regime,
+            timeframeMode: z.timeframe_mode,
+            centerPrice: Number(z.center_price),
+            zoneLow: Number(z.zone_low),
+            zoneHigh: Number(z.zone_high),
+            touches: z.touches,
+            preReachCount: z.pre_reach_count,
+            postBreakCount: z.post_break_count,
+            score: Number(z.score || 0),
+            sources: z.sources || [],
+            spotTime: z.spot_time,
+            spotPrice: Number(z.spot_price),
+            confirmed: !!z.confirmed,
+            blinking: !!z.blinking,
+            reversalConfirmed: !!z.reversal_confirmed,
+            reversalPts: Number(z.reversal_pts || 0),
+            triggerType: z.trigger_type,
+            triggerLabel: _rzTrigLabel(z.trigger_type),
+            confirmedPattern: z.confirmed_pattern,
+            confirmedCategory: z.confirmed_category,
+            confirmedBias: z.confirmed_bias,
+            confirmedIndex: z.confirmed_index,
+            distancePts: Number(z.distance_pts || 0),
+          })),
+        };
+        _cachedReactionZones.confirmedZones = _cachedReactionZones.zones.filter(z => z.confirmed);
+        updateReactionZonePill();
+        renderCustomZones();
+        updateVolumeMarkers();
+        ensureReactionZonePulseLoop();
+      }
+    } catch (e) {}
+  }
+
+  function getTimeframeReactionProfileJS(timeframe = '5m') {
+    const k = String(timeframe || '5m').trim().toLowerCase();
+    return REACTION_ZONE_TF_PROFILES[k] || REACTION_ZONE_TF_PROFILES['5m'];
+  }
+
+  function calculateReactionZonesJS(candles, timeframe = '5m', symbol = 'NIFTY') {
+    const profile = getTimeframeReactionProfileJS(timeframe);
+    if (!candles || candles.length < 10) {
+      return { timeframe: String(timeframe || '5m').toUpperCase(), timeframeMode: profile.mode, regime: 'INSUFFICIENT_DATA', atr: 0, zones: [], confirmedZones: [] };
+    }
+    const n = candles.length;
+    const trs = [];
+    for (let i = 0; i < n; i++) {
+      const h = Number(candles[i].high), l = Number(candles[i].low);
+      if (i === 0) trs.push(Math.max(0, h - l));
+      else {
+        const pc = Number(candles[i - 1].close);
+        trs.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+      }
+    }
+    const tailTr = trs.slice(-14);
+    const lastClose = Math.max(1, Number(candles[n - 1].close) || 1);
+    const atr = Math.max(tailTr.reduce((a, b) => a + b, 0) / Math.max(1, tailTr.length), lastClose * 0.0005);
+
+    // Sideways vs Swing regime classification
+    const rec = candles.slice(-24);
+    let rHigh = -Infinity, rLow = Infinity;
+    rec.forEach(c => {
+      if (Number(c.high) > rHigh) rHigh = Number(c.high);
+      if (Number(c.low) < rLow) rLow = Number(c.low);
+    });
+    const totalSpan = Math.max(1e-6, rHigh - rLow);
+    const netMove = Math.abs(Number(rec[rec.length - 1].close) - Number(rec[0].open));
+    const efficiency = netMove / totalSpan;
+    const mid = (rHigh + rLow) / 2;
+    let midCrosses = 0, prevAbove = Number(rec[0].close) >= mid;
+    for (let j = 1; j < rec.length; j++) {
+      const curAbove = Number(rec[j].close) >= mid;
+      if (curAbove !== prevAbove) {
+        midCrosses++;
+        prevAbove = curAbove;
+      }
+    }
+    const regime = (totalSpan <= atr * 3.2 || (midCrosses >= 3 && efficiency <= 0.40) || (efficiency <= 0.22 && midCrosses >= 2 && rec.length >= 16))
+      ? 'SIDEWAYS'
+      : 'SWING';
+
+    // 1. Historical reversal origins + lookback extreme anchors
+    const lr = Math.min(profile.pivotLr, Math.max(2, Math.floor((n - 2) / 4)));
+    const revMin = atr * profile.revAtr;
+    const startIdx = Math.max(0, n - profile.lookback);
+    const anchors = [];
+
+    for (let i = startIdx + lr; i < n - lr; i++) {
+      const hi = Number(candles[i].high), lo = Number(candles[i].low);
+      const op = Number(candles[i].open), cl = Number(candles[i].close);
+      let isHigh = true, isLow = true;
+      for (let j = i - lr; j <= i + lr; j++) {
+        if (j === i) continue;
+        if (Number(candles[j].high) > hi) isHigh = false;
+        if (Number(candles[j].low) < lo) isLow = false;
+      }
+      const fwdEnd = Math.min(n, i + lr * 3 + 3);
+      if (isHigh) {
+        let fwdMin = Infinity;
+        for (let k = i + 1; k < fwdEnd; k++) fwdMin = Math.min(fwdMin, Number(candles[k].close));
+        const drop = hi - fwdMin;
+        if (drop >= revMin * 0.70) {
+          anchors.push({ price: hi, bodyEdge: Math.max(op, cl), side: 'RESISTANCE', kind: 'REVERSAL_HIGH', index: i, time: candles[i].time, strength: 2.2 + Math.min(3.5, drop / atr), source: 'Reversal High' });
+        }
+      }
+      if (isLow) {
+        let fwdMax = -Infinity;
+        for (let k = i + 1; k < fwdEnd; k++) fwdMax = Math.max(fwdMax, Number(candles[k].close));
+        const bounce = fwdMax - lo;
+        if (bounce >= revMin * 0.70) {
+          anchors.push({ price: lo, bodyEdge: Math.min(op, cl), side: 'SUPPORT', kind: 'REVERSAL_LOW', index: i, time: candles[i].time, strength: 2.2 + Math.min(3.5, bounce / atr), source: 'Reversal Low' });
+        }
+      }
+    }
+    if (n >= 6) {
+      let exHiIdx = startIdx, exLoIdx = startIdx;
+      for (let k = startIdx + 1; k < n; k++) {
+        if (Number(candles[k].high) > Number(candles[exHiIdx].high)) exHiIdx = k;
+        if (Number(candles[k].low) < Number(candles[exLoIdx].low)) exLoIdx = k;
+      }
+      const bh = candles[exHiIdx], bl = candles[exLoIdx];
+      anchors.push({ price: Number(bh.high), bodyEdge: Math.max(Number(bh.open), Number(bh.close)), side: 'RESISTANCE', kind: 'REVERSAL_HIGH', index: exHiIdx, time: bh.time, strength: 3.4, source: 'Lookback Extreme High' });
+      anchors.push({ price: Number(bl.low), bodyEdge: Math.min(Number(bl.open), Number(bl.close)), side: 'SUPPORT', kind: 'REVERSAL_LOW', index: exLoIdx, time: bl.time, strength: 3.4, source: 'Lookback Extreme Low' });
+    }
+
+    // 2. Structural upcoming reversal anchors (PDH/PDL/2D, POC/VAH/VAL, OI Walls)
+    const addStructural = (px, label, strength = 2.1, sideHint = null) => {
+      const p = Number(px);
+      if (!Number.isFinite(p) || p <= 0) return;
+      anchors.push({ price: p, bodyEdge: p, side: sideHint || (p <= lastClose ? 'SUPPORT' : 'RESISTANCE'), kind: 'STRUCTURAL_LEVEL', index: 0, time: candles[n - 1].time, strength, source: label });
+    };
+    _collectReactionStructuralLevels(candles, symbol).forEach(lv => addStructural(lv.price, lv.label, lv.strength, lv.side));
+
+    // 3. Merge nearby anchors & adapt band widths
+    const mergeDist = atr * profile.mergeAtr * 0.72;
+    anchors.sort((a, b) => a.price - b.price);
+    const clusters = [];
+    anchors.forEach(item => {
+      if (!clusters.length) { clusters.push([item]); return; }
+      const lastGrp = clusters[clusters.length - 1];
+      const avgP = lastGrp.reduce((s, x) => s + x.price, 0) / lastGrp.length;
+      const minP = Math.min(...lastGrp.map(x => x.price));
+      if (Math.abs(item.price - avgP) <= mergeDist && Math.abs(item.price - minP) <= mergeDist * 1.45) lastGrp.push(item);
+      else clusters.push([item]);
+    });
+
+    const baseHalf = atr * profile.baseAtr;
+    const regScale = regime === 'SIDEWAYS' ? 0.88 : 1.12;
+    const preTol = atr * profile.preAtr;
+    const brkTol = atr * profile.brkAtr;
+    const closeTol = atr * 0.35;
+
+    const zones = clusters.map((grp, idx) => {
+      let totW = 0, wSum = 0, supW = 0, resW = 0;
+      let lowAnchor = Infinity, highAnchor = -Infinity;
+      const sources = [];
+      grp.forEach(g => {
+        const w = Number(g.strength) || 1.5;
+        totW += w;
+        wSum += g.price * w;
+        if (g.side === 'SUPPORT') supW += w; else resW += w;
+        lowAnchor = Math.min(lowAnchor, g.price, g.bodyEdge ?? g.price);
+        highAnchor = Math.max(highAnchor, g.price, g.bodyEdge ?? g.price);
+        if (g.source && !sources.includes(g.source)) sources.push(g.source);
+      });
+      const center = wSum / Math.max(1e-6, totW);
+      const spread = Math.max(0, highAnchor - lowAnchor);
+      const halfBand = Math.max(baseHalf * regScale, Math.min(atr * 1.15, spread * 0.55 + baseHalf * 0.45));
+      let zoneLow = lowAnchor - halfBand * 0.55;
+      let zoneHigh = highAnchor + halfBand * 0.55;
+
+      let role = (lastClose > zoneHigh + baseHalf * 0.25)
+        ? 'SUPPORT'
+        : ((lastClose < zoneLow - baseHalf * 0.25) ? 'RESISTANCE' : (supW >= resW ? 'SUPPORT' : 'RESISTANCE'));
+
+      let exactHits = 0, preReachCount = 0, postBreakCount = 0, maxPre = 0, maxOv = 0;
+      let earliestReachIdx = grp.some(g => g.kind === 'STRUCTURAL_LEVEL') ? -1 : n;
+      for (let k = startIdx; k < n; k++) {
+        const bh = Number(candles[k].high), bl = Number(candles[k].low), bc = Number(candles[k].close);
+        if (bh >= zoneLow && bl <= zoneHigh) {
+          exactHits++;
+          earliestReachIdx = Math.min(earliestReachIdx, k);
+          if (role === 'SUPPORT' && bl < zoneLow) {
+            postBreakCount++;
+            maxOv = Math.max(maxOv, Math.min(brkTol, zoneLow - bl));
+          } else if (role === 'RESISTANCE' && bh > zoneHigh) {
+            postBreakCount++;
+            maxOv = Math.max(maxOv, Math.min(brkTol, bh - zoneHigh));
+          }
+        } else if (role === 'SUPPORT' && bl > zoneHigh && bl <= zoneHigh + preTol && bc > bl) {
+          preReachCount++;
+          earliestReachIdx = Math.min(earliestReachIdx, k);
+          maxPre = Math.max(maxPre, bl - zoneHigh);
+        } else if (role === 'RESISTANCE' && bh < zoneLow && bh >= zoneLow - preTol && bc < bh) {
+          preReachCount++;
+          earliestReachIdx = Math.min(earliestReachIdx, k);
+          maxPre = Math.max(maxPre, zoneLow - bh);
+        }
+      }
+      if (role === 'SUPPORT') { zoneLow -= maxOv * 0.45; zoneHigh += maxPre * 0.45; }
+      else { zoneHigh += maxOv * 0.45; zoneLow -= maxPre * 0.45; }
+
+      const maxW = atr * (regime === 'SIDEWAYS' ? 1.85 : 2.25);
+      if ((zoneHigh - zoneLow) > maxW) {
+        if (role === 'RESISTANCE') zoneLow = zoneHigh - maxW;
+        else zoneHigh = zoneLow + maxW;
+      }
+
+      const lastAnchor = grp[grp.length - 1];
+      const distPts = Math.abs(lastClose - center);
+      const score = Math.round((totW + 0.5 * exactHits + 0.4 * preReachCount + 0.4 * postBreakCount) * 100) / 100;
+      return {
+        id: `RZ_${idx + 1}`,
+        role,
+        regime,
+        timeframeMode: profile.mode,
+        centerPrice: Math.round(center * 100) / 100,
+        zoneLow: Math.round(zoneLow * 100) / 100,
+        zoneHigh: Math.round(zoneHigh * 100) / 100,
+        touches: grp.length + exactHits,
+        preReachCount,
+        postBreakCount,
+        earliestReachIdx,
+        hasExternalPrior: grp.some(g => g.kind === 'STRUCTURAL_LEVEL'),
+        score,
+        sources,
+        spotTime: lastAnchor.time,
+        spotPrice: Math.round(center * 100) / 100,
+        confirmed: false,
+        blinking: false,
+        reversalConfirmed: false,
+        reversalPts: 0,
+        triggerType: null,
+        triggerLabel: '',
+        confirmedPattern: null,
+        confirmedCategory: null,
+        confirmedBias: null,
+        confirmedIndex: -1,
+        distancePts: Math.round(distPts * 100) / 100,
+      };
+    });
+
+    // 4. Confirm reaction when: Prior Reach -> Single/Multi Candle Pattern -> Actual Price Reversal
+    const patScan = detectCandlePatterns(candles, timeframe, { trendContext: false, enabledPatterns: null });
+    const scanStart = Math.max(0, n - profile.scanBars);
+    const patByIdx = new Map();
+    patScan.matches.forEach(m => {
+      if (m.index >= scanStart) {
+        if (!patByIdx.has(m.index)) patByIdx.set(m.index, []);
+        patByIdx.get(m.index).push(m);
+      }
+    });
+
+    const catRank = { triple: 3, double: 2, single: 1 };
+    const minRevMove = atr * 0.70;
+    zones.forEach(z => {
+      const targetBias = z.role === 'SUPPORT' ? 'BULLISH' : 'BEARISH';
+      const candsFound = [];
+      for (let idx = n - 1; idx >= scanStart; idx--) {
+        const bar = candles[idx];
+        const lo = Number(bar.low), hi = Number(bar.high), cl = Number(bar.close), op = Number(bar.open);
+        const prevLo = idx >= 1 ? Number(candles[idx - 1].low) : lo;
+        const prevHi = idx >= 1 ? Number(candles[idx - 1].high) : hi;
+        let trig = null, trigRank = 0;
+
+        if (z.role === 'SUPPORT') {
+          if (Math.min(lo, prevLo) < z.zoneLow && Math.min(lo, prevLo) >= z.zoneLow - brkTol && cl >= z.zoneLow) {
+            trig = 'POST_BREAK_RECLAIM'; trigRank = 3;
+          } else if (lo <= z.zoneHigh && hi >= z.zoneLow) {
+            trig = 'IN_ZONE'; trigRank = 3;
+          } else if (Math.abs(lo - z.centerPrice) <= closeTol || Math.abs(cl - z.centerPrice) <= closeTol) {
+            trig = 'CLOSE_PREV_LEVEL'; trigRank = 2;
+          } else if (lo > z.zoneHigh && lo <= z.zoneHigh + preTol) {
+            trig = 'PRE_REACH'; trigRank = 1;
+          }
+        } else {
+          if (Math.max(hi, prevHi) > z.zoneHigh && Math.max(hi, prevHi) <= z.zoneHigh + brkTol && cl <= z.zoneHigh) {
+            trig = 'POST_BREAK_RECLAIM'; trigRank = 3;
+          } else if (hi >= z.zoneLow && lo <= z.zoneHigh) {
+            trig = 'IN_ZONE'; trigRank = 3;
+          } else if (Math.abs(hi - z.centerPrice) <= closeTol || Math.abs(cl - z.centerPrice) <= closeTol) {
+            trig = 'CLOSE_PREV_LEVEL'; trigRank = 2;
+          } else if (hi < z.zoneLow && hi >= z.zoneLow - preTol) {
+            trig = 'PRE_REACH'; trigRank = 1;
+          }
+        }
+        if (!trig) continue;
+        const patCands = (patByIdx.get(idx) || []).filter(m => m.bias === targetBias);
+        if (!patCands.length) continue;
+
+        let priorReached = z.hasExternalPrior || (z.earliestReachIdx < idx);
+        if (!priorReached && idx >= 2) {
+          for (let j = Math.max(0, idx - 3); j < idx; j++) {
+            if (z.role === 'RESISTANCE' && Number(candles[j].high) >= z.zoneLow - preTol) priorReached = true;
+            if (z.role === 'SUPPORT' && Number(candles[j].low) <= z.zoneHigh + preTol) priorReached = true;
+          }
+        }
+        if (!priorReached) continue;
+
+        const postBars = candles.slice(idx + 1);
+        let invalidated = false, revPts = 0, revOk = false;
+        if (z.role === 'SUPPORT') {
+          let minPostClose = cl, maxPostHi = hi, maxPostClose = cl;
+          postBars.forEach(b => {
+            minPostClose = Math.min(minPostClose, Number(b.close));
+            maxPostHi = Math.max(maxPostHi, Number(b.high));
+            maxPostClose = Math.max(maxPostClose, Number(b.close));
+          });
+          if (minPostClose < z.zoneLow - brkTol * 0.8) invalidated = true;
+          revPts = Math.max(0, maxPostHi - lo);
+          revOk = (idx >= n - 2)
+            ? (maxPostClose > Math.max(hi, cl) || (cl > op && (cl - lo) >= 0.5 * atr) || postBars.length === 0)
+            : (maxPostClose > hi || (maxPostClose - cl) >= minRevMove);
+        } else {
+          let maxPostClose = cl, minPostLo = lo, minPostClose = cl;
+          postBars.forEach(b => {
+            maxPostClose = Math.max(maxPostClose, Number(b.close));
+            minPostLo = Math.min(minPostLo, Number(b.low));
+            minPostClose = Math.min(minPostClose, Number(b.close));
+          });
+          if (maxPostClose > z.zoneHigh + brkTol * 0.8) invalidated = true;
+          revPts = Math.max(0, hi - minPostLo);
+          revOk = (idx >= n - 2)
+            ? (minPostClose < Math.min(lo, cl) || (cl < op && (hi - cl) >= 0.5 * atr) || postBars.length === 0)
+            : (minPostClose < lo || (cl - minPostClose) >= minRevMove);
+        }
+        if (invalidated || !revOk) continue;
+
+        patCands.sort((a, b) => (catRank[b.category] || 0) - (catRank[a.category] || 0));
+        const bestPat = patCands[0];
+        candsFound.push({ idx, trig, trigRank, patRank: catRank[bestPat.category] || 1, bestPat, revPts, bar });
+      }
+      if (candsFound.length > 0) {
+        const newestIdx = Math.max(...candsFound.map(c => c.idx));
+        const sameSwing = candsFound.filter(c => (newestIdx - c.idx) <= 3);
+        sameSwing.sort((a, b) => (b.trigRank - a.trigRank) || (b.patRank - a.patRank) || (b.idx - a.idx));
+        const win = sameSwing[0];
+        z.confirmed = true;
+        z.blinking = true;
+        z.reversalConfirmed = true;
+        z.reversalPts = Math.round(win.revPts * 100) / 100;
+        z.triggerType = win.trig;
+        z.triggerLabel = _rzTrigLabel(win.trig);
+        z.confirmedPattern = win.bestPat.name;
+        z.confirmedCategory = win.bestPat.category;
+        z.confirmedBias = win.bestPat.bias;
+        z.confirmedIndex = win.idx;
+        z.spotTime = win.bar.time;
+        z.spotPrice = Math.round((z.role === 'SUPPORT' ? Number(win.bar.low) : Number(win.bar.high)) * 100) / 100;
+      }
+    });
+
+    zones.sort((a, b) => {
+      if (a.confirmed !== b.confirmed) return a.confirmed ? -1 : 1;
+      if (a.confirmedIndex !== b.confirmedIndex) return b.confirmedIndex - a.confirmedIndex;
+      const sa = a.score + Math.min(3, (a.reversalPts || 0) / Math.max(1, atr)) - (a.distancePts / Math.max(1, atr * 10));
+      const sb = b.score + Math.min(3, (b.reversalPts || 0) / Math.max(1, atr)) - (b.distancePts / Math.max(1, atr * 10));
+      return sb - sa;
+    });
+
+    const deduped = [];
+    const seenCk = new Set();
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      if (z.confirmed) {
+        const ck = `${z.role}|${z.confirmedIndex}`;
+        if (seenCk.has(ck)) continue;
+      }
+      const overlaps = deduped.some(k => k.role === z.role && Math.min(k.zoneHigh, z.zoneHigh) >= Math.max(k.zoneLow, z.zoneLow) - atr * 0.25);
+      if (overlaps) continue;
+      deduped.push(z);
+      if (z.confirmed) seenCk.add(`${z.role}|${z.confirmedIndex}`);
+      if (deduped.length >= 6) break;
+    }
+
+    const confirmedZones = deduped.filter(z => z.confirmed);
+    return {
+      timeframe: String(timeframe || '5m').toUpperCase(),
+      timeframeMode: profile.mode,
+      regime,
+      atr: Math.round(atr * 100) / 100,
+      zones: deduped,
+      confirmedZones,
+    };
+  }
+
+  function ensureReactionZonePulseLoop() {
+    const hasBlink = !!(
+      _reactionZoneEnabled &&
+      _currentLayoutView === 'single' &&
+      _cachedReactionZones &&
+      Array.isArray(_cachedReactionZones.confirmedZones) &&
+      _cachedReactionZones.confirmedZones.length > 0
+    );
+    if (!hasBlink) {
+      if (_rzAnimRafId) {
+        cancelAnimationFrame(_rzAnimRafId);
+        _rzAnimRafId = null;
+      }
+      return;
+    }
+    if (_rzAnimRafId) return;
+    const step = (ts) => {
+      if (!_reactionZoneEnabled || _currentLayoutView !== 'single' || !_cachedReactionZones || !_cachedReactionZones.confirmedZones || _cachedReactionZones.confirmedZones.length === 0) {
+        _rzAnimRafId = null;
+        return;
+      }
+      if ((ts - _rzLastFrameTs) >= 55) {
+        _rzLastFrameTs = ts;
+        renderCustomZones();
+      }
+      _rzAnimRafId = requestAnimationFrame(step);
+    };
+    _rzAnimRafId = requestAnimationFrame(step);
+  }
+
+  function updateReactionZonePill() {
+    const pill = document.getElementById('nc-reaction-zone-pill');
+    const txt = document.getElementById('nc-reaction-zone-text');
+    if (!pill || !txt) return;
+    if (!_reactionZoneEnabled) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = 'inline-flex';
+    const rz = _cachedReactionZones;
+    if (!rz || !rz.zones || rz.zones.length === 0) {
+      txt.innerText = '⭕ RZ: Scanning Levels...';
+      return;
+    }
+    if (rz.confirmedZones && rz.confirmedZones.length > 0) {
+      const top = rz.confirmedZones[0];
+      const isSup = top.role === 'SUPPORT';
+      pill.style.background = isSup ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.22)';
+      pill.style.border = `1px solid ${isSup ? '#10b981' : '#ef4444'}`;
+      txt.innerHTML = `<span style="color:${isSup ? '#6ee7b7' : '#fca5a5'};">⭕ RZ (${rz.regime} • ${rz.timeframe}): ${top.role} @ ${top.spotPrice.toFixed(1)} [${top.confirmedPattern} • ${top.triggerLabel}]</span>`;
+    } else {
+      pill.style.background = 'rgba(157, 23, 77, 0.35)';
+      pill.style.border = '1px solid rgba(244, 114, 182, 0.55)';
+      const sup = rz.zones.find(z => z.role === 'SUPPORT');
+      const res = rz.zones.find(z => z.role === 'RESISTANCE');
+      const supTxt = sup ? `Sup ${sup.zoneLow.toFixed(0)}-${sup.zoneHigh.toFixed(0)}` : 'Sup --';
+      const resTxt = res ? `Res ${res.zoneLow.toFixed(0)}-${res.zoneHigh.toFixed(0)}` : 'Res --';
+      txt.innerHTML = `<span style="color:#fbcfe8;">⭕ RZ (${rz.regime} • ${rz.timeframe}): ${supTxt} | ${resTxt}</span>`;
+    }
+  }
+
+  function toggleReactionZone(forceState) {
+    _reactionZoneEnabled = typeof forceState === 'boolean' ? forceState : !_reactionZoneEnabled;
+    const chk = document.getElementById('nc-toggle-reactionzone');
+    if (chk && chk.checked !== _reactionZoneEnabled) chk.checked = _reactionZoneEnabled;
+    const btn = document.getElementById('btn-toggle-reaction-zone');
+    const badge = document.getElementById('nc-rz-status-badge');
+    if (badge) {
+      badge.innerText = _reactionZoneEnabled ? 'ON' : 'OFF';
+      badge.style.background = _reactionZoneEnabled ? 'rgba(244, 114, 182, 0.25)' : 'rgba(148, 163, 184, 0.2)';
+      badge.style.color = _reactionZoneEnabled ? '#f472b6' : '#94a3b8';
+    }
+    if (btn) {
+      btn.style.background = _reactionZoneEnabled ? 'rgba(219, 39, 119, 0.35)' : 'var(--btn-muted-bg)';
+      btn.style.borderColor = _reactionZoneEnabled ? '#f472b6' : '#db2777';
+      btn.style.color = _reactionZoneEnabled ? '#fbcfe8' : 'var(--text-secondary)';
+    }
+    if (_reactionZoneEnabled && _cachedCandles && _cachedCandles.length > 0) {
+      _cachedReactionZones = calculateReactionZonesJS(_cachedCandles, _lwInterval, _lwSymbol);
+      fetchServerReactionZones();
+    }
+    updateReactionZonePill();
+    updateActiveIndicatorCount();
+    renderCustomZones();
+    updateVolumeMarkers();
+    refreshAllQuadPatternMarkers();
+    ensureReactionZonePulseLoop();
+    saveIndicatorPreferences();
+    autoSaveChartWorkspace();
+  }
+
   function resolveOptionChainSymbolForChart(sym) {
     const s = String(sym || '').toUpperCase().trim();
     if (!s) return null;
@@ -13241,6 +13860,110 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    // Adaptive Reaction Zones (Past/Potential Reversal Bands + Round Spot Zone + Blinking Confirmation)
+    if (_reactionZoneEnabled && _cachedCandles && _cachedCandles.length > 0 && _lwCandleSeries && _lwChart) {
+      const rzData = _cachedReactionZones || calculateReactionZonesJS(_cachedCandles, _lwInterval, _lwSymbol);
+      _cachedReactionZones = rzData;
+      if (rzData && Array.isArray(rzData.zones) && rzData.zones.length > 0) {
+        const nowMs = Date.now();
+        const blinkWave = 0.5 + 0.5 * Math.sin(nowMs / 185);
+        const sonarProg = (nowMs % 1150) / 1150;
+        const tsScale = _lwChart.timeScale();
+
+        rzData.zones.forEach((z) => {
+          const yTop = _lwCandleSeries.priceToCoordinate(z.zoneHigh);
+          const yBot = _lwCandleSeries.priceToCoordinate(z.zoneLow);
+          if (yTop === null || yBot === null) return;
+          const minY = Math.min(yTop, yBot);
+          const rawH = Math.abs(yBot - yTop);
+          const bandH = Math.max(8, rawH);
+          if (minY + bandH < -15 || minY > rect.height + 15) return;
+
+          const isSup = z.role === 'SUPPORT';
+          const isBlink = !!(z.confirmed && z.blinking);
+          const rgb = isSup ? '16, 185, 129' : '239, 68, 68';
+          const solidHex = isSup ? '#10b981' : '#ef4444';
+          const brightHex = isSup ? '#34d399' : '#fb7185';
+
+          ctx.save();
+          // Keep horizontal zone band static (no band blinking)
+          ctx.fillStyle = `rgba(${rgb}, 0.08)`;
+          ctx.fillRect(0, minY, chartWidth, bandH);
+
+          ctx.strokeStyle = `rgba(${rgb}, 0.45)`;
+          ctx.lineWidth = 1.0;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, minY);
+          ctx.lineTo(chartWidth, minY);
+          ctx.moveTo(0, minY + bandH);
+          ctx.lineTo(chartWidth, minY + bandH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Round Spot Zone — ONLY the round spot blinks when reaction is confirmed
+          let spotX = tsScale.timeToCoordinate(z.spotTime);
+          if (spotX === null || isNaN(spotX) || spotX < 24 || spotX > chartWidth - 20) {
+            spotX = Math.max(30, chartWidth - 36);
+          }
+          let spotY = _lwCandleSeries.priceToCoordinate(z.spotPrice);
+          if (spotY === null || isNaN(spotY)) {
+            spotY = minY + bandH * 0.5;
+          }
+          const spotR = Math.max(11, Math.min(20, Math.round(bandH * 0.55)));
+
+          if (isBlink) {
+            ctx.save();
+            ctx.shadowColor = brightHex;
+            ctx.shadowBlur = 14 * blinkWave;
+            ctx.beginPath();
+            ctx.arc(spotX, spotY, spotR, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${rgb}, ${(0.18 + 0.52 * blinkWave).toFixed(3)})`;
+            ctx.fill();
+            ctx.lineWidth = 1.8 + 1.8 * blinkWave;
+            ctx.strokeStyle = `rgba(${rgb}, ${(0.45 + 0.55 * blinkWave).toFixed(3)})`;
+            ctx.stroke();
+            ctx.restore();
+
+            const ringR = spotR + sonarProg * 16;
+            ctx.beginPath();
+            ctx.arc(spotX, spotY, ringR, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(${rgb}, ${((1 - sonarProg) * 0.80).toFixed(3)})`;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(spotX, spotY, spotR, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(${rgb}, 0.14)`;
+            ctx.fill();
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = solidHex;
+            ctx.stroke();
+          }
+
+          // Static compact zone label pill (no blinking on label)
+          const regTag = z.regime === 'SIDEWAYS' ? 'SIDEWAYS' : 'SWING';
+          const lbl = isBlink
+            ? `⭕ ${z.role} RZ: ${z.confirmedPattern} [${z.triggerLabel}]`
+            : `⭕ ${z.role} RZ (${regTag}) [${z.zoneLow.toFixed(1)}-${z.zoneHigh.toFixed(1)}]`;
+          ctx.font = 'bold 9px Inter, sans-serif';
+          const tw = ctx.measureText(lbl).width;
+          const lblX = Math.min(Math.max(10, chartWidth - tw - 18), Math.max(10, spotX - tw * 0.5));
+          const lblY = Math.max(16, Math.min(rect.height - 12, isSup ? (minY + bandH + 13) : (minY - 4)));
+
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          ctx.fillRect(lblX - 5, lblY - 11, tw + 10, 14);
+          ctx.strokeStyle = solidHex;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(lblX - 5, lblY - 11, tw + 10, 14);
+          ctx.fillStyle = brightHex;
+          ctx.fillText(lbl, lblX, lblY - 1);
+          ctx.restore();
+        });
+      }
+      ensureReactionZonePulseLoop();
+    }
+
     // Equivolume Clean "Little Fat" Candle Bodies (when in Volume Candles mode)
     if (_currentChartType === 'volumecandles' && _cachedCandles && _cachedCandles.length > 0 && _lwChart) {
       const threshInput = document.getElementById('nc-volcandle-thresh');
@@ -14104,6 +14827,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     // 2C. Multi-Timeframe Auto Trendline Drawing & Prediction
     applyAutoTrendlinesToMainChart(standardCandles);
+
+    // 2D. Adaptive Reaction Zones (Sideways + Swing + Pattern + Reversal Confirmation)
+    _cachedReactionZones = calculateReactionZonesJS(standardCandles, _lwInterval, _lwSymbol);
+    updateReactionZonePill();
+    ensureReactionZonePulseLoop();
+    if (_reactionZoneEnabled) fetchServerReactionZones();
 
     // 3. Supertrend (ST Point)
     const stData = calculateSupertrend(standardCandles, 10, 3);
@@ -16251,6 +16980,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     indicators.liquidityRadar = !!_liquidityRadarEnabled;
     indicators.pocEngine = !!_pocEngineEnabled;
     indicators.oiScale = !!_oiScaleBarEnabled;
+    indicators.reactionZone = !!_reactionZoneEnabled;
 
     const threshInput = document.getElementById('nc-volcandle-thresh');
     const volThresh = (threshInput && !isNaN(Number(threshInput.value)) && Number(threshInput.value) > 0)
@@ -16659,6 +17389,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (typeof ind.liquidityRadar === 'boolean') toggleLiquidityRadar(ind.liquidityRadar);
         if (typeof ind.pocEngine === 'boolean') togglePocEngine(ind.pocEngine);
         if (typeof ind.oiScale === 'boolean') toggleOiScaleBar(ind.oiScale);
+        if (typeof ind.reactionZone === 'boolean') toggleReactionZone(ind.reactionZone);
         saveIndicatorPreferences();
       }
 
@@ -17272,6 +18003,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             const qDowRes = calculateDowTheory(data.candles, intv, _dowPivotLen);
             qMerged = qMerged.concat(buildDowSwingMarkers(qDowRes.swings));
           }
+          if (_reactionZoneEnabled) {
+            const qRz = calculateReactionZonesJS(data.candles, intv, sym);
+            if (qRz && Array.isArray(qRz.confirmedZones)) {
+              qRz.confirmedZones.forEach(z => {
+                qMerged.push({
+                  time: z.spotTime,
+                  position: z.role === 'SUPPORT' ? 'belowBar' : 'aboveBar',
+                  color: z.role === 'SUPPORT' ? '#34d399' : '#fb7185',
+                  shape: 'circle',
+                  text: `⭕ RZ BLINK: ${z.confirmedPattern} [${z.triggerLabel}]`,
+                });
+              });
+            }
+          }
           qMerged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
           cSeries.setMarkers(qMerged);
         } catch (mErr) {
@@ -17466,6 +18211,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (_dowEnabled) {
         const qDowRes = calculateDowTheory(candles, _quadIntervals[i], _dowPivotLen);
         qMerged = qMerged.concat(buildDowSwingMarkers(qDowRes.swings));
+      }
+      if (_reactionZoneEnabled) {
+        const qRz = calculateReactionZonesJS(candles, _quadIntervals[i], _quadSymbols[i]);
+        if (qRz && Array.isArray(qRz.confirmedZones)) {
+          qRz.confirmedZones.forEach(z => {
+            qMerged.push({
+              time: z.spotTime,
+              position: z.role === 'SUPPORT' ? 'belowBar' : 'aboveBar',
+              color: z.role === 'SUPPORT' ? '#34d399' : '#fb7185',
+              shape: 'circle',
+              text: `⭕ RZ BLINK: ${z.confirmedPattern} [${z.triggerLabel}]`,
+            });
+          });
+        }
       }
       qMerged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
       cSeries.setMarkers(qMerged);
@@ -21266,6 +22025,53 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     "patterns": matches,
                     "catalog": PATTERN_CATALOG,
                 }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/reaction_zones":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                candles = data.get("candles") or []
+                sym = str(data.get("symbol", "NIFTY_FUT")).upper().strip()
+                timeframe = str(data.get("timeframe", "5m")).strip()
+                structural_levels = data.get("structural_levels") or []
+                max_zones = int(data.get("max_zones", 6))
+
+                htf_candles = None
+                ltf_candles = None
+                try:
+                    from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+                    dfs = get_dhan_futures_service()
+                    if dfs.is_configured:
+                        dhan_sym = "NIFTY" if sym in ("GIFT", "GIFTNIFTY", "GIFT NIFTY", "GIFT_NIFTY") else sym
+                        if timeframe.lower() != "1d":
+                            d1_res = dfs.fetch_dhan_candles(dhan_sym, interval="1d", range_str="2y")
+                            htf_candles = (d1_res or {}).get("candles")
+                        if timeframe.lower() not in ("1m", "2m", "3m", "5m"):
+                            m5_res = dfs.fetch_dhan_candles(dhan_sym, interval="5m", range_str="5d")
+                            ltf_candles = (m5_res or {}).get("candles")
+                except Exception:
+                    pass
+
+                from nifty_trader.features.reaction_zones import detect_reaction_zones
+                result = detect_reaction_zones(
+                    candles,
+                    timeframe=timeframe,
+                    structural_levels=structural_levels,
+                    max_zones=max_zones,
+                    htf_candles=htf_candles,
+                    ltf_candles=ltf_candles,
+                    ltf_timeframe="5m",
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "symbol": sym, **result}).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")
