@@ -27,7 +27,14 @@ def test_dashboard_data_aggregator():
     assert "failed_hypotheses" in research
 
 
-def test_dashboard_server_endpoints():
+def test_dashboard_server_endpoints(tmp_path):
+    from nifty_trader.features.liquidity_prediction_monitor import LiquidityPredictionMonitor
+    from nifty_trader.features.liquidity_self_improver import LiquiditySelfImprover
+    prev_mon = DashboardHTTPRequestHandler.prediction_monitor
+    prev_si = DashboardHTTPRequestHandler.self_improver
+    test_mon = LiquidityPredictionMonitor(tmp_path / "test_liq_pred.db")
+    DashboardHTTPRequestHandler.prediction_monitor = test_mon
+    DashboardHTTPRequestHandler.self_improver = LiquiditySelfImprover(test_mon, tmp_path / "test_calib.json")
     # Start server in background thread on non-standard port
     server = run_dashboard_server(host="127.0.0.1", port=8899, open_browser=False, block=False)
     try:
@@ -325,6 +332,80 @@ def test_dashboard_server_endpoints():
             assert rz_res["status"] == "ok"
             assert any(z["blinking"] and z["confirmed_pattern"] == "Evening Star" for z in rz_res["confirmed_zones"])
 
+        # 12C. Test Predictive Liquidity Radar POST endpoint
+        url_lr = "http://127.0.0.1:8899/api/chart/liquidity_radar"
+        lr_body = json.dumps({
+            "symbol": "NIFTY_FUT",
+            "timeframe": "5m",
+            "candles": [
+                {"time": 1700000000 + i * 300, "open": o, "high": h, "low": l, "close": c, "volume": 15000}
+                for i, (o, h, l, c) in enumerate([
+                    (25850, 25885, 25840, 25880),
+                    (25880, 25920, 25860, 25910),
+                    (25910, 25960, 25905, 25955),
+                    (25955, 26000, 25950, 25985),
+                    (25985, 25990, 25930, 25935),
+                    (25935, 25940, 25870, 25880),
+                    (25880, 25885, 25802, 25820),
+                    (25820, 25890, 25818, 25885),
+                    (25885, 25955, 25880, 25950),
+                    (25950, 26004, 25945, 25980),
+                    (25980, 25982, 25920, 25925),
+                    (25925, 25930, 25860, 25870),
+                    (25870, 25875, 25799, 25825),
+                    (25825, 25890, 25820, 25880),
+                    (25880, 25915, 25870, 25900),
+                    (25900, 25902, 25845, 25850),
+                    (25850, 25855, 25818, 25822),
+                    (25822, 25838, 25785, 25835),
+                ])
+            ],
+        }).encode("utf-8")
+        req_lr = urllib.request.Request(
+            url_lr,
+            data=lr_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_lr, timeout=8.0) as res:
+            assert res.status == 200
+            lr_res = json.loads(res.read().decode("utf-8"))
+            assert lr_res["status"] == "ok"
+            assert lr_res["nearest_bsl"] is not None
+            assert lr_res["latest_signal"] is not None
+            assert lr_res["latest_signal"]["signal"] == "BUY"
+            assert "prediction" in lr_res
+            assert lr_res["prediction"]["up_bsl_prob"] + lr_res["prediction"]["down_ssl_prob"] == 100
+            assert lr_res["prediction"]["up_bsl_prob"] > 50
+            assert "accuracy_summary" in lr_res
+
+        # 12D. Test Liquidity Radar Accuracy GET & POST endpoints
+        with urllib.request.urlopen("http://127.0.0.1:8899/api/chart/liquidity_radar/accuracy?days=3650", timeout=5.0) as res:
+            assert res.status == 200
+            acc_res = json.loads(res.read().decode("utf-8"))
+            assert acc_res["status"] == "ok"
+            assert acc_res["overall"]["total"] >= 1
+            assert "by_date" in acc_res
+
+        req_audit = urllib.request.Request(
+            "http://127.0.0.1:8899/api/chart/liquidity_radar/accuracy",
+            data=json.dumps({"action": "clear"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_audit, timeout=5.0) as res:
+            assert res.status == 200
+            clr_res = json.loads(res.read().decode("utf-8"))
+            assert clr_res["status"] == "ok"
+            assert clr_res["report"]["overall"]["total"] == 0
+
+        # 12E. Test Self-Improve GET & POST endpoints
+        with urllib.request.urlopen("http://127.0.0.1:8899/api/chart/liquidity_radar/self_improve", timeout=5.0) as res:
+            assert res.status == 200
+            si_st = json.loads(res.read().decode("utf-8"))
+            assert si_st["status"] == "ok"
+            assert si_st["target_goal_pct"] == 80.0
+
         # 13. Test Multi-Timeframe CPR & S/R Levels GET & POST endpoints
         url_cpr = "http://127.0.0.1:8899/api/chart/cpr"
         with urllib.request.urlopen(urllib.request.Request(url_cpr), timeout=5.0) as res:
@@ -481,6 +562,9 @@ def test_dashboard_server_endpoints():
                 assert len(st_res["candles"]) > 0
                 assert st_res["option_meta"]["ltp"] > 0
     finally:
+        DashboardHTTPRequestHandler.self_improver.stop_post_market_scheduler()
+        DashboardHTTPRequestHandler.prediction_monitor = prev_mon
+        DashboardHTTPRequestHandler.self_improver = prev_si
         server.shutdown()
         server.server_close()
 

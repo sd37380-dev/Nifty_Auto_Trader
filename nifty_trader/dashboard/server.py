@@ -2899,6 +2899,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <span>🎯 Liquidity Radar</span>
           <span id="nc-liq-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
+        <button type="button" class="btn" id="btn-toggle-liq-accuracy-panel" onclick="toggleLiqAccuracyPanel()" style="background: #1e293b; color: #fde68a; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #a855f7; cursor: pointer;" title="Open Daily Liquidity Draw Prediction Monitor &amp; Accuracy Log">
+          🔮 Accuracy Log (<span id="nc-liq-acc-badge">--%</span>) ▼
+        </button>
         <button type="button" class="btn" id="btn-toggle-reaction-zone" onclick="toggleReactionZone()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #db2777; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Auto Reaction Zone (Timeframe-Adaptive Round Spot Zones + Blink on Single/Multi Candle Confirmation)">
           <span>⭕ Reaction Zone</span>
           <span id="nc-rz-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
@@ -3334,6 +3337,71 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
       <div id="tl-panel-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 6px; font-size: 0.72rem;">
         <span style="color: var(--text-secondary); font-style: italic;">Waiting for candles...</span>
+      </div>
+    </div>
+
+    <!-- Collapsible Liquidity Prediction Monitoring & Daily Accuracy Log Panel -->
+    <div id="chart-liq-accuracy-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.97); padding: 12px; border-radius: 6px; border: 1px solid #a855f7; box-shadow: 0 4px 20px rgba(168, 85, 247, 0.22);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.86rem; font-weight: 800; color: #fde68a;">🔮 Liquidity Draw Prediction Monitor &amp; Daily Accuracy Log</span>
+          <span class="badge badge-green" id="liq-acc-today-badge" style="font-size: 0.68rem;">TODAY: --%</span>
+          <span class="badge badge-blue" id="liq-acc-overall-badge" style="font-size: 0.68rem;">OVERALL: --%</span>
+          <span class="badge badge-yellow" id="liq-acc-brier-badge" style="font-size: 0.68rem;">BRIER: --</span>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
+          <select id="liq-acc-scope-select" onchange="fetchLiqAccuracyReport()" style="background: var(--bg-surface); color: #e2e8f0; border: 1px solid #475569; border-radius: 4px; padding: 3px 6px; font-size: 0.72rem;">
+            <option value="all">All Symbols &amp; TFs</option>
+            <option value="current">Current Chart Only</option>
+          </select>
+          <button type="button" onclick="fetchLiqAccuracyReport()" class="btn" style="background: #1e293b; color: #38bdf8; border: 1px solid #0284c7; padding: 3px 8px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; cursor: pointer;">🔄 Refresh</button>
+          <button type="button" id="btn-liq-walk-audit" onclick="runLiqWalkForwardAudit()" class="btn" style="background: rgba(168, 85, 247, 0.28); color: #e9d5ff; border: 1px solid #a855f7; padding: 3px 8px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Run out-of-sample walk-forward audit on loaded chart candles to compute verified accuracy">⚡ Walk-Forward Audit Chart</button>
+          <button type="button" onclick="clearLiqAccuracyLogs()" class="btn" style="background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid #ef4444; padding: 3px 8px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; cursor: pointer;">🗑️ Clear</button>
+          <button type="button" onclick="toggleLiqAccuracyPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+
+      <div id="liq-acc-kpis" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; font-size: 0.72rem; margin-bottom: 10px;"></div>
+
+      <!-- 80% Goal Progress & Post-Market Self-Improvement Auto System -->
+      <div id="liq-self-improve-box" style="background: rgba(88, 28, 135, 0.22); border: 1px solid rgba(192, 132, 252, 0.45); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span style="font-size: 0.76rem; font-weight: 800; color: #f0abfc;">🧠 Auto Self-Improvement Engine</span>
+            <span class="badge badge-yellow" id="liq-si-goal-badge" style="font-size: 0.66rem;">GOAL: 80.0%</span>
+            <span class="badge badge-blue" id="liq-si-sched-badge" style="font-size: 0.66rem;">AUTO: 15:35 IST Post-Market</span>
+            <span class="badge badge-green" id="liq-si-ver-badge" style="font-size: 0.66rem;">v1</span>
+          </div>
+          <button type="button" id="btn-liq-self-improve" onclick="runLiqSelfImprovement()" class="btn" style="background: linear-gradient(135deg, #7e22ce, #c026d3); color: #ffffff; border: 1px solid #e879f9; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Run post-market accuracy evaluation + out-of-sample walk-forward calibration right now">
+            🧠 Run Self-Improve Now
+          </button>
+        </div>
+        <div style="width: 100%; height: 7px; background: rgba(15, 23, 42, 0.85); border-radius: 4px; overflow: hidden; margin-bottom: 6px;">
+          <div id="liq-si-progress-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #f59e0b, #10b981); transition: width 0.35s ease;"></div>
+        </div>
+        <div id="liq-si-status-text" style="font-size: 0.69rem; color: #e2e8f0;">Checking post-market calibration status...</div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; margin-bottom: 10px;">
+        <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 8px; overflow-x: auto;">
+          <div style="font-size: 0.72rem; font-weight: 800; color: #34d399; margin-bottom: 6px;">📅 Daily Accuracy Summary</div>
+          <table style="width:100%; border-collapse:collapse; font-size:0.70rem;">
+            <thead><tr style="color:#94a3b8; border-bottom:1px solid rgba(255,255,255,0.10); text-align:left;"><th style="padding:4px;">Date (IST)</th><th style="padding:4px;">Total</th><th style="padding:4px;">Hits</th><th style="padding:4px;">Miss</th><th style="padding:4px;">Pend</th><th style="padding:4px;">Accuracy</th><th style="padding:4px;">Net Pts</th></tr></thead>
+            <tbody id="liq-acc-daily-tbody"><tr><td colspan="7" style="padding:6px; color:#94a3b8;">Loading daily summary...</td></tr></tbody>
+          </table>
+        </div>
+        <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 8px; overflow-x: auto;">
+          <div style="font-size: 0.72rem; font-weight: 800; color: #c084fc; margin-bottom: 6px;">📊 Regime &amp; Probability Calibration</div>
+          <div id="liq-acc-breakdown-box" style="font-size: 0.71rem; color: #cbd5e1;">Loading breakdown...</div>
+        </div>
+      </div>
+
+      <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 8px; max-height: 240px; overflow: auto;">
+        <div style="font-size: 0.72rem; font-weight: 800; color: #fde68a; margin-bottom: 6px;">📝 Recent Liquidity Prediction Log (Chronologically Audited)</div>
+        <table style="width:100%; border-collapse:collapse; font-size:0.69rem;">
+          <thead><tr style="color:#94a3b8; border-bottom:1px solid rgba(255,255,255,0.10); text-align:left;"><th style="padding:4px;">Time (IST)</th><th style="padding:4px;">Sym/TF</th><th style="padding:4px;">Market Status</th><th style="padding:4px;">Tested Pool</th><th style="padding:4px;">Prediction</th><th style="padding:4px;">Entry</th><th style="padding:4px;">Inv</th><th style="padding:4px;">Outcome</th><th style="padding:4px;">Pts</th></tr></thead>
+          <tbody id="liq-acc-recent-tbody"><tr><td colspan="9" style="padding:6px; color:#94a3b8;">No logged predictions yet. Turn on 🎯 Liquidity Radar or click Walk-Forward Audit Chart.</td></tr></tbody>
+        </table>
       </div>
     </div>
 
@@ -7997,6 +8065,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _candlePatternMatches = [];
   let _candlePatternByTime = new Map();
   let _cachedLiquidityMatrix = null;
+  let _cachedLiquidityRadar = null;
+  let _liqRadarFetchSeq = 0;
   let _cachedVolumeProfile = null;
   let _reactionZoneEnabled = false;
   let _cachedReactionZones = null;
@@ -8429,108 +8499,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }
       }
 
-      // 3. Institutional Liquidity Hunt & Trap Detection
-      if (_liquidityRadarEnabled) {
-        const liq = _cachedLiquidityMatrix || calculateLiquidityMatrix(candles);
-        if (liq) {
-          // Trap 1: 5-Min Flash Shakeout in Rally (Dips below EMA 20, absorbs and reclaims with long lower wick)
-          if (isBullTrend && c.low < curEma && c.close >= curEma && (lowerWick / spread >= 0.38)) {
-            if (lastSignalType !== 'SHAKEOUT' || (i - lastSignalIdx) >= 3) {
-              markers.push({
-                time: c.time,
-                position: 'belowBar',
-                color: '#a855f7',
-                shape: 'circle',
-                text: '⚡ SHAKEOUT ABSORB'
-              });
-              lastSignalIdx = i;
-              lastSignalType = 'SHAKEOUT';
-              continue;
-            }
-          }
-
-          // Trap 2: Multi-Timeframe 2D-High Trap / UTAD (Touches or sweeps 2D-High and rejects sharply)
-          if (c.high >= liq.twoDayHigh - 8 && c.close < liq.twoDayHigh && (c.close < c.open || upperWick / spread >= 0.35)) {
-            if (lastSignalType !== '2D_HIGH_TRAP' || (i - lastSignalIdx) >= 3) {
-              markers.push({
-                time: c.time,
-                position: 'aboveBar',
-                color: '#f43f5e',
-                shape: 'arrowDown',
-                text: '🚨 2D-HIGH REJECT (BUY PE)'
-              });
-              lastSignalIdx = i;
-              lastSignalType = '2D_HIGH_TRAP';
-              continue;
-            }
-          }
-
-          // Trap 3: Morning Gap-Down / PDL Liquidity Sweep & Reclaim (Wyckoff Spring)
-          if (c.low < liq.pdl && c.close >= liq.pdl && (c.close >= c.open || lowerWick / spread >= 0.35)) {
-            if (lastSignalType !== 'SWEEP_PDL' || (i - lastSignalIdx) >= 3) {
-              markers.push({
-                time: c.time,
-                position: 'belowBar',
-                color: '#10b981',
-                shape: 'arrowUp',
-                text: '🎯 SWEEP PDL (BUY CE)'
-              });
-              lastSignalIdx = i;
-              lastSignalType = 'SWEEP_PDL';
-              continue;
-            }
-          }
-
-          // Trap 3b: PDH Liquidity Sweep & Rejection (UTAD)
-          if (c.high > liq.pdh && c.close <= liq.pdh && (c.close <= c.open || upperWick / spread >= 0.35)) {
-            if (lastSignalType !== 'SWEEP_PDH' || (i - lastSignalIdx) >= 3) {
-              markers.push({
-                time: c.time,
-                position: 'aboveBar',
-                color: '#ef4444',
-                shape: 'arrowDown',
-                text: '🎯 SWEEP PDH (BUY PE)'
-              });
-              lastSignalIdx = i;
-              lastSignalType = 'SWEEP_PDH';
-              continue;
-            }
-          }
-
-          // Trap 4: Big Candle Wick 50% Equilibrium Retest
-          if (liq.wick50 && Math.abs(getUnixSec(c.time) - getUnixSec(liq.wick50.time)) > 300) {
-            if (liq.wick50.type === 'LOWER' && Math.abs(c.low - liq.wick50.price) <= 8 && c.close >= liq.wick50.price && c.close > c.open) {
-              if (lastSignalType !== 'WICK_RETEST' || (i - lastSignalIdx) >= 4) {
-                markers.push({
-                  time: c.time,
-                  position: 'belowBar',
-                  color: '#c084fc',
-                  shape: 'circle',
-                  text: '🎯 50% WICK BOUNCE'
-                });
-                lastSignalIdx = i;
-                lastSignalType = 'WICK_RETEST';
-                continue;
-              }
-            } else if (liq.wick50.type === 'UPPER' && Math.abs(c.high - liq.wick50.price) <= 8 && c.close <= liq.wick50.price && c.close < c.open) {
-              if (lastSignalType !== 'WICK_RETEST' || (i - lastSignalIdx) >= 4) {
-                markers.push({
-                  time: c.time,
-                  position: 'aboveBar',
-                  color: '#f43f5e',
-                  shape: 'circle',
-                  text: '🎯 50% WICK REJECT'
-                });
-                lastSignalIdx = i;
-                lastSignalType = 'WICK_RETEST';
-                continue;
-              }
-            }
-          }
-        }
-      }
-
-      // 4. Auto Volume Profile & Fair Value Setups (80% Value Area Rule & vPOC Magnet)
+    // 3. Predictive Institutional Liquidity Radar Signals handled below after bar loop
+    // 4. Auto Volume Profile & Fair Value Setups (80% Value Area Rule & vPOC Magnet)
       if (_pocEngineEnabled) {
         const vp = _cachedVolumeProfile || calculateVolumeProfile(candles);
         if (vp) {
@@ -8584,6 +8554,51 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }
       }
     }
+
+    // 3. Predictive Institutional Liquidity Radar Signals (High-Conviction Zone Sweeps + 1/2/3-Candle Patterns)
+    if (_liquidityRadarEnabled) {
+      const lrData = _cachedLiquidityRadar;
+      if (lrData && Array.isArray(lrData.signals)) {
+        const seenLrBars = new Set();
+        lrData.signals.forEach(sig => {
+          const tKey = `${sig.signal}|${getUnixSec(sig.time)}`;
+          if (seenLrBars.has(tKey)) return;
+          seenLrBars.add(tKey);
+          const isBuy = sig.signal === 'BUY';
+          const tgtStr = sig.target_price ? ` → Tgt ${Math.round(sig.target_price)}` : '';
+          markers.push({
+            time: sig.time,
+            position: isBuy ? 'belowBar' : 'aboveBar',
+            color: isBuy ? '#10b981' : '#ef4444',
+            shape: isBuy ? 'arrowUp' : 'arrowDown',
+            text: `${isBuy ? '🟢 BUY' : '🔴 SELL'} (${sig.pattern_name} @ ${sig.zone_kind}${tgtStr})`
+          });
+        });
+      } else {
+        // Immediate local fallback while server radar hydrates
+        const liq = _cachedLiquidityMatrix || calculateLiquidityMatrix(candles);
+        if (liq) {
+          for (let i = 0; i < candles.length; i++) {
+            const c = candles[i];
+            const spread = Math.abs(c.high - c.low) || 0.01;
+            const upperWick = c.high - Math.max(c.open, c.close);
+            const lowerWick = Math.min(c.open, c.close) - c.low;
+            if (c.low < liq.pdl && c.close >= liq.pdl && (c.close >= c.open || lowerWick / spread >= 0.35)) {
+              if (lastSignalType !== 'SWEEP_PDL' || (i - lastSignalIdx) >= 3) {
+                markers.push({ time: c.time, position: 'belowBar', color: '#10b981', shape: 'arrowUp', text: '🟢 BUY (SWEEP PDL)' });
+                lastSignalIdx = i; lastSignalType = 'SWEEP_PDL';
+              }
+            } else if (c.high > liq.pdh && c.close <= liq.pdh && (c.close <= c.open || upperWick / spread >= 0.35)) {
+              if (lastSignalType !== 'SWEEP_PDH' || (i - lastSignalIdx) >= 3) {
+                markers.push({ time: c.time, position: 'aboveBar', color: '#ef4444', shape: 'arrowDown', text: '🔴 SELL (SWEEP PDH)' });
+                lastSignalIdx = i; lastSignalType = 'SWEEP_PDH';
+              }
+            }
+          }
+        }
+      }
+    }
+
     return markers;
   }
 
@@ -10246,45 +10261,52 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
-    // Update Institutional Liquidity Radar Pill if active
+    // Update Institutional Liquidity Radar Pill (Predictive Forward Pools + 1/2/3-Candle BUY/SELL Signals)
     const liqPill = document.getElementById('nc-liq-radar-pill');
     const liqText = document.getElementById('nc-liq-radar-text');
     if (liqPill && liqText) {
       if (_liquidityRadarEnabled && _cachedCandles && _cachedCandles.length > 0 && c !== undefined) {
         liqPill.style.display = 'inline-flex';
-        const liq = _cachedLiquidityMatrix || calculateLiquidityMatrix(_cachedCandles);
-        if (liq) {
-          const curPrice = Number(c) || 0;
-          const dist2DHigh = liq.twoDayHigh - curPrice;
-          const dist2DLow = curPrice - liq.twoDayLow;
-          const distPDH = Math.abs(curPrice - liq.pdh);
-          const distPDL = Math.abs(curPrice - liq.pdl);
-
-          if (dist2DHigh >= -5 && dist2DHigh <= 25) {
-            liqPill.style.background = 'rgba(239, 68, 68, 0.35)';
+        const lr = _cachedLiquidityRadar;
+        const curPrice = Number(c) || 0;
+        if (lr && Array.isArray(lr.zones)) {
+          const latestSig = lr.latest_signal;
+          const nBsl = lr.nearest_bsl;
+          const nSsl = lr.nearest_ssl;
+          const pred = lr.prediction;
+          const bslShort = nBsl ? `BSL [${Math.round(nBsl.zone_low)}-${Math.round(nBsl.zone_high)}] (${nBsl.distance_pts >= 0 ? '+' : ''}${Math.round(nBsl.distance_pts)}p)` : 'BSL --';
+          const sslShort = nSsl ? `SSL [${Math.round(nSsl.zone_low)}-${Math.round(nSsl.zone_high)}] (${Math.round(nSsl.distance_pts)}p)` : 'SSL --';
+          let predSnippet = '';
+          if (pred && pred.primary_target) {
+            const pArrow = pred.primary_target.side === 'BSL' ? '↑' : '↓';
+            const ptz = pred.primary_target;
+            predSnippet = `<span style="color:#fde68a;margin-left:6px;">| 🔮 Next ${pred.primary_prob}% ${pArrow} ${ptz.side} [${Math.round(ptz.zone_low)}-${Math.round(ptz.zone_high)}] (${pred.market_status})</span>`;
+          }
+          const isRecentSig = latestSig && (_cachedCandles.length - 1 - Number(latestSig.index || 0)) <= 3;
+          if (isRecentSig) {
+            const isBuy = latestSig.signal === 'BUY';
+            const tgtLbl = latestSig.target_price ? ` • Tgt ${Math.round(latestSig.target_price)}` : '';
+            liqPill.style.background = isBuy ? 'rgba(16, 185, 129, 0.28)' : 'rgba(239, 68, 68, 0.28)';
+            liqPill.style.border = `1px solid ${isBuy ? '#10b981' : '#ef4444'}`;
+            liqText.innerHTML = `${isBuy ? '🟢' : '🔴'} <span style="color:${isBuy ? '#6ee7b7' : '#fca5a5'};">${latestSig.signal} [${latestSig.confidence || 'HIGH'}] (${latestSig.pattern_name}${tgtLbl} • SL ${latestSig.stop_loss})</span>${predSnippet || ` <span style="color:#e9d5ff;margin-left:6px;">| 🎯 ${bslShort} • ${sslShort}</span>`}`;
+          } else if (nBsl && nBsl.approaching) {
+            liqPill.style.background = 'rgba(239, 68, 68, 0.28)';
             liqPill.style.border = '1px solid #ef4444';
-            liqText.innerHTML = `🚨 <span style="color:#fca5a5;">CE DANGER ZONE</span>: Within ${Math.round(dist2DHigh)} pts of 2D-High (${liq.twoDayHigh})! Beware UTAD Trap`;
-          } else if (dist2DLow >= -5 && dist2DLow <= 25) {
-            liqPill.style.background = 'rgba(16, 185, 129, 0.35)';
+            liqText.innerHTML = `🚨 <span style="color:#fca5a5;">IN/NEAR BSL ZONE</span>: [${nBsl.zone_low}-${nBsl.zone_high}] (${nBsl.distance_pts >= 0 ? '+' : ''}${Math.round(nBsl.distance_pts)}p)${predSnippet || ` <span style="color:#cbd5e1;margin-left:4px;">| ${sslShort}</span>`}`;
+          } else if (nSsl && nSsl.approaching) {
+            liqPill.style.background = 'rgba(16, 185, 129, 0.28)';
             liqPill.style.border = '1px solid #10b981';
-            liqText.innerHTML = `🛡️ <span style="color:#6ee7b7;">PE DANGER ZONE</span>: Within ${Math.round(dist2DLow)} pts of 2D-Low (${liq.twoDayLow})! Beware Spring Trap`;
-          } else if (distPDL <= 15) {
-            liqPill.style.background = 'rgba(14, 165, 233, 0.3)';
-            liqPill.style.border = '1px solid #38bdf8';
-            liqText.innerHTML = `🎯 <span style="color:#7dd3fc;">PDL SWEEP WATCH</span>: Testing PDL (${liq.pdl})`;
-          } else if (distPDH <= 15) {
-            liqPill.style.background = 'rgba(245, 158, 11, 0.3)';
-            liqPill.style.border = '1px solid #f59e0b';
-            liqText.innerHTML = `🎯 <span style="color:#fde047;">PDH SWEEP WATCH</span>: Testing PDH (${liq.pdh})`;
-          } else if (liq.wick50 && Math.abs(curPrice - liq.wick50.price) <= 15) {
-            liqPill.style.background = 'rgba(168, 85, 247, 0.3)';
-            liqPill.style.border = '1px solid #a855f7';
-            liqText.innerHTML = `🎯 <span style="color:#e9d5ff;">50% WICK RETEST</span>: Testing ${liq.wick50.type} Wick Equilibrium (${liq.wick50.price.toFixed(1)})`;
-          } else if (!liq.isGapFilled && curPrice >= liq.gapLow && curPrice <= liq.gapHigh) {
-            liqPill.style.background = 'rgba(245, 158, 11, 0.25)';
-            liqPill.style.border = '1px solid #f59e0b';
-            liqText.innerHTML = `📦 <span style="color:#fde047;">GAP FILL ZONE</span>: Inside Gap Box [${liq.gapLow} - ${liq.gapHigh}]`;
+            liqText.innerHTML = `🛡️ <span style="color:#6ee7b7;">IN/NEAR SSL ZONE</span>: [${nSsl.zone_low}-${nSsl.zone_high}] (${Math.round(nSsl.distance_pts)}p)${predSnippet || ` <span style="color:#cbd5e1;margin-left:4px;">| ${bslShort}</span>`}`;
           } else {
+            liqPill.style.background = 'rgba(88, 28, 135, 0.4)';
+            liqPill.style.border = '1px solid rgba(168, 85, 247, 0.45)';
+            liqText.innerHTML = pred && pred.primary_target
+              ? `🔮 <span style="color:#fde68a;">Draw (${lr.timeframe}): ${pred.up_bsl_prob}% ↑ BSL [${Math.round(pred.next_bsl_target.zone_low)}-${Math.round(pred.next_bsl_target.zone_high)}] | ${pred.down_ssl_prob}% ↓ SSL [${Math.round(pred.next_ssl_target.zone_low)}-${Math.round(pred.next_ssl_target.zone_high)}] • ${pred.market_status}</span>`
+              : `🎯 <span style="color:#e9d5ff;">Zones (${lr.timeframe}): ${bslShort} | ${sslShort}</span>`;
+          }
+        } else {
+          const liq = _cachedLiquidityMatrix || calculateLiquidityMatrix(_cachedCandles);
+          if (liq) {
             liqPill.style.background = 'rgba(88, 28, 135, 0.4)';
             liqPill.style.border = '1px solid rgba(168, 85, 247, 0.45)';
             liqText.innerHTML = `🎯 <span style="color:#e9d5ff;">Radar Active</span>: 2D-H ${liq.twoDayHigh} | PDH ${liq.pdh} | PDL ${liq.pdl} | 2D-L ${liq.twoDayLow}`;
@@ -12075,6 +12097,249 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  async function fetchServerLiquidityRadar() {
+    if (!_liquidityRadarEnabled || _isReplayActive || !_cachedCandles || _cachedCandles.length < 8) return;
+    const reqSeq = ++_liqRadarFetchSeq;
+    const sym = _lwSymbol || 'NIFTY_FUT';
+    const tf = _lwInterval || '5m';
+    let oiWalls = null;
+    try {
+      const oi = getChartOiStats(sym);
+      if (oi) oiWalls = { max_call_strike: oi.maxCallStrike, max_put_strike: oi.maxPutStrike };
+    } catch (e) {}
+    try {
+      const resp = await fetch('/api/chart/liquidity_radar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: sym,
+          timeframe: tf,
+          candles: _cachedCandles,
+          oi_walls: oiWalls,
+          max_zones: 8,
+        }),
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (reqSeq !== _liqRadarFetchSeq || !_liquidityRadarEnabled) return;
+      if (data && data.status === 'ok') {
+        _cachedLiquidityRadar = data;
+        if (data.accuracy_summary && data.accuracy_summary.overall) {
+          const ov = data.accuracy_summary.overall;
+          const b = document.getElementById('nc-liq-acc-badge');
+          if (b) b.innerText = ov.accuracy_pct !== null && ov.accuracy_pct !== undefined ? `${ov.accuracy_pct}%` : `${ov.total || 0} log`;
+        }
+        renderCustomZones();
+        updateVolumeMarkers();
+        if (_lastCandle) {
+          updateOhlcvDisplay(_lastCandle.open, _lastCandle.high, _lastCandle.low, _lastCandle.close, _lastCandle.volume);
+        }
+        const accPanel = document.getElementById('chart-liq-accuracy-panel');
+        if (accPanel && accPanel.style.display !== 'none') fetchLiqAccuracyReport();
+      }
+    } catch (e) {}
+  }
+
+  function toggleLiqAccuracyPanel(forceOpen) {
+    const panel = document.getElementById('chart-liq-accuracy-panel');
+    if (!panel) return;
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : (panel.style.display === 'none' || !panel.style.display);
+    panel.style.display = shouldOpen ? 'block' : 'none';
+    if (shouldOpen) {
+      fetchLiqAccuracyReport();
+      fetchLiqSelfImproveStatus();
+    }
+  }
+
+  async function fetchLiqSelfImproveStatus() {
+    try {
+      const resp = await fetch('/api/chart/liquidity_radar/self_improve');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.status === 'ok') renderLiqSelfImproveBox(data);
+    } catch (e) {}
+  }
+
+  async function runLiqSelfImprovement() {
+    const btn = document.getElementById('btn-liq-self-improve');
+    if (btn) { btn.disabled = true; btn.innerText = '🧠 Tuning OOS Weights...'; }
+    let oiWalls = null;
+    try {
+      const oi = getChartOiStats(_lwSymbol || 'NIFTY_FUT');
+      if (oi) oiWalls = { max_call_strike: oi.maxCallStrike, max_put_strike: oi.maxPutStrike };
+    } catch (e) {}
+    try {
+      const resp = await fetch('/api/chart/liquidity_radar/self_improve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: _lwSymbol || 'NIFTY_FUT',
+          timeframe: _lwInterval || '5m',
+          candles: _cachedCandles || [],
+          oi_walls: oiWalls,
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.accuracy_report) renderLiqAccuracyPanel({ status: 'ok', ...data.accuracy_report });
+        await fetchLiqSelfImproveStatus();
+        if (_liquidityRadarEnabled) fetchServerLiquidityRadar();
+      }
+    } catch (e) {
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerText = '🧠 Run Self-Improve Now'; }
+    }
+  }
+
+  function renderLiqSelfImproveBox(st) {
+    const goal = Number(st.target_goal_pct || 80);
+    const cur = st.current_accuracy_pct !== null && st.current_accuracy_pct !== undefined ? Number(st.current_accuracy_pct) : null;
+    const pctFill = cur !== null ? Math.min(100, Math.max(0, (cur / goal) * 100)) : 0;
+    const bar = document.getElementById('liq-si-progress-bar');
+    if (bar) bar.style.width = `${pctFill.toFixed(1)}%`;
+    const gBadge = document.getElementById('liq-si-goal-badge');
+    if (gBadge) {
+      const gapTxt = cur !== null ? (st.goal_achieved ? 'GOAL ACHIEVED!' : `Gap -${Math.max(0, goal - cur).toFixed(1)}%`) : 'Waiting data';
+      gBadge.innerText = `GOAL: ${goal}% • ${gapTxt}`;
+    }
+    const p = st.active_params || {};
+    const vBadge = document.getElementById('liq-si-ver-badge');
+    if (vBadge) vBadge.innerText = `Calib v${p.version || 1}`;
+    const sBadge = document.getElementById('liq-si-sched-badge');
+    if (sBadge) sBadge.innerText = st.scheduler_active ? `⏰ ${st.schedule_time_ist || '15:35 IST Auto'} (ON)` : '⏰ Post-Market Ready';
+    const txt = document.getElementById('liq-si-status-text');
+    if (txt) {
+      const lastHist = Array.isArray(st.history) && st.history.length > 0 ? st.history[st.history.length - 1] : null;
+      const diag = lastHist && Array.isArray(lastHist.diagnosis) ? lastHist.diagnosis[0] : 'Monitors daily post-market accuracy & optimizes parameters on held-out OOS bars.';
+      const valStr = lastHist && lastHist.val_after_pct !== null && lastHist.val_after_pct !== undefined ? `OOS Val: ${lastHist.val_after_pct}% (n=${lastHist.val_resolved || 0}) • ` : '';
+      txt.innerHTML = `${valStr}Params: Gate >= ${p.min_confidence_gate || 55}% | Inv ${p.inv_atr_buffer || 0.25}x ATR | TgtCap ${p.target_max_atr || 2.4}x ATR | EMA50-W ${p.htf_ema50_weight || 6}<br><span style="color:#cbd5e1;">${diag}</span>`;
+    }
+  }
+
+  async function fetchLiqAccuracyReport() {
+    const scopeSel = document.getElementById('liq-acc-scope-select');
+    const scope = scopeSel ? scopeSel.value : 'all';
+    const qs = scope === 'current'
+      ? `?symbol=${encodeURIComponent(_lwSymbol || 'NIFTY_FUT')}&tf=${encodeURIComponent(_lwInterval || '5m')}`
+      : '';
+    try {
+      const resp = await fetch(`/api/chart/liquidity_radar/accuracy${qs}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.status === 'ok') renderLiqAccuracyPanel(data);
+    } catch (e) {}
+  }
+
+  async function runLiqWalkForwardAudit() {
+    if (!_cachedCandles || _cachedCandles.length < 30) return;
+    const btn = document.getElementById('btn-liq-walk-audit');
+    if (btn) { btn.disabled = true; btn.innerText = '⏳ Auditing...'; }
+    let oiWalls = null;
+    try {
+      const oi = getChartOiStats(_lwSymbol || 'NIFTY_FUT');
+      if (oi) oiWalls = { max_call_strike: oi.maxCallStrike, max_put_strike: oi.maxPutStrike };
+    } catch (e) {}
+    try {
+      const resp = await fetch('/api/chart/liquidity_radar/accuracy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'audit',
+          symbol: _lwSymbol || 'NIFTY_FUT',
+          timeframe: _lwInterval || '5m',
+          candles: _cachedCandles,
+          oi_walls: oiWalls,
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.report) renderLiqAccuracyPanel({ status: 'ok', ...data.report });
+      }
+    } catch (e) {
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerText = '⚡ Walk-Forward Audit Chart'; }
+    }
+  }
+
+  async function clearLiqAccuracyLogs() {
+    try {
+      const resp = await fetch('/api/chart/liquidity_radar/accuracy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear' }),
+      });
+      if (resp.ok) fetchLiqAccuracyReport();
+    } catch (e) {}
+  }
+
+  function renderLiqAccuracyPanel(data) {
+    const ov = data.overall || {};
+    const td = data.today || {};
+    const bToolbar = document.getElementById('nc-liq-acc-badge');
+    if (bToolbar) bToolbar.innerText = (ov.accuracy_pct !== null && ov.accuracy_pct !== undefined) ? `${ov.accuracy_pct}%` : `${ov.total || 0} log`;
+    const bToday = document.getElementById('liq-acc-today-badge');
+    if (bToday) bToday.innerText = `TODAY (${data.today_date || '--'}): ${td.accuracy_pct !== null && td.accuracy_pct !== undefined ? td.accuracy_pct + '%' : '--%'} (${td.hits || 0}/${td.resolved || 0})`;
+    const bOv = document.getElementById('liq-acc-overall-badge');
+    if (bOv) bOv.innerText = `OVERALL: ${ov.accuracy_pct !== null && ov.accuracy_pct !== undefined ? ov.accuracy_pct + '%' : '--%'} (${ov.hits || 0}/${ov.resolved || 0})`;
+    const bBrier = document.getElementById('liq-acc-brier-badge');
+    if (bBrier) bBrier.innerText = `BRIER: ${ov.brier_score !== null && ov.brier_score !== undefined ? ov.brier_score : '--'}`;
+
+    const kpiBox = document.getElementById('liq-acc-kpis');
+    if (kpiBox) {
+      const accCol = (ov.accuracy_pct || 0) >= 60 ? '#34d399' : ((ov.accuracy_pct || 0) >= 45 ? '#fbbf24' : '#f87171');
+      const netCol = (ov.net_pts || 0) >= 0 ? '#34d399' : '#f87171';
+      kpiBox.innerHTML = [
+        { k: 'Logged Forecasts', v: ov.total || 0, c: '#e2e8f0' },
+        { k: 'Resolved (Hits / Miss)', v: `${ov.resolved || 0} (${ov.hits || 0} / ${ov.misses || 0})`, c: '#38bdf8' },
+        { k: 'Pending Live', v: ov.pending || 0, c: '#fde68a' },
+        { k: 'Overall Win Rate', v: ov.accuracy_pct !== null && ov.accuracy_pct !== undefined ? `${ov.accuracy_pct}%` : '--', c: accCol },
+        { k: 'Net Outcome Pts', v: `${(ov.net_pts || 0) >= 0 ? '+' : ''}${ov.net_pts || 0}`, c: netCol },
+        { k: 'Avg Max Favor (MFE)', v: `+${ov.avg_mfe_pts || 0} pts`, c: '#c084fc' },
+      ].map(item => `<div style="background:rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.08);border-radius:5px;padding:6px 8px;"><div style="font-size:0.64rem;color:#94a3b8;">${item.k}</div><div style="font-size:0.84rem;font-weight:800;color:${item.c};">${item.v}</div></div>`).join('');
+    }
+
+    const dailyTbody = document.getElementById('liq-acc-daily-tbody');
+    if (dailyTbody) {
+      const days = data.by_date || [];
+      dailyTbody.innerHTML = days.length === 0
+        ? '<tr><td colspan="7" style="padding:6px;color:#94a3b8;">No daily records yet.</td></tr>'
+        : days.map(d => {
+            const ac = d.accuracy_pct !== null && d.accuracy_pct !== undefined ? `${d.accuracy_pct}%` : '--';
+            const pc = (d.net_pts || 0) >= 0 ? '#34d399' : '#f87171';
+            return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);"><td style="padding:4px;font-weight:700;color:#e2e8f0;">${d.date}</td><td style="padding:4px;">${d.total}</td><td style="padding:4px;color:#34d399;">${d.hits}</td><td style="padding:4px;color:#f87171;">${d.misses}</td><td style="padding:4px;color:#fde68a;">${d.pending}</td><td style="padding:4px;font-weight:800;color:#38bdf8;">${ac}</td><td style="padding:4px;font-weight:700;color:${pc};">${d.net_pts >= 0 ? '+' : ''}${d.net_pts}</td></tr>`;
+          }).join('');
+    }
+
+    const brBox = document.getElementById('liq-acc-breakdown-box');
+    if (brBox) {
+      const regRows = Object.entries(data.by_market_status || {}).map(([st, s]) =>
+        `<span style="display:inline-block;background:rgba(148,163,184,0.12);border:1px solid rgba(148,163,184,0.25);border-radius:4px;padding:2px 6px;margin:2px;"><b>${st}</b>: ${s.accuracy_pct !== null ? s.accuracy_pct + '%' : '--'} (${s.hits}/${s.resolved})</span>`
+      ).join('');
+      const bktRows = (data.by_prob_bucket || []).map(b =>
+        `<span style="display:inline-block;background:rgba(168,85,247,0.14);border:1px solid rgba(168,85,247,0.3);border-radius:4px;padding:2px 6px;margin:2px;"><b>${b.bucket}</b>: ${b.accuracy_pct !== null ? b.accuracy_pct + '%' : '--'} (${b.hits}/${b.resolved})</span>`
+      ).join('');
+      const dirRows = Object.entries(data.by_direction || {}).map(([dr, s]) =>
+        `<span style="display:inline-block;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.28);border-radius:4px;padding:2px 6px;margin:2px;"><b>${dr}</b>: ${s.accuracy_pct !== null ? s.accuracy_pct + '%' : '--'} (${s.hits}/${s.resolved})</span>`
+      ).join('');
+      brBox.innerHTML = `<div style="margin-bottom:5px;"><span style="color:#94a3b8;">By Regime:</span><br>${regRows || '--'}</div><div style="margin-bottom:5px;"><span style="color:#94a3b8;">By Confidence Bucket:</span><br>${bktRows || '--'}</div><div><span style="color:#94a3b8;">By Draw Side:</span><br>${dirRows || '--'}</div>`;
+    }
+
+    const recTbody = document.getElementById('liq-acc-recent-tbody');
+    if (recTbody) {
+      const rows = data.recent_logs || [];
+      recTbody.innerHTML = rows.length === 0
+        ? '<tr><td colspan="9" style="padding:6px;color:#94a3b8;">No logged predictions yet.</td></tr>'
+        : rows.map(r => {
+            const stCol = (r.status === 'HIT' || r.status === 'EXPIRED_WIN') ? '#34d399' : ((r.status === 'INVALIDATED' || r.status === 'EXPIRED_MISS') ? '#f87171' : '#fde68a');
+            const stIcon = (r.status === 'HIT' || r.status === 'EXPIRED_WIN') ? '✅' : ((r.status === 'INVALIDATED' || r.status === 'EXPIRED_MISS') ? '❌' : '⏳');
+            const dirArrow = r.primary_direction === 'BSL' ? '↑ BSL' : '↓ SSL';
+            const pnlStr = r.pnl_pts !== null && r.pnl_pts !== undefined ? `${r.pnl_pts >= 0 ? '+' : ''}${r.pnl_pts}` : `MFE +${r.mfe_pts || 0}`;
+            const testedStr = r.tested_zone_low ? `[${Math.round(r.tested_zone_low)}-${Math.round(r.tested_zone_high)}]` : (r.test_outcome || '--');
+            return `<tr style="border-bottom:1px solid rgba(255,255,255,0.05);"><td style="padding:4px;white-space:nowrap;">${r.created_at_ist}</td><td style="padding:4px;">${r.symbol} ${r.timeframe}</td><td style="padding:4px;">${r.market_status}</td><td style="padding:4px;">${testedStr}</td><td style="padding:4px;font-weight:700;color:${r.primary_direction === 'BSL' ? '#6ee7b7' : '#fca5a5'};">${r.primary_prob}% ${dirArrow} [${Math.round(r.target_low)}-${Math.round(r.target_high)}]</td><td style="padding:4px;">${r.entry_price}</td><td style="padding:4px;">${r.invalidation_level}</td><td style="padding:4px;font-weight:800;color:${stCol};">${stIcon} ${r.status}</td><td style="padding:4px;font-weight:700;color:${stCol};">${pnlStr}</td></tr>`;
+          }).join('');
+    }
+  }
+
   function toggleLiquidityRadar(forceState) {
     _liquidityRadarEnabled = typeof forceState === 'boolean' ? forceState : !_liquidityRadarEnabled;
     const btn = document.getElementById('btn-toggle-liquidity-radar');
@@ -12093,6 +12358,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (pill) {
       pill.style.display = _liquidityRadarEnabled ? 'inline-flex' : 'none';
     }
+    if (_liquidityRadarEnabled) fetchServerLiquidityRadar();
     renderCustomZones();
     updateVolumeMarkers();
     if (_lastCandle) {
@@ -13257,23 +13523,43 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       ctx.fillText(labelText, 16, minY + 15);
     });
 
-    // Render Institutional Liquidity Matrix (PDH, PDL, PDC, 2D-High, 2D-Low, 50% Wick Midpoint, Gap Box & Danger Zones)
+    // Render Institutional Liquidity Zones & Matrix (Predictive Forward BSL/SSL Zones + Structural Reference Levels)
     if (_liquidityRadarEnabled && _cachedCandles && _cachedCandles.length > 0 && _lwCandleSeries) {
       const liq = _cachedLiquidityMatrix || calculateLiquidityMatrix(_cachedCandles);
-      if (liq) {
-        function drawLiqLine(price, label, strokeColor, dash, badgeBg) {
-          const y = _lwCandleSeries.priceToCoordinate(price);
-          if (y === null || y < -10 || y > rect.height + 10) return;
-          ctx.save();
-          ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = 1.3;
-          ctx.setLineDash(dash || [4, 4]);
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(chartWidth, y);
-          ctx.stroke();
-          ctx.setLineDash([]);
+      const lr = _cachedLiquidityRadar;
+      const hasPredZones = !!(lr && Array.isArray(lr.zones) && lr.zones.length > 0);
+      const tsScaleLiq = _lwChart ? _lwChart.timeScale() : null;
+      const firstBarSec = getUnixSec(_cachedCandles[0].time);
+      const safeLiqTop = 64; // Stay below top-left OHLCV + Radar alert pill
+      const safeLiqBot = Math.max(safeLiqTop + 40, rect.height - 24);
+      const placedLiqBadgeYs = [];
 
+      function pickNonOverlappingY(targetY) {
+        let y = Math.max(safeLiqTop, Math.min(safeLiqBot, targetY));
+        for (let step = 0; step < 8; step++) {
+          const hit = placedLiqBadgeYs.some(py => Math.abs(py - y) < 19);
+          if (!hit) break;
+          y = y + 19 <= safeLiqBot ? y + 19 : Math.max(safeLiqTop, y - 19);
+        }
+        placedLiqBadgeYs.push(y);
+        return y;
+      }
+
+      function drawLiqLine(price, label, strokeColor, dash, badgeBg, subtle) {
+        const y = _lwCandleSeries.priceToCoordinate(price);
+        if (y === null || y < -10 || y > rect.height + 10) return;
+        ctx.save();
+        ctx.strokeStyle = strokeColor;
+        ctx.globalAlpha = subtle ? 0.45 : 0.9;
+        ctx.lineWidth = subtle ? 1.0 : 1.3;
+        ctx.setLineDash(dash || [4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(chartWidth, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (!subtle) {
           ctx.font = 'bold 9.5px Inter, sans-serif';
           const tw = ctx.measureText(label).width;
           const badgeX = Math.max(10, chartWidth - tw - 16);
@@ -13284,66 +13570,316 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           ctx.strokeRect(badgeX, y - 8, tw + 12, 16);
           ctx.fillStyle = strokeColor;
           ctx.fillText(label, badgeX + 6, y + 4);
-          ctx.restore();
         }
+        ctx.restore();
+      }
 
-        function drawLiqZone(topPrice, bottomPrice, label, fillColor, strokeColor) {
-          const yTop = _lwCandleSeries.priceToCoordinate(topPrice);
-          const yBottom = _lwCandleSeries.priceToCoordinate(bottomPrice);
-          if (yTop === null || yBottom === null) return;
-          const minY = Math.min(yTop, yBottom);
-          const h = Math.abs(yBottom - yTop);
-          if (minY + h < 0 || minY > rect.height) return;
+      function drawLiqZone(topPrice, bottomPrice, label, fillColor, strokeColor) {
+        const yTop = _lwCandleSeries.priceToCoordinate(topPrice);
+        const yBottom = _lwCandleSeries.priceToCoordinate(bottomPrice);
+        if (yTop === null || yBottom === null) return;
+        const minY = Math.min(yTop, yBottom);
+        const h = Math.max(6, Math.abs(yBottom - yTop));
+        if (minY + h < 0 || minY > rect.height) return;
+
+        ctx.save();
+        ctx.fillStyle = fillColor;
+        ctx.fillRect(0, minY, chartWidth, h);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(0, minY);
+        ctx.lineTo(chartWidth, minY);
+        ctx.moveTo(0, minY + h);
+        ctx.lineTo(chartWidth, minY + h);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const badgeY = pickNonOverlappingY(minY + 10);
+        ctx.font = 'bold 9px Inter, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const bx = Math.max(10, chartWidth - tw - 18);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(bx, badgeY - 8, tw + 12, 16);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, badgeY - 8, tw + 12, 16);
+        ctx.fillStyle = strokeColor;
+        ctx.fillText(label, bx + 6, badgeY + 3);
+        ctx.restore();
+      }
+
+      // 0. Draw horizontal structural reference lines subtly underneath so BSL/SSL Liquidity Zones stay hero
+      if (liq) {
+        drawLiqLine(liq.twoDayHigh, `2D-H [${liq.twoDayHigh}]`, '#f43f5e', [6, 4], null, hasPredZones);
+        drawLiqLine(liq.twoDayLow, `2D-L [${liq.twoDayLow}]`, '#10b981', [6, 4], null, hasPredZones);
+        drawLiqLine(liq.pdh, `PDH [${liq.pdh}]`, '#f59e0b', [4, 3], null, hasPredZones);
+        drawLiqLine(liq.pdl, `PDL [${liq.pdl}]`, '#0ea5e9', [4, 3], null, hasPredZones);
+        drawLiqLine(liq.pdc, `PDC [${liq.pdc}]`, '#94a3b8', [2, 3], null, true);
+        if (liq.wick50) {
+          drawLiqLine(liq.wick50.price, `50% WICK [${liq.wick50.price.toFixed(1)}]`, '#c084fc', [3, 3], null, true);
+        }
+        if (!liq.isGapFilled && Math.abs(liq.gapHigh - liq.gapLow) >= 5 && !hasPredZones) {
+          drawLiqZone(liq.gapHigh, liq.gapLow, `📦 UNFILLED GAP [${liq.gapLow}-${liq.gapHigh}]`, 'rgba(245, 158, 11, 0.08)', 'rgba(245, 158, 11, 0.6)');
+        }
+      }
+
+      // 1. Predictive Forward Liquidity Zones (Anchored from formation candle forward to right edge + clear right-side ZONE badges)
+      if (hasPredZones) {
+        // Draw TESTED first (subtle), then AWAITING_PRICE and ACTIVE_TEST cleanly on top
+        const orderedZones = [...lr.zones].sort((a, b) => {
+          const rank = (s) => (s === 'TESTED' ? 0 : (s === 'AWAITING_PRICE' ? 1 : 2));
+          return rank(a.status) - rank(b.status);
+        });
+
+        let offscreenTopZone = null;
+        let offscreenBotZone = null;
+
+        orderedZones.forEach((z) => {
+          const yTop = _lwCandleSeries.priceToCoordinate(z.zone_high);
+          const yBot = _lwCandleSeries.priceToCoordinate(z.zone_low);
+          if (yTop === null || yBot === null) return;
+
+          const minY = Math.min(yTop, yBot);
+          const rawH = Math.abs(yBot - yTop);
+          const h = Math.max(8, rawH);
+          const isBsl = z.side === 'BSL';
+          const isTested = z.status === 'TESTED';
+          const isActive = z.status === 'ACTIVE_TEST';
+
+          if (minY + h < 0) {
+            if (!isTested && !offscreenTopZone) offscreenTopZone = z;
+            return;
+          }
+          if (minY > rect.height) {
+            if (!isTested && !offscreenBotZone) offscreenBotZone = z;
+            return;
+          }
+
+          // Compute origin X on timeline so box clearly starts where pool formed & projects forward to price axis
+          let startX = 0;
+          if (tsScaleLiq && z.created_time) {
+            const cx = tsScaleLiq.timeToCoordinate(z.created_time);
+            if (cx !== null && !isNaN(cx)) {
+              startX = Math.max(0, Math.min(chartWidth - 95, cx));
+            } else {
+              const cSec = getUnixSec(z.created_time);
+              if (firstBarSec && cSec > firstBarSec) startX = Math.max(0, chartWidth - 180);
+              else startX = 0;
+            }
+          }
+          const boxW = Math.max(40, chartWidth - startX);
+
+          const rgb = isBsl ? '244, 63, 94' : '16, 185, 129';
+          const fillAlpha = isActive ? 0.26 : (isTested ? 0.06 : 0.19);
+          const borderAlpha = isActive ? 0.96 : (isTested ? 0.35 : 0.85);
+          const textHex = isBsl ? (isTested ? '#fda4af' : '#ffe4e6') : (isTested ? '#6ee7b7' : '#d1fae5');
+          const strokeHex = `rgba(${rgb}, ${borderAlpha})`;
 
           ctx.save();
-          ctx.fillStyle = fillColor;
-          ctx.fillRect(0, minY, chartWidth, h);
+          // Main Liquidity Zone shaded rectangle
+          ctx.fillStyle = `rgba(${rgb}, ${fillAlpha})`;
+          ctx.fillRect(startX, minY, boxW, h);
 
-          ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([3, 3]);
+          // Left origin pillar showing exactly where the liquidity pool starts
+          if (!isTested && startX > 2) {
+            ctx.fillStyle = strokeHex;
+            ctx.fillRect(startX, minY, 4, h);
+          }
+
+          // Crisp horizontal zone boundaries (solid for active/awaiting, dashed for tested)
+          ctx.strokeStyle = strokeHex;
+          ctx.lineWidth = isActive ? 2.0 : (isTested ? 0.9 : 1.5);
+          if (isTested) ctx.setLineDash([4, 4]);
+          else ctx.setLineDash([]);
           ctx.beginPath();
-          ctx.moveTo(0, minY);
+          ctx.moveTo(startX, minY);
           ctx.lineTo(chartWidth, minY);
-          ctx.moveTo(0, minY + h);
+          ctx.moveTo(startX, minY + h);
           ctx.lineTo(chartWidth, minY + h);
           ctx.stroke();
           ctx.setLineDash([]);
 
-          ctx.font = 'bold 9px Inter, sans-serif';
-          const tw = ctx.measureText(label).width;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-          ctx.fillRect(10, minY + 2, tw + 10, 14);
-          ctx.strokeStyle = strokeColor;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(10, minY + 2, tw + 10, 14);
-          ctx.fillStyle = strokeColor;
-          ctx.fillText(label, 15, minY + 12);
+          // Show clean Right-Edge Liquidity Zone Pill for all AWAITING & ACTIVE zones (and TESTED only if no clutter)
+          const stTag = isActive ? 'ACTIVE' : (z.status === 'AWAITING_PRICE' ? 'AWAIT' : 'TESTED');
+          if (!isTested || orderedZones.filter(oz => oz.status !== 'TESTED').length < 3) {
+            const distStr = `${z.distance_pts >= 0 ? '+' : ''}${Math.round(z.distance_pts)}p`;
+            const shortSrc = (z.label || z.kind || '').split('+')[0].trim();
+            const badgeLbl = `${isBsl ? '🔴 BSL ZONE' : '🟢 SSL ZONE'} ${Math.round(z.zone_low)}-${Math.round(z.zone_high)} (${distStr} • ${stTag}) • ${shortSrc}`;
+            ctx.font = 'bold 9.5px Inter, sans-serif';
+            const tw = ctx.measureText(badgeLbl).width;
+            const bx = Math.max(10, chartWidth - tw - 18);
+            const midY = minY + h * 0.5;
+            const by = pickNonOverlappingY(midY);
+
+            // Connector tick from zone center to pill if shifted vertically
+            if (Math.abs(by - midY) > 6) {
+              ctx.strokeStyle = `rgba(${rgb}, 0.45)`;
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(chartWidth - 4, midY);
+              ctx.lineTo(chartWidth - 4, by);
+              ctx.stroke();
+            }
+
+            ctx.fillStyle = isBsl ? 'rgba(69, 10, 26, 0.92)' : 'rgba(6, 46, 36, 0.92)';
+            ctx.fillRect(bx, by - 8.5, tw + 12, 17);
+            ctx.strokeStyle = strokeHex;
+            ctx.lineWidth = isActive ? 1.5 : 1.1;
+            ctx.strokeRect(bx, by - 8.5, tw + 12, 17);
+            ctx.fillStyle = textHex;
+            ctx.fillText(badgeLbl, bx + 6, by + 3.5);
+          }
+          ctx.restore();
+        });
+
+        // Directional markers if nearest BSL above or SSL below is scrolled vertically offscreen
+        if (offscreenTopZone) {
+          const z = offscreenTopZone;
+          const lbl = `⬆ BSL ZONE ABOVE: ${Math.round(z.zone_low)}-${Math.round(z.zone_high)} (+${Math.round(Math.max(0, z.distance_pts))}p)`;
+          ctx.save();
+          ctx.font = 'bold 9.5px Inter, sans-serif';
+          const tw = ctx.measureText(lbl).width;
+          const bx = Math.max(10, chartWidth - tw - 18);
+          ctx.fillStyle = 'rgba(69, 10, 26, 0.94)';
+          ctx.fillRect(bx, safeLiqTop - 8, tw + 12, 17);
+          ctx.strokeStyle = '#fb7185';
+          ctx.strokeRect(bx, safeLiqTop - 8, tw + 12, 17);
+          ctx.fillStyle = '#ffe4e6';
+          ctx.fillText(lbl, bx + 6, safeLiqTop + 3.5);
           ctx.restore();
         }
+        if (offscreenBotZone) {
+          const z = offscreenBotZone;
+          const lbl = `⬇ SSL ZONE BELOW: ${Math.round(z.zone_low)}-${Math.round(z.zone_high)} (${Math.round(z.distance_pts)}p)`;
+          ctx.save();
+          ctx.font = 'bold 9.5px Inter, sans-serif';
+          const tw = ctx.measureText(lbl).width;
+          const bx = Math.max(10, chartWidth - tw - 18);
+          const by = safeLiqBot;
+          ctx.fillStyle = 'rgba(6, 46, 36, 0.94)';
+          ctx.fillRect(bx, by - 8, tw + 12, 17);
+          ctx.strokeStyle = '#34d399';
+          ctx.strokeRect(bx, by - 8, tw + 12, 17);
+          ctx.fillStyle = '#d1fae5';
+          ctx.fillText(lbl, bx + 6, by + 3.5);
+          ctx.restore();
+        }
+      } else if (liq) {
+        drawLiqZone(liq.twoDayHigh, liq.twoDayHigh - 25, `🚨 CE DANGER ZONE [${(liq.twoDayHigh - 25).toFixed(0)} - ${liq.twoDayHigh}]`, 'rgba(239, 68, 68, 0.16)', 'rgba(239, 68, 68, 0.75)');
+        drawLiqZone(liq.twoDayLow + 25, liq.twoDayLow, `🛡️ PE DANGER ZONE [${liq.twoDayLow} - ${(liq.twoDayLow + 25).toFixed(0)}]`, 'rgba(16, 185, 129, 0.16)', 'rgba(16, 185, 129, 0.75)');
+      }
 
-        // 1. CE Danger Zone: Translucent red band 25 pts below 2D-High
-        drawLiqZone(liq.twoDayHigh, liq.twoDayHigh - 25, `🚨 CE DANGER ZONE [${(liq.twoDayHigh - 25).toFixed(0)} - ${liq.twoDayHigh}]`, 'rgba(239, 68, 68, 0.12)', 'rgba(239, 68, 68, 0.7)');
+      // 2. Next-Liquidity-Pool Draw Prediction Trajectory & Probability HUD Card
+      if (lr && lr.prediction && _lastCandle) {
+        const pred = lr.prediction;
+        const pTgt = pred.primary_target;
+        const sTgt = pred.secondary_target;
+        const lastBarXRaw = tsScaleLiq ? tsScaleLiq.timeToCoordinate(_cachedCandles[_cachedCandles.length - 1].time) : null;
+        const startPX = (lastBarXRaw !== null && !isNaN(lastBarXRaw)) ? Math.max(20, Math.min(chartWidth - 65, lastBarXRaw)) : Math.max(20, chartWidth - 110);
+        const endPX = Math.min(chartWidth - 10, startPX + 72);
+        const yCurPx = _lwCandleSeries.priceToCoordinate(_lastCandle.close);
 
-        // 2. PE Danger Zone: Translucent emerald band 25 pts above 2D-Low
-        drawLiqZone(liq.twoDayLow + 25, liq.twoDayLow, `🛡️ PE DANGER ZONE [${liq.twoDayLow} - ${(liq.twoDayLow + 25).toFixed(0)}]`, 'rgba(16, 185, 129, 0.12)', 'rgba(16, 185, 129, 0.7)');
+        if (yCurPx !== null && pTgt) {
+          const yRawTgt = _lwCandleSeries.priceToCoordinate(pTgt.anchor_price);
+          if (yRawTgt !== null) {
+            const yTgtClamped = Math.max(safeLiqTop + 8, Math.min(rect.height - 18, yRawTgt));
+            const isUpBsl = pTgt.side === 'BSL';
+            const projCol = isUpBsl ? '#34d399' : '#fb7185';
+            const altCol = isUpBsl ? 'rgba(251, 113, 133, 0.45)' : 'rgba(52, 211, 153, 0.45)';
 
-        // 3. Gap Box (if unfilled and >= 5 pts gap)
-        if (!liq.isGapFilled && Math.abs(liq.gapHigh - liq.gapLow) >= 5) {
-          drawLiqZone(liq.gapHigh, liq.gapLow, `📦 UNFILLED GAP [${liq.gapLow} - ${liq.gapHigh}]`, 'rgba(245, 158, 11, 0.08)', 'rgba(245, 158, 11, 0.6)');
+            // Secondary (Counter) thin dotted path
+            if (sTgt) {
+              const yAltRaw = _lwCandleSeries.priceToCoordinate(sTgt.anchor_price);
+              if (yAltRaw !== null) {
+                const yAltClamped = Math.max(safeLiqTop + 8, Math.min(rect.height - 18, yAltRaw));
+                ctx.save();
+                ctx.strokeStyle = altCol;
+                ctx.lineWidth = 1.2;
+                ctx.setLineDash([3, 4]);
+                ctx.beginPath();
+                ctx.moveTo(startPX, yCurPx);
+                ctx.lineTo(endPX - 12, yAltClamped);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.restore();
+              }
+            }
+
+            // Primary Draw Trajectory Arrow
+            ctx.save();
+            ctx.strokeStyle = projCol;
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.moveTo(startPX, yCurPx);
+            ctx.lineTo(endPX, yTgtClamped);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const ang = Math.atan2(yTgtClamped - yCurPx, endPX - startPX);
+            ctx.fillStyle = projCol;
+            ctx.beginPath();
+            ctx.moveTo(endPX, yTgtClamped);
+            ctx.lineTo(endPX - 9 * Math.cos(ang - Math.PI / 6), yTgtClamped - 9 * Math.sin(ang - Math.PI / 6));
+            ctx.lineTo(endPX - 9 * Math.cos(ang + Math.PI / 6), yTgtClamped - 9 * Math.sin(ang + Math.PI / 6));
+            ctx.closePath();
+            ctx.fill();
+
+            // Trajectory endpoint badge
+            const pArrow = isUpBsl ? '↑' : '↓';
+            const arrowLbl = `🔮 ${pred.primary_prob}% ${pArrow} ${pTgt.side} ${Math.round(pTgt.anchor_price)}`;
+            ctx.font = 'bold 9.5px Inter, sans-serif';
+            const atw = ctx.measureText(arrowLbl).width;
+            const alx = Math.max(10, Math.min(chartWidth - atw - 16, endPX - atw * 0.5));
+            const aly = Math.max(safeLiqTop, Math.min(rect.height - 16, yTgtClamped + (isUpBsl ? -14 : 16)));
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+            ctx.fillRect(alx - 5, aly - 9, atw + 10, 16);
+            ctx.strokeStyle = projCol;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(alx - 5, aly - 9, atw + 10, 16);
+            ctx.fillStyle = projCol;
+            ctx.fillText(arrowLbl, alx, aly + 2.5);
+            ctx.restore();
+          }
         }
 
-        // 4. Horizontal Liquidity Lines
-        drawLiqLine(liq.twoDayHigh, `⚡ 2D-HIGH POOL [${liq.twoDayHigh}]`, '#f43f5e', [6, 4]);
-        drawLiqLine(liq.twoDayLow, `⚡ 2D-LOW POOL [${liq.twoDayLow}]`, '#10b981', [6, 4]);
-        drawLiqLine(liq.pdh, `PDH [${liq.pdh}]`, '#f59e0b', [4, 3]);
-        drawLiqLine(liq.pdl, `PDL [${liq.pdl}]`, '#0ea5e9', [4, 3]);
-        drawLiqLine(liq.pdc, `PDC [${liq.pdc}]`, '#94a3b8', [2, 3]);
+        // Bottom-left Liquidity Draw Probability & Market Behavior Card (positioned clear of OI scale ruler)
+        const cardBottom = _oiScaleBarEnabled ? (rect.height - 34) : (rect.height - 10);
+        const cardH = 54;
+        const cardY = Math.max(safeLiqTop + 10, cardBottom - cardH);
+        const tZoneTxt = pred.tested_zone
+          ? `Tested ${pred.tested_zone.side} [${Math.round(pred.tested_zone.zone_low)}-${Math.round(pred.tested_zone.zone_high)}] (${pred.test_outcome.replace(/_/g, ' ')})`
+          : `No Recent Pool Test (${pred.test_outcome})`;
+        const bslN = pred.next_bsl_target;
+        const sslN = pred.next_ssl_target;
+        const line1 = `🔮 NEXT POOL PROBABILITY • ${pred.market_status} (Eff ${pred.market_behavior ? pred.market_behavior.efficiency : '--'})`;
+        const line2 = `${tZoneTxt} • Inv ${pred.invalidation_level}`;
+        const line3 = `↑ BSL ${pred.up_bsl_prob}% [${Math.round(bslN.zone_low)}-${Math.round(bslN.zone_high)}] (${bslN.distance_pts >= 0 ? '+' : ''}${Math.round(bslN.distance_pts)}p)  |  ↓ SSL ${pred.down_ssl_prob}% [${Math.round(sslN.zone_low)}-${Math.round(sslN.zone_high)}] (${Math.round(sslN.distance_pts)}p)`;
 
-        // 5. 50% Wick Midpoint (Consequent Encroachment)
-        if (liq.wick50) {
-          drawLiqLine(liq.wick50.price, `🎯 50% WICK EQUILIBRIUM [${liq.wick50.price.toFixed(1)}]`, '#c084fc', [3, 3]);
-        }
+        ctx.save();
+        ctx.font = 'bold 9.5px Inter, sans-serif';
+        const w1 = ctx.measureText(line1).width;
+        const w2 = ctx.measureText(line2).width;
+        const w3 = ctx.measureText(line3).width;
+        const cardW = Math.min(chartWidth - 20, Math.max(w1, w2, w3) + 18);
+        const cardBorder = pred.primary_direction === 'BSL' ? '#34d399' : (pred.primary_direction === 'SSL' ? '#fb7185' : '#a855f7');
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(10, cardY, cardW, cardH);
+        ctx.strokeStyle = cardBorder;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(10, cardY, cardW, cardH);
+
+        ctx.fillStyle = '#fde68a';
+        ctx.fillText(line1, 18, cardY + 14);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '600 9px Inter, sans-serif';
+        ctx.fillText(line2, 18, cardY + 30);
+        ctx.fillStyle = pred.up_bsl_prob >= pred.down_ssl_prob ? '#6ee7b7' : '#fca5a5';
+        ctx.font = 'bold 9.5px Inter, sans-serif';
+        ctx.fillText(line3, 18, cardY + 46);
+        ctx.restore();
       }
     }
 
@@ -14833,6 +15369,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     updateReactionZonePill();
     ensureReactionZonePulseLoop();
     if (_reactionZoneEnabled) fetchServerReactionZones();
+    if (_liquidityRadarEnabled) fetchServerLiquidityRadar();
 
     // 3. Supertrend (ST Point)
     const stData = calculateSupertrend(standardCandles, 10, 3);
@@ -20313,6 +20850,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
     aggregator = DashboardDataAggregator()
     layout_store = None
+    prediction_monitor = None
+    self_improver = None
 
     @classmethod
     def get_layout_store(cls):
@@ -20320,6 +20859,55 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
             from nifty_trader.features.chart_layouts import ChartLayoutStore
             cls.layout_store = ChartLayoutStore(cls.aggregator.data_dir / "market" / "chart_layouts.json")
         return cls.layout_store
+
+    @classmethod
+    def get_prediction_monitor(cls):
+        if cls.prediction_monitor is None:
+            from nifty_trader.features.liquidity_prediction_monitor import LiquidityPredictionMonitor
+            from nifty_trader.core.paths import get_reports_root
+            cls.prediction_monitor = LiquidityPredictionMonitor(
+                cls.aggregator.data_dir / "market" / "liquidity_prediction_log.db",
+                reports_root=get_reports_root(),
+            )
+        return cls.prediction_monitor
+
+    @classmethod
+    def get_self_improver(cls):
+        if cls.self_improver is None:
+            from nifty_trader.features.liquidity_self_improver import LiquiditySelfImprover
+            from nifty_trader.core.paths import get_reports_root
+            cls.self_improver = LiquiditySelfImprover(
+                monitor=cls.get_prediction_monitor(),
+                calib_path=cls.aggregator.data_dir / "market" / "liquidity_calibration.json",
+                reports_root=get_reports_root(),
+                target_goal_pct=80.0,
+            )
+        return cls.self_improver
+
+    @staticmethod
+    def load_market_candles_for_improver(symbol: str = "NIFTY_FUT", timeframe: str = "5m"):
+        try:
+            from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+            dhan_fut_svc = get_dhan_futures_service()
+            fut_check = dhan_fut_svc.resolve_future_symbol(symbol)
+            if fut_check:
+                _, spot_sym = fut_check
+                spot_c = []
+                try:
+                    d_spot = dhan_fut_svc.fetch_dhan_candles(spot_sym, interval=timeframe, range_str="5d")
+                    if d_spot and d_spot.get("candles"):
+                        spot_c = d_spot["candles"]
+                except Exception:
+                    pass
+                fut_payload = dhan_fut_svc.get_futures_candles(symbol, interval=timeframe, range_str="5d", spot_candles=spot_c)
+                if fut_payload and fut_payload.get("candles"):
+                    return fut_payload["candles"]
+            d_spot = dhan_fut_svc.fetch_dhan_candles(symbol, interval=timeframe, range_str="5d")
+            if d_spot and d_spot.get("candles"):
+                return d_spot["candles"]
+        except Exception:
+            pass
+        return []
 
     def do_GET(self):
         if self.path == "/health":
@@ -21751,6 +22339,45 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
                 return
+        elif self.path.startswith("/api/chart/liquidity_radar/self_improve"):
+            try:
+                si = self.get_self_improver()
+                st = si.get_status()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", **st}).encode("utf-8"))
+                return
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path.startswith("/api/chart/liquidity_radar/accuracy"):
+            try:
+                from urllib.parse import parse_qs, urlparse
+                parsed = urlparse(self.path)
+                params = parse_qs(parsed.query)
+                sym = params.get("symbol", [None])[0]
+                tf = params.get("tf", [None])[0]
+                date_ist = params.get("date", [None])[0]
+                days = int(params.get("days", ["30"])[0])
+                mon = self.get_prediction_monitor()
+                rep = mon.get_accuracy_report(symbol=sym, timeframe=tf, date_ist=date_ist, days=days)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", **rep}).encode("utf-8"))
+                return
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
         elif self.path.startswith("/api/bridge/status"):
             try:
                 from nifty_trader.dashboard.antigravity_bridge import get_bridge_manager
@@ -22072,6 +22699,95 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "ok", "symbol": sym, **result}).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/liquidity_radar":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                candles = data.get("candles") or []
+                sym = str(data.get("symbol", "NIFTY_FUT")).upper().strip()
+                timeframe = str(data.get("timeframe", "5m")).strip()
+                oi_walls = data.get("oi_walls")
+                max_zones = int(data.get("max_zones", 8))
+
+                from nifty_trader.features.liquidity_radar import detect_liquidity_radar
+                result = detect_liquidity_radar(
+                    candles,
+                    timeframe=timeframe,
+                    oi_walls=oi_walls,
+                    max_zones=max_zones,
+                )
+                acc_summary = None
+                try:
+                    mon = self.get_prediction_monitor()
+                    mon.evaluate_against_candles(symbol=sym, timeframe=timeframe, candles=candles)
+                    mon.record_prediction(symbol=sym, timeframe=timeframe, candles=candles, radar_result=result, source_mode="LIVE")
+                    rep = mon.get_accuracy_report(days=30, recent_limit=5)
+                    acc_summary = {"overall": rep["overall"], "today": rep["today"]}
+                except Exception:
+                    pass
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok", "symbol": sym, "accuracy_summary": acc_summary, **result}).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/liquidity_radar/self_improve":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                sym = str(data.get("symbol", "NIFTY_FUT")).upper().strip()
+                tf = str(data.get("timeframe", "5m")).strip()
+                candles = data.get("candles") or []
+                if not candles or len(candles) < 50:
+                    candles = self.load_market_candles_for_improver(sym, tf)
+                oi_walls = data.get("oi_walls")
+                si = self.get_self_improver()
+                res = si.run_self_improvement(candles=candles, symbol=sym, timeframe=tf, oi_walls=oi_walls)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(res).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
+        elif self.path == "/api/chart/liquidity_radar/accuracy":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body)
+                action = str(data.get("action", "audit")).lower().strip()
+                mon = self.get_prediction_monitor()
+                if action == "clear":
+                    deleted = mon.clear_logs(symbol=data.get("symbol"), date_ist=data.get("date"))
+                    rep = mon.get_accuracy_report()
+                    res_payload = {"status": "ok", "deleted": deleted, "report": rep}
+                else:
+                    sym = str(data.get("symbol", "NIFTY_FUT")).upper().strip()
+                    tf = str(data.get("timeframe", "5m")).strip()
+                    candles = data.get("candles") or []
+                    oi_walls = data.get("oi_walls")
+                    audit_res = mon.audit_candles_history(symbol=sym, timeframe=tf, candles=candles, oi_walls=oi_walls)
+                    rep = mon.get_accuracy_report()
+                    res_payload = {"status": "ok", "audit": audit_res, "report": rep}
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(res_payload).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")
@@ -22580,6 +23296,19 @@ def run_dashboard_server(
         print("📅 Dhan 4-Week Expiries Option Chain Auto-Fetcher Online (Always-Active 300s Refresh).")
     except Exception as oc_err:
         logger.warning("Could not auto-start Dhan next-expiries fetcher: %s", oc_err)
+
+    # AUTO-ACTIVATE Post-Market Liquidity Prediction Self-Improvement Auto-System (Goal: 80% Accuracy)
+    try:
+        si = DashboardHTTPRequestHandler.get_self_improver()
+        si.start_post_market_scheduler(
+            candle_loader=DashboardHTTPRequestHandler.load_market_candles_for_improver,
+            symbol="NIFTY_FUT",
+            timeframe="5m",
+            poll_seconds=60,
+        )
+        print("🧠 Post-Market Liquidity Prediction Self-Improvement Auto-System Online (Schedule: 15:35 IST • Goal: 80%).")
+    except Exception as si_err:
+        logger.warning("Could not auto-start Liquidity Self-Improver scheduler: %s", si_err)
 
     # Swing Trade Agent disabled (Day-Trade-Only Mode)
     print("🌊 Autonomous Swing Trade Agent DISABLED (Day-Trade-Only Mode).")
