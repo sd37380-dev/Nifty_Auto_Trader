@@ -1291,6 +1291,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <span class="badge badge-red" id="header-broker-badge" onclick="openBrokerModal()" style="cursor: pointer; padding: 4px 10px; font-weight: 800;" title="Click to connect Dhan HQ Broker API credentials">🏦 Live Broker: DISABLED (Click to Connect)</span>
     <button type="button" id="theme-toggle-btn" class="btn" onclick="toggleDashboardTheme()" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700;" title="Switch between Dark and Light Theme">☀️ Light</button>
     <button class="btn" id="btn-header-refresh" onclick="manualRefreshDashboard()">🔄 Refresh</button>
+    <button type="button" id="btn-header-commentary" onclick="toggleCommentaryPanel()" class="btn" style="display: inline-flex; align-items: center; gap: 5px; background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); padding: 4px 10px; border-radius: 4px; font-weight: 800; font-size: 0.72rem; cursor: pointer;" title="Open Live Market Commentary &amp; Voice Narrator (ON/OFF, 5m/15m timer, Q&amp;A)">🎙️ Commentary: <span id="header-commentary-state">OFF</span></button>
     <a href="/report" target="_blank" class="btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 10px; border-radius: 4px; font-weight: 700; font-size: 0.72rem;" title="Open Latest 15-Minute Trade Intelligence Report in new tab">📄 15M Report</a>
   </div>
 </header>
@@ -20842,6 +20843,444 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button type="button" id="ai-chat-btn-send" onclick="sendAiChatMessage()" style="background: #0284c7; color: white; border: none; border-radius: 6px; width: 34px; height: 34px; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s; flex-shrink: 0;" title="Send Message">➤</button>
     </div>
   </div>
+
+  <!-- Live Market Commentary & Voice Narrator Studio (bottom-left dock) -->
+  <div id="mc-bubble" onclick="toggleCommentaryPanel()" style="position: fixed; bottom: 22px; left: 24px; z-index: 9998; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 9999px; background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #78350f 100%); color: #fef3c7; font-weight: 800; font-size: 0.82rem; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); cursor: pointer; border: 1px solid rgba(251, 191, 36, 0.45); user-select: none;">
+    <span style="font-size: 1.05rem;">🎙️</span>
+    <span>Market Commentary</span>
+    <span id="mc-bubble-dot" style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #64748b;"></span>
+    <span id="mc-bubble-badge" style="font-size: 0.68rem; padding: 1px 6px; border-radius: 9999px; background: rgba(15,23,42,0.7); color: #cbd5e1;">OFF</span>
+  </div>
+
+  <div id="mc-panel" style="display: none; position: fixed; bottom: 80px; left: 24px; z-index: 10000; width: 430px; max-width: calc(100vw - 32px); height: 610px; max-height: calc(100vh - 102px); background: #090e1a; border: 1px solid rgba(251, 191, 36, 0.42); border-radius: 14px; box-shadow: 0 18px 55px rgba(0, 0, 0, 0.88); flex-direction: column; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+    <!-- Header -->
+    <div style="background: linear-gradient(135deg, rgba(15,23,42,0.98) 0%, rgba(30,41,59,0.95) 70%, rgba(120,53,15,0.45) 100%); padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; align-items: center;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 1.25rem;">🎙️</span>
+        <div>
+          <div style="font-weight: 800; font-size: 0.88rem; color: #f8fafc; display: flex; align-items: center; gap: 6px;">
+            Live Market Commentary
+            <span id="mc-live-pill" style="font-size: 0.62rem; padding: 1px 6px; border-radius: 4px; background: rgba(100,116,139,0.3); color: #cbd5e1; font-weight: 800;">PAUSED</span>
+          </div>
+          <div style="font-size: 0.68rem; color: #94a3b8;" id="mc-countdown">Auto updates OFF — toggle ON to start</div>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <button type="button" id="mc-power-btn" onclick="mcToggleEnabled()" style="border: none; border-radius: 9999px; padding: 4px 12px; font-size: 0.72rem; font-weight: 800; cursor: pointer; background: #334155; color: #f8fafc;">OFF</button>
+        <button type="button" onclick="mcClearFeed()" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; font-size: 0.85rem; padding: 3px;" title="Clear Feed">🗑️</button>
+        <button type="button" onclick="toggleCommentaryPanel(false)" style="background: transparent; border: none; color: #94a3b8; cursor: pointer; font-size: 1rem; padding: 2px 6px; font-weight: 800;" title="Minimize">✕</button>
+      </div>
+    </div>
+
+    <!-- Controls Bar -->
+    <div style="background: rgba(15,23,42,0.92); padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.06); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.72rem;">
+      <select id="mc-symbol" onchange="mcSettingsChanged(true)" style="background: #1e293b; color: #f8fafc; border: 1px solid rgba(255,255,255,0.14); border-radius: 6px; padding: 4px 6px; font-weight: 700;">
+        <option value="NIFTY">NIFTY</option>
+        <option value="BANKNIFTY">BANKNIFTY</option>
+      </select>
+      <select id="mc-interval" onchange="mcSettingsChanged(true)" style="background: #1e293b; color: #fde047; border: 1px solid rgba(250,204,21,0.35); border-radius: 6px; padding: 4px 6px; font-weight: 700;" title="Commentary Interval">
+        <option value="1m">Every 1 min</option>
+        <option value="2m">Every 2 min</option>
+        <option value="3m">Every 3 min</option>
+        <option value="5m" selected>Every 5 min</option>
+        <option value="10m">Every 10 min</option>
+        <option value="15m">Every 15 min</option>
+        <option value="30m">Every 30 min</option>
+      </select>
+      <button type="button" id="mc-voice-btn" onclick="mcToggleVoice()" style="background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.4); border-radius: 6px; padding: 4px 8px; font-weight: 800; cursor: pointer;" title="Auto Voice Narration (TTS)">🔊 Voice ON</button>
+      <select id="mc-rate" onchange="mcSavePrefs()" style="background: #1e293b; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 4px 4px; font-size: 0.68rem;" title="Speech Speed">
+        <option value="0.9">0.9x</option>
+        <option value="1.0" selected>1.0x</option>
+        <option value="1.15">1.15x</option>
+        <option value="1.3">1.3x</option>
+      </select>
+      <button type="button" onclick="mcFetchNow(true)" style="background: #0284c7; color: white; border: none; border-radius: 6px; padding: 4px 8px; font-weight: 800; cursor: pointer; margin-left: auto;" title="Generate commentary right now">🔄 Now</button>
+      <button type="button" onclick="mcStopSpeech()" style="background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid rgba(239,68,68,0.35); border-radius: 6px; padding: 4px 7px; font-weight: 800; cursor: pointer;" title="Stop Speaking">⏹</button>
+    </div>
+
+    <!-- Readiness Status Banner -->
+    <div id="mc-status-banner" style="background: rgba(30,41,59,0.8); padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+      <div>
+        <div id="mc-readiness-badge" style="font-size: 0.78rem; font-weight: 800; color: #fde047;">⏳ Turn ON or click "Now"</div>
+        <div id="mc-mini-metrics" style="font-size: 0.67rem; color: #94a3b8; margin-top: 2px;">Spot: -- | Pattern: -- | PCR: -- | POC: --</div>
+      </div>
+      <div id="mc-strike-chip" style="display: none; font-size: 0.67rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.4); white-space: nowrap;"></div>
+    </div>
+
+    <!-- Commentary Timeline Feed -->
+    <div id="mc-feed" style="flex: 1; padding: 10px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; font-size: 0.77rem; background: #090e1a;">
+      <div style="background: rgba(30,41,59,0.55); border: 1px solid rgba(251,191,36,0.22); border-radius: 8px; padding: 10px 12px; color: #e2e8f0; line-height: 1.45;">
+        <div style="font-weight: 800; color: #fbbf24; margin-bottom: 4px;">🎙️ Welcome to Live Market Commentary!</div>
+        Pick your timeframe (<b>5 min</b>, <b>15 min</b>, etc.) and switch <b>ON</b>. Every interval I will summarize the latest candle pattern, support/resistance distance, POC, OI walls, <b>why we are waiting</b>, and when to <b>prepare for CE / PE</b> — with optional voice narration.<br><br>
+        Ask me anything below for more detail and I will explain &amp; narrate it live!
+      </div>
+    </div>
+
+    <!-- Quick Ask Chips -->
+    <div style="background: rgba(15,23,42,0.85); padding: 6px 10px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; gap: 5px; overflow-x: auto; white-space: nowrap; scrollbar-width: none;">
+      <button type="button" onclick="mcAskQuick('Why are we waiting right now?')" style="background: #1e293b; color: #fde047; border: 1px solid rgba(234,179,8,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">⏳ Why waiting?</button>
+      <button type="button" onclick="mcAskQuick('Explain the latest candle pattern and wicks in detail.')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🕯️ Candle Pattern</button>
+      <button type="button" onclick="mcAskQuick('Where are the nearest support, resistance, CPR and POC levels?')" style="background: #1e293b; color: #a78bfa; border: 1px solid rgba(167,139,250,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">📏 S/R &amp; POC</button>
+      <button type="button" onclick="mcAskQuick('Should I prepare for CE or PE? Give me the trade plan.')" style="background: #1e293b; color: #34d399; border: 1px solid rgba(52,211,153,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🎯 CE / PE Plan</button>
+      <button type="button" onclick="mcAskQuick('Tell me the OI walls, PCR and news sentiment.')" style="background: #1e293b; color: #fb923c; border: 1px solid rgba(251,146,60,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">📊 OI &amp; PCR</button>
+      <button type="button" onclick="mcAskQuick('Narrate the full market story right now.')" style="background: #1e293b; color: #f472b6; border: 1px solid rgba(244,114,182,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">📖 Full Story</button>
+    </div>
+
+    <!-- Ask Input -->
+    <div style="padding: 8px 10px; background: rgba(15,23,42,0.96); border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; gap: 6px;">
+      <input type="text" id="mc-ask-input" placeholder="Ask more detail (I will explain &amp; narrate)..." onkeydown="if(event.key==='Enter') mcAskFromInput()" style="flex: 1; background: #0f172a; border: 1px solid rgba(251,191,36,0.32); border-radius: 6px; padding: 7px 10px; color: #f8fafc; font-size: 0.77rem; outline: none;" />
+      <button type="button" id="mc-ask-send" onclick="mcAskFromInput()" style="background: #d97706; color: white; border: none; border-radius: 6px; padding: 0 11px; height: 32px; font-weight: 800; font-size: 0.8rem; cursor: pointer;">Ask</button>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    const LS_KEY = 'nifty_market_commentary_prefs_v1';
+    window._mcState = {
+      enabled: false,
+      voice: true,
+      symbol: 'NIFTY',
+      interval: '5m',
+      rate: 1.0,
+      lastSnapshot: null,
+      countdownTimer: null,
+      remainingSec: 0,
+      busy: false,
+      history: []
+    };
+
+    function _ivSec(iv) {
+      const n = parseInt(String(iv || '5m').replace(/[^0-9]/g, ''), 10);
+      return Math.max(60, (isNaN(n) ? 5 : n) * 60);
+    }
+
+    function _fmtCountdown(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+    }
+
+    function _escHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function _fmtBold(str) {
+      return _escHtml(str).replace(/\\*\\*([^*]+)\\*\\*/g, '<b>$1</b>').replace(/\\n/g, '<br>');
+    }
+
+    window.mcSavePrefs = function() {
+      const st = window._mcState;
+      st.symbol = (document.getElementById('mc-symbol') || {}).value || st.symbol;
+      st.interval = (document.getElementById('mc-interval') || {}).value || st.interval;
+      st.rate = parseFloat((document.getElementById('mc-rate') || {}).value || '1.0') || 1.0;
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({
+          enabled: st.enabled,
+          voice: st.voice,
+          symbol: st.symbol,
+          interval: st.interval,
+          rate: st.rate
+        }));
+      } catch (e) {}
+    };
+
+    window.mcSpeak = function(text) {
+      if (!window._mcState.voice || !text || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(String(text));
+        u.rate = window._mcState.rate || 1.0;
+        u.lang = 'en-IN';
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    };
+
+    window.mcStopSpeech = function() {
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+    };
+
+    window.mcReplayCard = function(btn) {
+      const txt = btn.getAttribute('data-narration') || '';
+      if (!txt || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(txt);
+        u.rate = window._mcState.rate || 1.0;
+        u.lang = 'en-IN';
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    };
+
+    function _syncUiChrome() {
+      const st = window._mcState;
+      const on = st.enabled;
+      const hState = document.getElementById('header-commentary-state');
+      const hBtn = document.getElementById('btn-header-commentary');
+      const pBtn = document.getElementById('mc-power-btn');
+      const pill = document.getElementById('mc-live-pill');
+      const bDot = document.getElementById('mc-bubble-dot');
+      const bBadge = document.getElementById('mc-bubble-badge');
+      const vBtn = document.getElementById('mc-voice-btn');
+
+      if (hState) hState.innerText = on ? ('ON (' + st.interval + ')') : 'OFF';
+      if (hBtn) {
+        hBtn.style.background = on ? 'rgba(16,185,129,0.22)' : 'rgba(245,158,11,0.14)';
+        hBtn.style.color = on ? '#34d399' : '#fbbf24';
+        hBtn.style.borderColor = on ? 'rgba(16,185,129,0.5)' : 'rgba(245,158,11,0.45)';
+      }
+      if (pBtn) {
+        pBtn.innerText = on ? 'ON' : 'OFF';
+        pBtn.style.background = on ? '#10b981' : '#334155';
+        pBtn.style.color = '#fff';
+      }
+      if (pill) {
+        pill.innerText = on ? ('LIVE • ' + st.interval.toUpperCase()) : 'PAUSED';
+        pill.style.background = on ? 'rgba(16,185,129,0.25)' : 'rgba(100,116,139,0.3)';
+        pill.style.color = on ? '#34d399' : '#cbd5e1';
+      }
+      if (bDot) {
+        bDot.style.background = on ? '#10b981' : '#64748b';
+        bDot.style.boxShadow = on ? '0 0 8px #10b981' : 'none';
+      }
+      if (bBadge) bBadge.innerText = on ? ('ON ' + st.interval) : 'OFF';
+      if (vBtn) {
+        vBtn.innerText = st.voice ? '🔊 Voice ON' : '🔇 Muted';
+        vBtn.style.background = st.voice ? 'rgba(16,185,129,0.2)' : 'rgba(100,116,139,0.25)';
+        vBtn.style.color = st.voice ? '#34d399' : '#94a3b8';
+        vBtn.style.borderColor = st.voice ? 'rgba(16,185,129,0.4)' : 'rgba(100,116,139,0.4)';
+      }
+    }
+
+    function _startTimer(resetSec) {
+      const st = window._mcState;
+      if (st.countdownTimer) clearInterval(st.countdownTimer);
+      st.countdownTimer = null;
+      const cd = document.getElementById('mc-countdown');
+      if (!st.enabled) {
+        if (cd) cd.innerText = 'Auto updates OFF — toggle ON to start';
+        return;
+      }
+      st.remainingSec = resetSec ? _ivSec(st.interval) : (st.remainingSec || _ivSec(st.interval));
+      if (cd) cd.innerText = 'Next ' + st.interval + ' summary in ' + _fmtCountdown(st.remainingSec);
+      st.countdownTimer = setInterval(function() {
+        if (!st.enabled) return;
+        st.remainingSec -= 1;
+        if (st.remainingSec <= 0) {
+          st.remainingSec = _ivSec(st.interval);
+          window.mcFetchNow(true);
+        }
+        const cdEl = document.getElementById('mc-countdown');
+        if (cdEl) cdEl.innerText = 'Next ' + st.interval + ' summary in ' + _fmtCountdown(st.remainingSec);
+      }, 1000);
+    }
+
+    window.toggleCommentaryPanel = function(forceOpen) {
+      const panel = document.getElementById('mc-panel');
+      if (!panel) return;
+      const show = (typeof forceOpen === 'boolean') ? forceOpen : (panel.style.display === 'none' || !panel.style.display);
+      panel.style.display = show ? 'flex' : 'none';
+    };
+
+    window.mcToggleEnabled = function() {
+      window._mcState.enabled = !window._mcState.enabled;
+      mcSavePrefs();
+      _syncUiChrome();
+      if (window._mcState.enabled) {
+        _startTimer(true);
+        window.mcFetchNow(true);
+      } else {
+        _startTimer(false);
+        mcStopSpeech();
+      }
+    };
+
+    window.mcToggleVoice = function() {
+      window._mcState.voice = !window._mcState.voice;
+      if (!window._mcState.voice) mcStopSpeech();
+      mcSavePrefs();
+      _syncUiChrome();
+    };
+
+    window.mcSettingsChanged = function(fetchIfOn) {
+      mcSavePrefs();
+      _syncUiChrome();
+      if (window._mcState.enabled) {
+        _startTimer(true);
+        if (fetchIfOn) window.mcFetchNow(true);
+      }
+    };
+
+    window.mcClearFeed = function() {
+      const feed = document.getElementById('mc-feed');
+      if (feed) feed.innerHTML = '';
+      window._mcState.history = [];
+    };
+
+    function _appendCard(title, bodyHtml, narrationText, borderColor, badgeText) {
+      const feed = document.getElementById('mc-feed');
+      if (!feed) return;
+      const card = document.createElement('div');
+      card.style.cssText = 'background:rgba(30,41,59,0.68); border:1px solid ' + borderColor + '; border-radius:9px; padding:9px 11px; color:#e2e8f0; line-height:1.45;';
+      const hdr = document.createElement('div');
+      hdr.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;';
+      hdr.innerHTML = '<div style="font-weight:800; font-size:0.74rem; color:' + borderColor + ';">' + _escHtml(title) + '</div>';
+      const right = document.createElement('div');
+      right.style.cssText = 'display:flex; align-items:center; gap:5px;';
+      if (badgeText) {
+        const sp = document.createElement('span');
+        sp.style.cssText = 'font-size:0.62rem; font-weight:800; padding:1px 6px; border-radius:4px; background:rgba(15,23,42,0.85); color:#f8fafc;';
+        sp.innerText = badgeText;
+        right.appendChild(sp);
+      }
+      if (narrationText) {
+        const play = document.createElement('button');
+        play.type = 'button';
+        play.innerText = '🔊';
+        play.title = 'Narrate again';
+        play.setAttribute('data-narration', narrationText);
+        play.style.cssText = 'background:rgba(15,23,42,0.75); color:#fbbf24; border:1px solid rgba(251,191,36,0.35); border-radius:4px; padding:1px 5px; font-size:0.68rem; cursor:pointer;';
+        play.onclick = function() { window.mcReplayCard(this); };
+        right.appendChild(play);
+      }
+      hdr.appendChild(right);
+      const body = document.createElement('div');
+      body.style.fontSize = '0.75rem';
+      body.innerHTML = bodyHtml;
+      card.appendChild(hdr);
+      card.appendChild(body);
+      feed.appendChild(card);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function _updateStatusBanner(data) {
+      const r = data.readiness || {};
+      const m = data.metrics || {};
+      const badge = document.getElementById('mc-readiness-badge');
+      const mini = document.getElementById('mc-mini-metrics');
+      const chip = document.getElementById('mc-strike-chip');
+
+      let col = '#fde047';
+      let icon = '⏳ ';
+      if (r.status === 'READY_CE') { col = '#34d399'; icon = '🟢 '; }
+      else if (r.status === 'READY_PE') { col = '#f87171'; icon = '🔴 '; }
+      else if (r.status === 'PREPARE_CE' || r.status === 'PREPARE_PE') { col = '#fb923c'; icon = '🟡 '; }
+
+      if (badge) {
+        badge.style.color = col;
+        badge.innerText = icon + (r.badge || 'WAITING');
+      }
+      if (mini) {
+        const pat = (m.recent_patterns && m.recent_patterns.length) ? m.recent_patterns[m.recent_patterns.length - 1].name : 'None';
+        const pcr = (m.option_chain && m.option_chain.pcr != null) ? m.option_chain.pcr : '--';
+        const poc = (m.volume_profile && m.volume_profile.poc) ? m.volume_profile.poc : '--';
+        mini.innerText = 'Spot: ' + (m.spot || '--') + ' | Pattern: ' + pat + ' | PCR: ' + pcr + ' | POC: ' + poc;
+      }
+      if (chip) {
+        if (r.suggested_strike) {
+          chip.style.display = 'inline-block';
+          chip.innerText = r.suggested_strike;
+        } else {
+          chip.style.display = 'none';
+        }
+      }
+    }
+
+    window.mcFetchNow = async function(shouldSpeak) {
+      const st = window._mcState;
+      if (st.busy) return;
+      st.busy = true;
+      try {
+        const url = '/api/commentary/live?symbol=' + encodeURIComponent(st.symbol) + '&interval=' + encodeURIComponent(st.interval);
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if (data && data.status === 'ok') {
+          st.lastSnapshot = data;
+          _updateStatusBanner(data);
+          const r = data.readiness || {};
+          const col = (r.status === 'READY_CE') ? '#34d399' : (r.status === 'READY_PE') ? '#f87171' : (String(r.status).indexOf('PREPARE') === 0) ? '#fb923c' : '#fbbf24';
+          _appendCard(data.timestamp_ist + ' • ' + data.headline, _fmtBold(data.summary_text), data.narration_text, col, data.interval.toUpperCase());
+          if (shouldSpeak) mcSpeak(data.narration_text);
+          if (st.enabled) st.remainingSec = _ivSec(st.interval);
+        } else {
+          _appendCard('Commentary Update', _escHtml((data && data.headline) || 'Could not load commentary.'), '', '#f87171', 'ERR');
+        }
+      } catch (e) {
+        _appendCard('Network Error', 'Could not reach /api/commentary/live.', '', '#f87171', 'ERR');
+      } finally {
+        st.busy = false;
+      }
+    };
+
+    window.mcAskQuick = function(q) {
+      const inp = document.getElementById('mc-ask-input');
+      if (inp) inp.value = q;
+      window.mcAskFromInput();
+    };
+
+    window.mcAskFromInput = async function() {
+      const inp = document.getElementById('mc-ask-input');
+      const btn = document.getElementById('mc-ask-send');
+      if (!inp) return;
+      const q = inp.value.trim();
+      if (!q) return;
+      inp.value = '';
+      if (btn) btn.disabled = true;
+
+      _appendCard('You asked', _escHtml(q), '', '#38bdf8', 'Q');
+      try {
+        const st = window._mcState;
+        const resp = await fetch('/api/commentary/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: q,
+            symbol: st.symbol,
+            interval: st.interval,
+            snapshot: st.lastSnapshot,
+            history: st.history.slice(-6)
+          })
+        });
+        const data = await resp.json();
+        if (data && data.status === 'ok') {
+          st.history.push({ role: 'user', content: q });
+          st.history.push({ role: 'assistant', content: data.reply });
+          _appendCard('Narrator • ' + (data.source || 'Live Desk'), _fmtBold(data.reply), data.narration_text, '#a78bfa', data.timestamp_ist || 'NOW');
+          mcSpeak(data.narration_text);
+        } else {
+          _appendCard('Narrator Error', _escHtml((data && data.message) || 'Could not answer.'), '', '#f87171', 'ERR');
+        }
+      } catch (e) {
+        _appendCard('Network Error', 'Could not reach /api/commentary/ask.', '', '#f87171', 'ERR');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    // Restore saved preferences on load
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      if (saved) {
+        window._mcState.enabled = !!saved.enabled;
+        window._mcState.voice = saved.voice !== false;
+        window._mcState.symbol = saved.symbol || 'NIFTY';
+        window._mcState.interval = saved.interval || '5m';
+        window._mcState.rate = parseFloat(saved.rate || 1.0) || 1.0;
+        const sEl = document.getElementById('mc-symbol');
+        const iEl = document.getElementById('mc-interval');
+        const rEl = document.getElementById('mc-rate');
+        if (sEl) sEl.value = window._mcState.symbol;
+        if (iEl) iEl.value = window._mcState.interval;
+        if (rEl) rEl.value = String(window._mcState.rate);
+      }
+    } catch (e) {}
+    _syncUiChrome();
+    if (window._mcState.enabled) {
+      _startTimer(true);
+      setTimeout(function() { window.mcFetchNow(false); }, 1200);
+    }
+  })();
+  </script>
 </body>
 </html>
 """
@@ -22422,6 +22861,28 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
                 return
+        elif self.path.startswith("/api/commentary/live"):
+            try:
+                from urllib.parse import parse_qs, urlparse
+                parsed = urlparse(self.path)
+                params = parse_qs(parsed.query)
+                sym = params.get("symbol", ["NIFTY"])[0]
+                iv = params.get("interval", ["5m"])[0]
+                from nifty_trader.dashboard.market_commentary import generate_market_commentary
+                res = generate_market_commentary(symbol=sym, interval=iv)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps(res).encode("utf-8"))
+                return
+            except Exception as ex:
+                logger.exception("Error in /api/commentary/live")
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+                return
         else:
             self.send_response(404)
             self.end_headers()
@@ -23176,6 +23637,31 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 return
             except Exception as ex:
                 logger.exception("Error in /api/chat")
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+                return
+        elif self.path == "/api/commentary/ask":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8")
+                req = json.loads(body) if body else {}
+                from nifty_trader.dashboard.market_commentary import answer_commentary_question
+                res = answer_commentary_question(
+                    question=req.get("question", ""),
+                    symbol=req.get("symbol", "NIFTY"),
+                    interval=req.get("interval", "5m"),
+                    snapshot=req.get("snapshot"),
+                    history=req.get("history"),
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(res).encode("utf-8"))
+                return
+            except Exception as ex:
+                logger.exception("Error in /api/commentary/ask")
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
