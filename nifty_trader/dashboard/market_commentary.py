@@ -1039,6 +1039,14 @@ def generate_market_commentary(
     # News & Sim
     extra = _get_news_and_sim_context(root)
 
+    # Active Live Strategy: AG stratagy1 (RSI Pullback Snapback + 200 EMA)
+    ag1 = {"name": "AG stratagy1", "active": True, "signal": "WAITING", "reason": "Evaluating live candles..."}
+    try:
+        from nifty_trader.strategies.custom_strategies.ag_strategy1 import evaluate_live_signal
+        ag1 = evaluate_live_signal(candles, symbol=sym)
+    except Exception as ex:
+        logger.debug("AG stratagy1 live eval skipped: %s", ex)
+
     # Final Readiness
     readiness = _evaluate_readiness(
         sym, spot, trend_dir, ema_bias, last_candle, confluence, level_behavior, sr, vp, oc, bn_info
@@ -1058,6 +1066,7 @@ def generate_market_commentary(
 
     summary_lines = [
         f"• **Status**: {wait_line}",
+        f"• **AG stratagy1 (LIVE ACTIVE)**: **{ag1.get('signal', 'WAITING')}** — {ag1.get('reason', '')}",
         f"• **Level Action**: {level_behavior['description']}",
         f"• **Candle & Pattern ({last_candle['time_ist']})**: {last_candle['color']} ({last_candle['range_pts']} pts, Vol {last_candle['vol_ratio']:.2f}x). {confluence['message']}",
         f"• **Bank Nifty & Heavyweights**: {bn_info['summary_line']}",
@@ -1079,6 +1088,8 @@ def generate_market_commentary(
             f"Bank Nifty is {bn_info['bn_bias'].lower()} at {bn_info['bn_total_pts']:+.0f} points, "
             f"with {bn_info['advances']} stocks advancing and {bn_info['declines']} declining."
         )
+    if ag1.get("signal") in ("BUY CALL", "BUY PUT"):
+        spoken.append(f"Alert from AG stratagy1! {ag1.get('reason', '')}")
     if readiness.get("is_waiting"):
         why = readiness["wait_reasons"][0] if readiness.get("wait_reasons") else "signals are mixed."
         spoken.append(f"Right now we are in a waiting position because {why}")
@@ -1123,6 +1134,7 @@ def generate_market_commentary(
             "volume_profile": vp,
             "option_chain": oc,
             "banknifty_contributors": bn_info,
+            "ag_strategy1": ag1,
             "news_sentiment": extra["news_sentiment"],
             "top_news": extra["top_news"],
             "active_positions": extra["active_positions"],
@@ -1150,6 +1162,14 @@ def _rule_based_detail_answer(question: str, snap: Dict[str, Any]) -> str:
     conf = m.get("confluence") or {}
     wl = m.get("watch_levels") or {}
     bn = m.get("banknifty_contributors") or {}
+    ag1 = m.get("ag_strategy1") or {}
+
+    if any(k in q for k in ("ag strat", "ag1", "strategy1", "stratagy1", "rsi pullback")):
+        return (
+            f"AG stratagy1 is currently ACTIVE in live market monitoring. "
+            f"Signal right now is {ag1.get('signal', 'WAITING')}. "
+            f"{ag1.get('reason', '')}"
+        )
 
     if any(k in q for k in ("bank", "contrib", "hdfc", "icici", "sbi", "heavy", "leader", "dragger")):
         if bn.get("available"):
