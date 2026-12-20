@@ -2,13 +2,17 @@
 Live Market Commentary & Voice Narration Engine for NIFTY Autonomous Trader.
 
 Produces periodic (1m / 2m / 3m / 5m / 10m / 15m / 30m) broadcaster-style
-market summaries grounded in live candles, candlestick patterns, CPR / S&R
-levels, Dow Theory trend, EMA 9/20, Volume Profile POC/VAH/VAL, Option Chain
-PCR & OI Walls, and 3-Pillar Trade Readiness (WAITING / PREPARE CE / PREPARE PE /
-READY CE / READY PE).
+market summaries using clear trader terms ("Buy Call" / "Buy Put") grounded in:
+  - Live candles, single/double/triple candlestick patterns & wick analysis
+  - Pattern + Level confluence (e.g. Hammer at Support -> Buy Call, Evening Star at Resistance -> Buy Put)
+  - Important level behavior: BROKE / RESPECTING / REVERSING / HEADING TOWARD
+  - Explicit Watch Levels (where price reaching opens a Buy Call or Buy Put opportunity)
+  - Bank Nifty & heavyweight contributors status (HDFCBANK, ICICIBANK, SBIN, RELIANCE, etc.)
+  - CPR / S&R pivots, Dow Theory trend, EMA 9/20, Volume Profile POC/VAH/VAL
+  - Option Chain PCR & Institutional OI Walls
+  - Clear WAITING status & exact reasons why we are waiting
 
-Also powers interactive follow-up Q&A ("Ask more detail") with both rich
-written explanations and clean, natural TTS-ready narration text.
+Also powers interactive follow-up Q&A ("Ask more detail") with clean TTS narration.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.request
@@ -33,7 +38,6 @@ except Exception:
 logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
-
 ALLOWED_INTERVALS = ("1m", "2m", "3m", "5m", "10m", "15m", "30m")
 
 
@@ -43,16 +47,13 @@ def _root_dir(root_dir: Optional[Path] = None) -> Path:
 
 def _norm_symbol(symbol: str) -> str:
     s = str(symbol or "NIFTY").upper().strip()
-    if "BANK" in s:
-        return "BANKNIFTY"
-    return "NIFTY"
+    return "BANKNIFTY" if "BANK" in s else "NIFTY"
 
 
 def _norm_interval(interval: str) -> str:
     iv = str(interval or "5m").lower().strip()
     if iv in ALLOWED_INTERVALS:
         return iv
-    # Accept plain digits like "5" or "15"
     if iv.isdigit() and f"{iv}m" in ALLOWED_INTERVALS:
         return f"{iv}m"
     return "5m"
@@ -75,11 +76,10 @@ def _wall_clearance(symbol: str) -> float:
 
 
 def _near_sr_threshold(symbol: str) -> float:
-    return 75.0 if symbol == "BANKNIFTY" else 30.0
+    return 80.0 if symbol == "BANKNIFTY" else 30.0
 
 
 def _resample_candles(candles: List[Dict[str, Any]], bucket_minutes: int) -> List[Dict[str, Any]]:
-    """Aggregates lower-timeframe candles into bucket_minutes OHLCV bars."""
     if not candles or bucket_minutes <= 1:
         return candles
     bucket_sec = bucket_minutes * 60
@@ -124,9 +124,7 @@ def _fetch_candles_dhan(symbol: str, interval: str) -> Tuple[List[Dict[str, Any]
 
 def _fetch_candles_yahoo(symbol: str, interval: str) -> Tuple[List[Dict[str, Any]], str]:
     ticker = "^NSEBANK" if symbol == "BANKNIFTY" else "^NSEI"
-    y_iv = "5m" if interval in ("3m", "10m") else interval
-    if interval == "3m":
-        y_iv = "1m"
+    y_iv = "5m" if interval == "10m" else ("1m" if interval == "3m" else interval)
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={y_iv}&range=5d"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
@@ -234,10 +232,8 @@ def _ema(values: List[float], period: int) -> List[float]:
 
 
 def _compute_volume_profile(candles: List[Dict[str, Any]], bins: int = 24) -> Dict[str, float]:
-    """Computes simple session Volume Profile (POC, VAH, VAL) from candles."""
     if not candles:
         return {"poc": 0.0, "vah": 0.0, "val": 0.0}
-    # Use latest session date in IST
     latest_day = datetime.fromtimestamp(int(candles[-1]["time"]), tz=IST).strftime("%Y-%m-%d")
     session_cands = [
         c for c in candles
@@ -306,7 +302,6 @@ def _load_option_chain_summary(root: Path, symbol: str, spot: float) -> Dict[str
         if isinstance(data, dict) and isinstance(data.get("records"), dict):
             rows = data["records"].get("data") or []
         if not isinstance(rows, list) or not rows:
-            # Handle summary-style JSON if present
             pcr_v = data.get("pcr") if isinstance(data, dict) else None
             if pcr_v is not None:
                 out["available"] = True
@@ -326,19 +321,10 @@ def _load_option_chain_summary(root: Path, symbol: str, spot: float) -> Dict[str
             if not isinstance(r, dict):
                 continue
             strike = r.get("strikePrice") or r.get("strike")
-            ce_oi = 0.0
-            pe_oi = 0.0
-            if isinstance(r.get("CE"), dict):
-                ce_oi = float(r["CE"].get("openInterest") or r["CE"].get("oi") or 0)
-                if not expiry:
-                    expiry = r["CE"].get("expiryDate")
-            else:
-                ce_oi = float(r.get("ce_oi") or r.get("call_oi") or 0)
-            if isinstance(r.get("PE"), dict):
-                pe_oi = float(r["PE"].get("openInterest") or r["PE"].get("oi") or 0)
-            else:
-                pe_oi = float(r.get("pe_oi") or r.get("put_oi") or 0)
-
+            ce_oi = float(r["CE"].get("openInterest") or r["CE"].get("oi") or 0) if isinstance(r.get("CE"), dict) else float(r.get("ce_oi") or r.get("call_oi") or 0)
+            pe_oi = float(r["PE"].get("openInterest") or r["PE"].get("oi") or 0) if isinstance(r.get("PE"), dict) else float(r.get("pe_oi") or r.get("put_oi") or 0)
+            if not expiry and isinstance(r.get("CE"), dict):
+                expiry = r["CE"].get("expiryDate")
             total_ce_oi += ce_oi
             total_pe_oi += pe_oi
             if strike is not None:
@@ -366,6 +352,93 @@ def _load_option_chain_summary(root: Path, symbol: str, spot: float) -> Dict[str
     except Exception as ex:
         logger.debug("Commentary option chain load error: %s", ex)
     return out
+
+
+def _get_contributors_and_banknifty_status(root: Path, primary_symbol: str, interval: str) -> Dict[str, Any]:
+    """Fetches live Bank Nifty & heavyweight contributors + sister-index trend alignment."""
+    info: Dict[str, Any] = {
+        "available": False,
+        "bn_price": None,
+        "bn_total_pts": 0.0,
+        "n50_total_pts": 0.0,
+        "bn_bias": "NEUTRAL",
+        "bn_ema_trend": "SIDEWAYS",
+        "advances": 0,
+        "declines": 0,
+        "unchanged": 0,
+        "top_gainers": [],
+        "top_draggers": [],
+        "bn_contributors": [],
+        "last_updated": "Unavailable",
+        "summary_line": "Bank Nifty & contributors data unavailable right now.",
+    }
+    try:
+        from nifty_trader.market_data.contributors_service import get_contributors_service
+        res = get_contributors_service(root).get_contributors_summary(force_refresh=False)
+        if res and res.get("contributors"):
+            bn_pts = float(res.get("bn_total_pts") or 0.0)
+            n50_pts = float(res.get("n50_total_pts") or 0.0)
+            bn_bias = "BULLISH" if bn_pts >= 40 else ("BEARISH" if bn_pts <= -40 else "NEUTRAL")
+            contribs = res.get("contributors") or []
+            bn_list = sorted(
+                [c for c in contribs if c.get("group") == "bn"],
+                key=lambda x: abs(float(x.get("bn_pts") or 0.0)),
+                reverse=True,
+            )[:5]
+            gainers = [
+                {"symbol": c.get("symbol"), "chg_pct": round(float(c.get("change_pct") or 0), 2), "pts": round(float(c.get("bn_pts") or c.get("n50_pts") or 0), 1)}
+                for c in (res.get("top_gainers") or [])[:3]
+            ]
+            draggers = [
+                {"symbol": c.get("symbol"), "chg_pct": round(float(c.get("change_pct") or 0), 2), "pts": round(float(c.get("bn_pts") or c.get("n50_pts") or 0), 1)}
+                for c in (res.get("top_draggers") or [])[:3]
+            ]
+            info.update({
+                "available": True,
+                "bn_price": res.get("bn_index_price"),
+                "bn_total_pts": round(bn_pts, 1),
+                "n50_total_pts": round(n50_pts, 1),
+                "bn_bias": bn_bias,
+                "advances": int(res.get("advances") or 0),
+                "declines": int(res.get("declines") or 0),
+                "unchanged": int(res.get("unchanged") or 0),
+                "top_gainers": gainers,
+                "top_draggers": draggers,
+                "bn_contributors": [
+                    {
+                        "symbol": c.get("symbol"),
+                        "chg_pct": round(float(c.get("change_pct") or 0), 2),
+                        "bn_pts": round(float(c.get("bn_pts") or 0), 1),
+                        "direction": c.get("direction", "flat"),
+                    }
+                    for c in bn_list
+                ],
+                "last_updated": res.get("last_updated", ""),
+            })
+    except Exception as ex:
+        logger.debug("Commentary contributors fetch error: %s", ex)
+
+    # Check live Bank Nifty candle bias for sister-index alignment
+    try:
+        bn_cands, _ = _fetch_candles_yahoo("BANKNIFTY", interval) if primary_symbol == "NIFTY" else ([], "")
+        if bn_cands and len(bn_cands) >= 20:
+            cl = [float(c["close"]) for c in bn_cands]
+            e9, e20 = _ema(cl, 9)[-1], _ema(cl, 20)[-1]
+            info["bn_price"] = round(cl[-1], 2)
+            info["bn_ema_trend"] = "BULLISH" if cl[-1] > e9 > e20 else ("BEARISH" if cl[-1] < e9 < e20 else "SIDEWAYS")
+    except Exception:
+        pass
+
+    if info["available"]:
+        bn_str = f"BANKNIFTY @ {info['bn_price']:,.0f}" if info["bn_price"] else "BANKNIFTY"
+        g_str = ", ".join(f"{g['symbol']} ({g['chg_pct']:+.2f}%)" for g in info["top_gainers"][:2]) or "None"
+        d_str = ", ".join(f"{d['symbol']} ({d['chg_pct']:+.2f}%)" for d in info["top_draggers"][:2]) or "None"
+        info["summary_line"] = (
+            f"{bn_str} [{info['bn_bias']}, {info['bn_total_pts']:+.1f} pts] | "
+            f"Breadth: {info['advances']} Up / {info['declines']} Down | "
+            f"Leaders: {g_str} | Draggers: {d_str}."
+        )
+    return info
 
 
 def _get_news_and_sim_context(root: Path) -> Dict[str, Any]:
@@ -410,7 +483,6 @@ def _analyze_latest_candle(candles: List[Dict[str, Any]]) -> Dict[str, Any]:
     prev_vols = [float(x.get("volume", 0) or 0) for x in candles[-21:-1]]
     avg_vol = sum(prev_vols) / len(prev_vols) if prev_vols else 0.0
     vol_ratio = round(v / avg_vol, 2) if (avg_vol > 0 and v > 0) else 0.0
-
     ts_ist = datetime.fromtimestamp(int(c["time"]), tz=IST).strftime("%H:%M IST")
     return {
         "time_ist": ts_ist,
@@ -430,27 +502,26 @@ def _analyze_latest_candle(candles: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _nearest_sr_levels(spot: float, cpr: Optional[Dict[str, Any]], symbol: str) -> Dict[str, Any]:
+def _nearest_sr_levels(spot: float, cpr: Optional[Dict[str, Any]], vp: Dict[str, float], oc: Dict[str, Any], symbol: str) -> Dict[str, Any]:
     if not cpr or spot <= 0:
         return {"nearest_support": None, "nearest_resistance": None, "zone_status": "UNKNOWN", "levels": {}}
-    level_keys = [
-        ("S4", cpr.get("s4")),
-        ("S3", cpr.get("s3")),
-        ("S2", cpr.get("s2")),
-        ("S1", cpr.get("s1")),
-        ("PDL", cpr.get("prev_low")),
-        ("BC", cpr.get("bc")),
-        ("Pivot", cpr.get("pivot")),
-        ("TC", cpr.get("tc")),
-        ("PDH", cpr.get("prev_high")),
-        ("R1", cpr.get("r1")),
-        ("R2", cpr.get("r2")),
-        ("R3", cpr.get("r3")),
-        ("R4", cpr.get("r4")),
-    ]
-    valid = [(k, float(v)) for k, v in level_keys if v is not None]
-    supports = sorted([(k, v, round(spot - v, 1)) for k, v in valid if v <= spot], key=lambda x: x[2])
-    resistances = sorted([(k, v, round(v - spot, 1)) for k, v in valid if v >= spot], key=lambda x: x[2])
+    level_items: List[Tuple[str, float]] = []
+    for k, raw in [
+        ("S4", cpr.get("s4")), ("S3", cpr.get("s3")), ("S2", cpr.get("s2")), ("S1", cpr.get("s1")),
+        ("PDL", cpr.get("prev_low")), ("BC", cpr.get("bc")), ("Pivot", cpr.get("pivot")), ("TC", cpr.get("tc")),
+        ("PDH", cpr.get("prev_high")), ("R1", cpr.get("r1")), ("R2", cpr.get("r2")), ("R3", cpr.get("r3")), ("R4", cpr.get("r4")),
+    ]:
+        if raw is not None:
+            level_items.append((k, round(float(raw), 2)))
+    if vp.get("poc"):
+        level_items.append(("POC", round(float(vp["poc"]), 2)))
+    if oc.get("max_call_oi_strike"):
+        level_items.append(("Call OI Wall", float(oc["max_call_oi_strike"])))
+    if oc.get("max_put_oi_strike"):
+        level_items.append(("Put OI Floor", float(oc["max_put_oi_strike"])))
+
+    supports = sorted([(k, v, round(spot - v, 1)) for k, v in level_items if v <= spot], key=lambda x: x[2])
+    resistances = sorted([(k, v, round(v - spot, 1)) for k, v in level_items if v >= spot], key=lambda x: x[2])
 
     ns = {"name": supports[0][0], "price": supports[0][1], "dist": supports[0][2]} if supports else None
     nr = {"name": resistances[0][0], "price": resistances[0][1], "dist": resistances[0][2]} if resistances else None
@@ -470,10 +541,223 @@ def _nearest_sr_levels(spot: float, cpr: Optional[Dict[str, Any]], symbol: str) 
     return {
         "nearest_support": ns,
         "nearest_resistance": nr,
+        "all_supports": [{"name": k, "price": v, "dist": d} for k, v, d in supports[:4]],
+        "all_resistances": [{"name": k, "price": v, "dist": d} for k, v, d in resistances[:4]],
         "zone_status": zone_status,
         "cpr_width_class": cpr.get("width_class", "Average"),
-        "levels": {k: v for k, v in valid},
+        "levels": {k: v for k, v in level_items},
     }
+
+
+def _analyze_level_behavior(candles: List[Dict[str, Any]], sr: Dict[str, Any], symbol: str) -> Dict[str, Any]:
+    """Determines whether price BROKE, RESPECTED, REVERSED FROM, or is HEADING TOWARD a key level."""
+    levels = sr.get("levels") or {}
+    if len(candles) < 3 or not levels:
+        return {"action": "UNKNOWN", "level_name": None, "level_price": None, "description": "Waiting for more bars to confirm level reaction.", "target_level": None}
+
+    cur = candles[-1]
+    prev = candles[-2]
+    spot = float(cur["close"])
+    prev_close = float(prev["close"])
+    cur_high, cur_low, cur_open = float(cur["high"]), float(cur["low"]), float(cur["open"])
+    thr = _near_sr_threshold(symbol)
+    touch_tol = max(10.0, thr * 0.45)
+
+    # 1. Check fresh clean BREAK above / below an important level
+    important_order = ["PDH", "PDL", "R1", "S1", "R2", "S2", "TC", "BC", "Pivot", "POC", "Call OI Wall", "Put OI Floor", "R3", "S3"]
+    for name in important_order:
+        lvl = levels.get(name)
+        if lvl is None:
+            continue
+        if prev_close < lvl <= spot and spot - lvl >= 2.0:
+            nxt = sr.get("nearest_resistance")
+            nxt_txt = f" Next target heading toward {nxt['name']} ({nxt['price']:.0f}, {nxt['dist']:.0f} pts away)." if (nxt and nxt["price"] > spot + 5) else ""
+            return {
+                "action": "BROKE_ABOVE",
+                "level_name": name,
+                "level_price": lvl,
+                "description": f"Price just BROKE ABOVE {name} ({lvl:.0f}) — bullish breakout momentum.{nxt_txt}",
+                "direction_hint": "BUY_CALL",
+                "target_level": nxt,
+            }
+        if prev_close > lvl >= spot and lvl - spot >= 2.0:
+            nxt = sr.get("nearest_support")
+            nxt_txt = f" Next target heading toward {nxt['name']} ({nxt['price']:.0f}, {nxt['dist']:.0f} pts away)." if (nxt and nxt["price"] < spot - 5) else ""
+            return {
+                "action": "BROKE_BELOW",
+                "level_name": name,
+                "level_price": lvl,
+                "description": f"Price just BROKE BELOW {name} ({lvl:.0f}) — bearish breakdown momentum.{nxt_txt}",
+                "direction_hint": "BUY_PUT",
+                "target_level": nxt,
+            }
+
+    # 2. Check RESPECTING (bouncing off support) or REVERSING (rejecting resistance)
+    ns = sr.get("nearest_support")
+    nr = sr.get("nearest_resistance")
+    if ns and (cur_low <= ns["price"] + touch_tol and spot > ns["price"]) and (spot >= cur_open or float(cur["close"]) - cur_low > (cur_high - cur_low) * 0.45):
+        return {
+            "action": "RESPECTING_SUPPORT",
+            "level_name": ns["name"],
+            "level_price": ns["price"],
+            "description": f"Price is RESPECTING support {ns['name']} ({ns['price']:.0f}) — buyers stepped in and held the level. Watch for a move up toward {nr['name']} ({nr['price']:.0f})." if nr else f"Price is RESPECTING support {ns['name']} ({ns['price']:.0f}).",
+            "direction_hint": "BUY_CALL",
+            "target_level": nr,
+        }
+    if nr and (cur_high >= nr["price"] - touch_tol and spot < nr["price"]) and (spot <= cur_open or cur_high - float(cur["close"]) > (cur_high - cur_low) * 0.45):
+        return {
+            "action": "REVERSING_FROM_RESISTANCE",
+            "level_name": nr["name"],
+            "level_price": nr["price"],
+            "description": f"Price is REJECTING / REVERSING from resistance {nr['name']} ({nr['price']:.0f}) — sellers defended the level. Watch for a slide toward {ns['name']} ({ns['price']:.0f})." if ns else f"Price is REJECTING resistance {nr['name']} ({nr['price']:.0f}).",
+            "direction_hint": "BUY_PUT",
+            "target_level": ns,
+        }
+
+    # 3. Otherwise HEADING TOWARD based on recent 3-bar momentum
+    move = spot - float(candles[-4]["close"]) if len(candles) >= 4 else (spot - prev_close)
+    if move > 3 and nr:
+        return {
+            "action": "HEADING_TO_RESISTANCE",
+            "level_name": nr["name"],
+            "level_price": nr["price"],
+            "description": f"Price is drifting UP, heading toward resistance {nr['name']} ({nr['price']:.0f}, {nr['dist']:.0f} pts away).",
+            "direction_hint": "NEUTRAL",
+            "target_level": nr,
+        }
+    if move < -3 and ns:
+        return {
+            "action": "HEADING_TO_SUPPORT",
+            "level_name": ns["name"],
+            "level_price": ns["price"],
+            "description": f"Price is drifting DOWN, heading toward support {ns['name']} ({ns['price']:.0f}, {ns['dist']:.0f} pts away).",
+            "direction_hint": "NEUTRAL",
+            "target_level": ns,
+        }
+
+    return {
+        "action": "CONSOLIDATING",
+        "level_name": None,
+        "level_price": None,
+        "description": f"Price is consolidating between {ns['name']} ({ns['price']:.0f}) and {nr['name']} ({nr['price']:.0f}) without breaking either side yet." if (ns and nr) else "Price is moving sideways in a tight range.",
+        "direction_hint": "WAIT",
+        "target_level": None,
+    }
+
+
+def _analyze_pattern_confluence(
+    recent_patterns: List[Dict[str, Any]],
+    sr: Dict[str, Any],
+    level_behavior: Dict[str, Any],
+    symbol: str,
+) -> Dict[str, Any]:
+    """Pairs detected single/double/triple candle patterns with the S/R level they formed at."""
+    if not recent_patterns:
+        return {
+            "has_pattern": False,
+            "pattern_name": None,
+            "category": None,
+            "sentiment": None,
+            "strength": "NONE",
+            "signal": "NONE",
+            "message": "No strong single, double, or triple candlestick pattern on the latest bars — wait for confirmation.",
+        }
+
+    p = recent_patterns[-1]
+    name = str(p.get("name") or p.get("id") or "Pattern")
+    cat = str(p.get("category") or p.get("type") or "candle").lower()
+    sent = str(p.get("sentiment") or p.get("bias") or "NEUTRAL").upper()
+    ns = sr.get("nearest_support")
+    nr = sr.get("nearest_resistance")
+    thr = _near_sr_threshold(symbol)
+
+    near_sup = bool(ns and ns["dist"] <= thr)
+    near_res = bool(nr and nr["dist"] <= thr)
+    is_bull = "BULL" in sent
+    is_bear = "BEAR" in sent
+    act = level_behavior.get("action", "")
+
+    if is_bull and (near_sup or act == "RESPECTING_SUPPORT"):
+        lvl_txt = f"{ns['name']} ({ns['price']:.0f})" if ns else "Support"
+        return {
+            "has_pattern": True,
+            "pattern_name": name,
+            "category": cat,
+            "sentiment": "BULLISH",
+            "strength": "HIGH",
+            "signal": "BUY_CALL",
+            "message": f"STRONG CONFLUENCE: Bullish {name} ({cat}-candle) formed right at support {lvl_txt} — high-conviction sign for price reversal and Buy Call!",
+        }
+    if is_bear and (near_res or act == "REVERSING_FROM_RESISTANCE"):
+        lvl_txt = f"{nr['name']} ({nr['price']:.0f})" if nr else "Resistance"
+        return {
+            "has_pattern": True,
+            "pattern_name": name,
+            "category": cat,
+            "sentiment": "BEARISH",
+            "strength": "HIGH",
+            "signal": "BUY_PUT",
+            "message": f"STRONG CONFLUENCE: Bearish {name} ({cat}-candle) formed right at resistance {lvl_txt} — high-conviction sign for price reversal and Buy Put!",
+        }
+    if is_bull and act == "BROKE_ABOVE":
+        return {
+            "has_pattern": True,
+            "pattern_name": name,
+            "category": cat,
+            "sentiment": "BULLISH",
+            "strength": "HIGH",
+            "signal": "BUY_CALL",
+            "message": f"BREAKOUT CONFIRMATION: Bullish {name} confirmed the break above {level_behavior.get('level_name')} ({level_behavior.get('level_price')}) — favors Buy Call!",
+        }
+    if is_bear and act == "BROKE_BELOW":
+        return {
+            "has_pattern": True,
+            "pattern_name": name,
+            "category": cat,
+            "sentiment": "BEARISH",
+            "strength": "HIGH",
+            "signal": "BUY_PUT",
+            "message": f"BREAKDOWN CONFIRMATION: Bearish {name} confirmed the break below {level_behavior.get('level_name')} ({level_behavior.get('level_price')}) — favors Buy Put!",
+        }
+
+    # Pattern formed mid-air (lower reliability)
+    return {
+        "has_pattern": True,
+        "pattern_name": name,
+        "category": cat,
+        "sentiment": sent,
+        "strength": "MEDIUM_LOW",
+        "signal": "WATCH",
+        "message": f"{name} ({sent}, {cat}-candle) formed, but it is NOT directly on a major Support or Resistance line — lower reliability. Wait for price to test a key level or break out.",
+    }
+
+
+def _build_watch_levels(symbol: str, spot: float, sr: Dict[str, Any], vp: Dict[str, float], oc: Dict[str, Any]) -> Dict[str, str]:
+    """Tells the trader the exact levels where reaching opens a Buy Call or Buy Put opportunity."""
+    ns = sr.get("nearest_support")
+    nr = sr.get("nearest_resistance")
+    call_strike = _suggested_itm_strike(symbol, spot, "CE") or f"{symbol} ITM Call"
+    put_strike = _suggested_itm_strike(symbol, spot, "PE") or f"{symbol} ITM Put"
+
+    if ns and nr:
+        buy_call_watch = (
+            f"If price pulls back to {ns['name']} ({ns['price']:.0f}) and forms a Bullish Hammer/Engulfing/Morning Star, "
+            f"OR gives a strong close above {nr['name']} ({nr['price']:.0f}) with volume -> Buy Call opportunity ({call_strike})."
+        )
+        buy_put_watch = (
+            f"If price rallies to {nr['name']} ({nr['price']:.0f}) and forms a Shooting Star/Evening Star/Bearish Engulfing, "
+            f"OR breaks cleanly below {ns['name']} ({ns['price']:.0f}) with volume -> Buy Put opportunity ({put_strike})."
+        )
+    else:
+        buy_call_watch = f"Watch for a clean close above POC ({vp.get('poc', 0):.0f}) with volume for Buy Call ({call_strike})."
+        buy_put_watch = f"Watch for a clean close below POC ({vp.get('poc', 0):.0f}) with volume for Buy Put ({put_strike})."
+
+    if oc.get("max_call_oi_strike"):
+        buy_put_watch += f" Key Call OI resistance wall: {oc['max_call_oi_strike']}."
+    if oc.get("max_put_oi_strike"):
+        buy_call_watch += f" Key Put OI support floor: {oc['max_put_oi_strike']}."
+
+    return {"buy_call_watch": buy_call_watch, "buy_put_watch": buy_put_watch}
 
 
 def _suggested_itm_strike(symbol: str, spot: float, direction: str) -> Optional[str]:
@@ -482,9 +766,9 @@ def _suggested_itm_strike(symbol: str, spot: float, direction: str) -> Optional[
     step = _strike_step(symbol)
     atm = int(round(spot / step) * step)
     if direction == "CE":
-        return f"{symbol} {atm - step} CE (ITM)"
+        return f"{symbol} {atm - step} CE (Buy Call • ITM)"
     if direction == "PE":
-        return f"{symbol} {atm + step} PE (ITM)"
+        return f"{symbol} {atm + step} PE (Buy Put • ITM)"
     return None
 
 
@@ -494,19 +778,19 @@ def _evaluate_readiness(
     trend_dir: str,
     ema_bias: str,
     last_candle: Dict[str, Any],
-    recent_patterns: List[Dict[str, Any]],
+    confluence: Dict[str, Any],
+    level_behavior: Dict[str, Any],
     sr: Dict[str, Any],
     vp: Dict[str, float],
     oc: Dict[str, Any],
+    bn_info: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Applies the 3-Pillar Institutional logic to classify WAIT / PREPARE / READY."""
     reasons_wait: List[str] = []
     bull_score = 0
     bear_score = 0
     clearance = _wall_clearance(symbol)
-    thr = _near_sr_threshold(symbol)
 
-    # Pillar 1: Trend / EMA / PCR
+    # 1. Trend & EMA
     if trend_dir == "BULLISH":
         bull_score += 2
     elif trend_dir == "BEARISH":
@@ -521,6 +805,19 @@ def _evaluate_readiness(
     else:
         reasons_wait.append("EMA 9 and EMA 20 are flat or tangled.")
 
+    # 2. Bank Nifty & Contributors alignment
+    bn_bias = bn_info.get("bn_bias", "NEUTRAL")
+    if bn_info.get("available"):
+        if bn_bias == "BULLISH":
+            bull_score += 1
+        elif bn_bias == "BEARISH":
+            bear_score += 1
+        if trend_dir == "BULLISH" and bn_bias == "BEARISH":
+            reasons_wait.append(f"Bank Nifty is diverging bearish ({bn_info['bn_total_pts']:+.1f} pts) against Nifty uptrend.")
+        elif trend_dir == "BEARISH" and bn_bias == "BULLISH":
+            reasons_wait.append(f"Bank Nifty is diverging bullish ({bn_info['bn_total_pts']:+.1f} pts) against Nifty downtrend.")
+
+    # 3. PCR
     pcr = oc.get("pcr")
     if pcr is not None:
         if pcr >= 1.05:
@@ -528,18 +825,14 @@ def _evaluate_readiness(
         elif pcr <= 0.90:
             bear_score += 1
         else:
-            reasons_wait.append(f"Option Chain PCR is neutral at {pcr:.2f} (need >= 1.05 for CE or <= 0.90 for PE).")
+            reasons_wait.append(f"Option Chain PCR is neutral at {pcr:.2f} (need >= 1.05 for Buy Call or <= 0.90 for Buy Put).")
 
-    # Pillar 2: POC & S/R & OI Wall Clearance
+    # 4. POC & CPR & OI Wall Clearance
     poc = vp.get("poc", 0.0)
     if poc > 0 and spot > 0:
-        if spot >= poc:
-            bull_score += 1
-        else:
-            bear_score += 1
+        bull_score += 1 if spot >= poc else 0
+        bear_score += 1 if spot < poc else 0
 
-    ns = sr.get("nearest_support")
-    nr = sr.get("nearest_resistance")
     inside_cpr = "INSIDE CPR" in sr.get("zone_status", "")
     if inside_cpr:
         reasons_wait.append("Price is trapped inside the CPR zone — classic chop area.")
@@ -547,146 +840,120 @@ def _evaluate_readiness(
     near_call_wall = oc.get("dist_to_call_wall") is not None and 0 <= oc["dist_to_call_wall"] <= clearance
     near_put_wall = oc.get("dist_to_put_wall") is not None and 0 <= oc["dist_to_put_wall"] <= clearance
     if near_call_wall:
-        reasons_wait.append(
-            f"Spot is only {oc['dist_to_call_wall']:.0f} pts below Max Call OI Wall ({oc['max_call_oi_strike']}) — avoid chasing CE into resistance."
-        )
+        reasons_wait.append(f"Spot is only {oc['dist_to_call_wall']:.0f} pts below Max Call OI Wall ({oc['max_call_oi_strike']}) — avoid chasing Buy Call into resistance.")
     if near_put_wall:
-        reasons_wait.append(
-            f"Spot is only {oc['dist_to_put_wall']:.0f} pts above Max Put OI Floor ({oc['max_put_oi_strike']}) — avoid chasing PE into support."
-        )
+        reasons_wait.append(f"Spot is only {oc['dist_to_put_wall']:.0f} pts above Max Put OI Floor ({oc['max_put_oi_strike']}) — avoid chasing Buy Put into support.")
 
-    # Pillar 3: Candle Trigger & Volume
-    pat_bias = None
-    pat_name = None
-    if recent_patterns:
-        latest_p = recent_patterns[-1]
-        pat_name = latest_p.get("name") or latest_p.get("pattern") or latest_p.get("id")
-        sent = str(latest_p.get("sentiment") or latest_p.get("bias") or "").upper()
-        if "BULL" in sent:
-            bull_score += 1
-            pat_bias = "BULLISH"
-        elif "BEAR" in sent:
-            bear_score += 1
-            pat_bias = "BEARISH"
+    # 5. Candle + Level Confluence
+    if confluence.get("signal") == "BUY_CALL":
+        bull_score += 2
+    elif confluence.get("signal") == "BUY_PUT":
+        bear_score += 2
 
     vol_ratio = last_candle.get("vol_ratio", 0.0)
     if 0 < vol_ratio < 1.0:
         reasons_wait.append(f"Volume is light ({vol_ratio:.2f}x of 20-bar average; wait for >= 1.0x confirmation).")
 
-    # Check Setup B (Wall Reversal / Fade the Wall)
+    # Wall Fade (Setup B 1:7)
     if near_call_wall and last_candle.get("is_rejection_high"):
         return {
             "status": "PREPARE_PE",
-            "badge": "PREPARE PE (Wall Fade)",
+            "is_waiting": False,
+            "badge": "PREPARE BUY PUT (Wall Rejection)",
             "setup_type": "Setup B — Wall Reversal (1:7 R:R)",
-            "direction": "PE",
+            "direction": "BUY_PUT",
             "suggested_strike": _suggested_itm_strike(symbol, spot, "PE"),
             "wait_reasons": [],
-            "action_note": (
-                f"Upper wick rejection ({last_candle['upper_wick_pct']}%) right near Call OI Wall {oc['max_call_oi_strike']}. "
-                f"Prepare 1 Lot ITM PE on follow-through red close. Tight SL 15 pts, target POC {poc:.0f}."
-            ),
+            "action_note": f"Upper wick rejection ({last_candle['upper_wick_pct']}%) right near Call OI Wall {oc['max_call_oi_strike']}. Prepare to Buy Put (1 Lot ITM) on follow-through red close. SL 15 pts, target POC {poc:.0f}.",
             "bull_score": bull_score,
             "bear_score": bear_score,
         }
     if near_put_wall and last_candle.get("is_rejection_low"):
         return {
             "status": "PREPARE_CE",
-            "badge": "PREPARE CE (Floor Bounce)",
+            "is_waiting": False,
+            "badge": "PREPARE BUY CALL (Floor Bounce)",
             "setup_type": "Setup B — Wall Reversal (1:7 R:R)",
-            "direction": "CE",
+            "direction": "BUY_CALL",
             "suggested_strike": _suggested_itm_strike(symbol, spot, "CE"),
             "wait_reasons": [],
-            "action_note": (
-                f"Lower wick rejection ({last_candle['lower_wick_pct']}%) right near Put OI Floor {oc['max_put_oi_strike']}. "
-                f"Prepare 1 Lot ITM CE on follow-through green close. Tight SL 15 pts, target POC {poc:.0f}."
-            ),
+            "action_note": f"Lower wick rejection ({last_candle['lower_wick_pct']}%) right near Put OI Floor {oc['max_put_oi_strike']}. Prepare to Buy Call (1 Lot ITM) on follow-through green close. SL 15 pts, target POC {poc:.0f}.",
             "bull_score": bull_score,
             "bear_score": bear_score,
         }
 
-    # Check Setup A (Trend Continuation)
-    if bull_score >= 4 and not inside_cpr and not near_call_wall and bull_score >= bear_score + 2:
-        is_ready = (last_candle.get("color", "").startswith("BULLISH") and (vol_ratio >= 1.0 or vol_ratio == 0.0))
+    # Strong confluence signal from pattern + level!
+    if confluence.get("strength") == "HIGH" and confluence.get("signal") == "BUY_CALL" and not near_call_wall:
+        is_ready = last_candle.get("color", "").startswith("BULLISH") and (vol_ratio >= 1.0 or vol_ratio == 0.0) and bull_score >= bear_score
         return {
             "status": "READY_CE" if is_ready else "PREPARE_CE",
-            "badge": "READY CE (ITM)" if is_ready else "PREPARE CE",
-            "setup_type": "Setup A — Trend Continuation (1:3 R:R)",
-            "direction": "CE",
+            "is_waiting": not is_ready,
+            "badge": "BUY CALL READY (Confirmed)" if is_ready else "PREPARE BUY CALL (Pattern at Support)",
+            "setup_type": "Pattern + Level Confluence",
+            "direction": "BUY_CALL",
             "suggested_strike": _suggested_itm_strike(symbol, spot, "CE"),
             "wait_reasons": [] if is_ready else reasons_wait[:2],
-            "action_note": (
-                f"Bullish alignment ({bull_score} vs {bear_score}). "
-                f"{'Trigger active!' if is_ready else 'Watch for a strong green confirmation candle close.'} "
-                f"Plan: 1 Lot {_suggested_itm_strike(symbol, spot, 'CE')} | SL 20 pts | Target 60 pts."
-            ),
+            "action_note": f"{confluence['message']} Plan: 1 Lot {_suggested_itm_strike(symbol, spot, 'CE')} | SL 20 pts | Target 60 pts.",
             "bull_score": bull_score,
             "bear_score": bear_score,
         }
-
-    if bear_score >= 4 and not inside_cpr and not near_put_wall and bear_score >= bull_score + 2:
-        is_ready = (last_candle.get("color", "").startswith("BEARISH") and (vol_ratio >= 1.0 or vol_ratio == 0.0))
+    if confluence.get("strength") == "HIGH" and confluence.get("signal") == "BUY_PUT" and not near_put_wall:
+        is_ready = last_candle.get("color", "").startswith("BEARISH") and (vol_ratio >= 1.0 or vol_ratio == 0.0) and bear_score >= bull_score
         return {
             "status": "READY_PE" if is_ready else "PREPARE_PE",
-            "badge": "READY PE (ITM)" if is_ready else "PREPARE PE",
-            "setup_type": "Setup A — Trend Continuation (1:3 R:R)",
-            "direction": "PE",
+            "is_waiting": not is_ready,
+            "badge": "BUY PUT READY (Confirmed)" if is_ready else "PREPARE BUY PUT (Pattern at Resistance)",
+            "setup_type": "Pattern + Level Confluence",
+            "direction": "BUY_PUT",
             "suggested_strike": _suggested_itm_strike(symbol, spot, "PE"),
             "wait_reasons": [] if is_ready else reasons_wait[:2],
-            "action_note": (
-                f"Bearish alignment ({bear_score} vs {bull_score}). "
-                f"{'Trigger active!' if is_ready else 'Watch for a strong red confirmation candle close.'} "
-                f"Plan: 1 Lot {_suggested_itm_strike(symbol, spot, 'PE')} | SL 20 pts | Target 60 pts."
-            ),
+            "action_note": f"{confluence['message']} Plan: 1 Lot {_suggested_itm_strike(symbol, spot, 'PE')} | SL 20 pts | Target 60 pts.",
             "bull_score": bull_score,
             "bear_score": bear_score,
         }
 
-    # Early heads-up near key S/R
-    if ns and ns["dist"] <= thr and pat_bias == "BULLISH":
+    # Trend Continuation (Setup A 1:3)
+    if bull_score >= 4 and not inside_cpr and not near_call_wall and bull_score >= bear_score + 2:
+        is_ready = last_candle.get("color", "").startswith("BULLISH") and (vol_ratio >= 1.0 or vol_ratio == 0.0)
         return {
-            "status": "PREPARE_CE",
-            "badge": "PREPARE CE (Near Support)",
-            "setup_type": "Watch Reversal / Bounce",
-            "direction": "CE",
+            "status": "READY_CE" if is_ready else "PREPARE_CE",
+            "is_waiting": not is_ready,
+            "badge": "BUY CALL READY (Trend)" if is_ready else "PREPARE BUY CALL",
+            "setup_type": "Setup A — Trend Continuation (1:3 R:R)",
+            "direction": "BUY_CALL",
             "suggested_strike": _suggested_itm_strike(symbol, spot, "CE"),
-            "wait_reasons": reasons_wait[:2],
-            "action_note": (
-                f"Bullish candle pattern ({pat_name}) near support {ns['name']} ({ns['price']:.0f}). "
-                f"Get ready for CE if next candle breaks high with volume."
-            ),
+            "wait_reasons": [] if is_ready else reasons_wait[:2],
+            "action_note": f"Bullish alignment ({bull_score} vs {bear_score}). {'Buy Call trigger active!' if is_ready else 'Wait for a strong green confirmation close before Buy Call.'} Plan: 1 Lot {_suggested_itm_strike(symbol, spot, 'CE')} | SL 20 pts | Target 60 pts.",
             "bull_score": bull_score,
             "bear_score": bear_score,
         }
-    if nr and nr["dist"] <= thr and pat_bias == "BEARISH":
+    if bear_score >= 4 and not inside_cpr and not near_put_wall and bear_score >= bull_score + 2:
+        is_ready = last_candle.get("color", "").startswith("BEARISH") and (vol_ratio >= 1.0 or vol_ratio == 0.0)
         return {
-            "status": "PREPARE_PE",
-            "badge": "PREPARE PE (Near Resistance)",
-            "setup_type": "Watch Reversal / Rejection",
-            "direction": "PE",
+            "status": "READY_PE" if is_ready else "PREPARE_PE",
+            "is_waiting": not is_ready,
+            "badge": "BUY PUT READY (Trend)" if is_ready else "PREPARE BUY PUT",
+            "setup_type": "Setup A — Trend Continuation (1:3 R:R)",
+            "direction": "BUY_PUT",
             "suggested_strike": _suggested_itm_strike(symbol, spot, "PE"),
-            "wait_reasons": reasons_wait[:2],
-            "action_note": (
-                f"Bearish candle pattern ({pat_name}) near resistance {nr['name']} ({nr['price']:.0f}). "
-                f"Get ready for PE if next candle breaks low with volume."
-            ),
+            "wait_reasons": [] if is_ready else reasons_wait[:2],
+            "action_note": f"Bearish alignment ({bear_score} vs {bull_score}). {'Buy Put trigger active!' if is_ready else 'Wait for a strong red confirmation close before Buy Put.'} Plan: 1 Lot {_suggested_itm_strike(symbol, spot, 'PE')} | SL 20 pts | Target 60 pts.",
             "bull_score": bull_score,
             "bear_score": bear_score,
         }
 
-    # Otherwise WAITING
+    # Waiting Position
     if not reasons_wait:
-        reasons_wait.append(
-            f"Mixed signals right now (Bull score {bull_score} vs Bear score {bear_score}). Patience saves capital!"
-        )
+        reasons_wait.append(f"Mixed signals right now (Bull score {bull_score} vs Bear score {bear_score}). No clear Buy Call or Buy Put edge yet.")
     return {
         "status": "WAITING",
-        "badge": "WAITING (No Edge Yet)",
-        "setup_type": "Standby — Protect Capital",
+        "is_waiting": True,
+        "badge": "WAITING POSITION (No Clear Edge)",
+        "setup_type": "Standby — Wait for Level Confirmation",
         "direction": "NONE",
         "suggested_strike": None,
         "wait_reasons": reasons_wait,
-        "action_note": "Stay patient. Let the market show a clean breakout or wall rejection before entering.",
+        "action_note": "Stay patient in Waiting position. Watch the Buy Call and Buy Put opportunity levels below.",
         "bull_score": bull_score,
         "bear_score": bear_score,
     }
@@ -697,7 +964,6 @@ def generate_market_commentary(
     interval: str = "5m",
     root_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Generates a complete, live market commentary snapshot with TTS narration."""
     root = _root_dir(root_dir)
     sym = _norm_symbol(symbol)
     iv = _norm_interval(interval)
@@ -713,7 +979,7 @@ def generate_market_commentary(
             "headline": f"{sym} ({iv}): Live candle data unavailable right now.",
             "summary_text": "Could not load candles from Dhan, Yahoo Finance, or local database.",
             "narration_text": f"No live candle data is available for {sym} right now. Please check your connection and try refreshing.",
-            "readiness": {"status": "WAITING", "badge": "NO DATA", "wait_reasons": ["Market data feed unavailable."]},
+            "readiness": {"status": "WAITING", "is_waiting": True, "badge": "NO DATA", "wait_reasons": ["Market data feed unavailable."]},
             "metrics": {},
         }
 
@@ -722,19 +988,13 @@ def generate_market_commentary(
     closes = [float(c["close"]) for c in candles]
     ema9 = _ema(closes, 9)[-1] if len(closes) >= 2 else spot
     ema20 = _ema(closes, 20)[-1] if len(closes) >= 2 else spot
-    if spot > ema9 > ema20:
-        ema_bias = "BULLISH"
-    elif spot < ema9 < ema20:
-        ema_bias = "BEARISH"
-    else:
-        ema_bias = "NEUTRAL"
+    ema_bias = "BULLISH" if spot > ema9 > ema20 else ("BEARISH" if spot < ema9 < ema20 else "NEUTRAL")
 
-    # Candlestick patterns
+    # Single / Double / Triple Candle patterns
     recent_patterns: List[Dict[str, Any]] = []
     try:
         from nifty_trader.features.candle_patterns import identify_candle_patterns
         all_pats = identify_candle_patterns(candles[-60:], timeframe=iv, trend_context=True)
-        # Keep patterns on the last 3 bars
         tail_times = {int(c["time"]) for c in candles[-3:]}
         recent_patterns = [p for p in all_pats if int(p.get("time", 0)) in tail_times]
         if not recent_patterns and all_pats:
@@ -742,7 +1002,7 @@ def generate_market_commentary(
     except Exception as ex:
         logger.debug("Pattern detection skipped: %s", ex)
 
-    # CPR / Support & Resistance
+    # CPR & S/R + POC + Option Chain
     cpr_current = None
     try:
         from nifty_trader.features.cpr_levels import calculate_cpr_with_levels
@@ -750,7 +1010,13 @@ def generate_market_commentary(
         cpr_current = cpr_res.get("current")
     except Exception as ex:
         logger.debug("CPR calculation skipped: %s", ex)
-    sr = _nearest_sr_levels(spot, cpr_current, sym)
+
+    vp = _compute_volume_profile(candles)
+    oc = _load_option_chain_summary(root, sym, spot)
+    sr = _nearest_sr_levels(spot, cpr_current, vp, oc, sym)
+    level_behavior = _analyze_level_behavior(candles, sr, sym)
+    confluence = _analyze_pattern_confluence(recent_patterns, sr, level_behavior, sym)
+    watch_levels = _build_watch_levels(sym, spot, sr, vp, oc)
 
     # Dow Theory trend
     trend_dir = "SIDEWAYS"
@@ -760,83 +1026,72 @@ def generate_market_commentary(
         dow = analyze_dow_theory(candles[-120:], pivot_window=3)
         raw_trend = str(dow.get("trend") or dow.get("bias") or "").upper()
         if "UP" in raw_trend or "BULL" in raw_trend:
-            trend_dir = "BULLISH"
-            trend_label = "Uptrend (Higher Highs / Higher Lows)"
+            trend_dir, trend_label = "BULLISH", "Uptrend (Higher Highs / Higher Lows)"
         elif "DOWN" in raw_trend or "BEAR" in raw_trend:
-            trend_dir = "BEARISH"
-            trend_label = "Downtrend (Lower Highs / Lower Lows)"
-    except Exception as ex:
-        logger.debug("Dow theory skipped: %s", ex)
+            trend_dir, trend_label = "BEARISH", "Downtrend (Lower Highs / Lower Lows)"
+    except Exception:
         if ema_bias in ("BULLISH", "BEARISH"):
-            trend_dir = ema_bias
-            trend_label = f"{ema_bias.title()} (EMA structure)"
+            trend_dir, trend_label = ema_bias, f"{ema_bias.title()} (EMA structure)"
 
-    # Volume Profile POC/VAH/VAL
-    vp = _compute_volume_profile(candles)
+    # Bank Nifty & Contributors
+    bn_info = _get_contributors_and_banknifty_status(root, sym, iv)
 
-    # Option Chain PCR & OI Walls
-    oc = _load_option_chain_summary(root, sym, spot)
-
-    # News & Simulator P&L
+    # News & Sim
     extra = _get_news_and_sim_context(root)
 
-    # Readiness decision
-    readiness = _evaluate_readiness(sym, spot, trend_dir, ema_bias, last_candle, recent_patterns, sr, vp, oc)
-
-    # Build readable summary + natural radio-style TTS narration
-    pat_str = (
-        f"{recent_patterns[-1].get('name', recent_patterns[-1].get('id', 'Pattern'))} "
-        f"({recent_patterns[-1].get('sentiment', recent_patterns[-1].get('bias', 'neutral'))})"
-        if recent_patterns
-        else "No classic reversal pattern on latest bars"
+    # Final Readiness
+    readiness = _evaluate_readiness(
+        sym, spot, trend_dir, ema_bias, last_candle, confluence, level_behavior, sr, vp, oc, bn_info
     )
-    ns_str = f"{sr['nearest_support']['name']} {sr['nearest_support']['price']:.0f} (-{sr['nearest_support']['dist']:.0f} pts)" if sr.get("nearest_support") else "N/A"
-    nr_str = f"{sr['nearest_resistance']['name']} {sr['nearest_resistance']['price']:.0f} (+{sr['nearest_resistance']['dist']:.0f} pts)" if sr.get("nearest_resistance") else "N/A"
-    poc_str = f"{vp['poc']:.0f} ({'Spot Above' if spot >= vp['poc'] else 'Spot Below'})" if vp.get("poc") else "N/A"
+
+    headline = f"{sym} @ {spot:,.2f} ({iv}) — {readiness['badge']}"
     oc_str = (
         f"PCR {oc['pcr']:.2f} | Call Wall {oc['max_call_oi_strike'] or 'N/A'} | Put Floor {oc['max_put_oi_strike'] or 'N/A'}"
         if oc.get("available") and oc.get("pcr") is not None
         else "Option chain snapshot offline"
     )
-
-    headline = f"{sym} @ {spot:,.2f} ({iv}) — {readiness['badge']}"
+    wait_line = (
+        f"**YES — Waiting Position.** Reason: {' '.join(readiness['wait_reasons'])}"
+        if readiness.get("is_waiting")
+        else "**NO — Active Setup Window!**"
+    )
 
     summary_lines = [
-        f"• **Candle ({last_candle['time_ist']})**: {last_candle['color']} (range {last_candle['range_pts']} pts, Vol {last_candle['vol_ratio']:.2f}x avg). Pattern: **{pat_str}**.",
-        f"• **Location**: {sr['zone_status']}. Support: {ns_str} | Resistance: {nr_str}.",
-        f"• **Trend & Value**: {trend_label} | EMA9 {ema9:,.1f} / EMA20 {ema20:,.1f} | POC {poc_str}.",
+        f"• **Status**: {wait_line}",
+        f"• **Level Action**: {level_behavior['description']}",
+        f"• **Candle & Pattern ({last_candle['time_ist']})**: {last_candle['color']} ({last_candle['range_pts']} pts, Vol {last_candle['vol_ratio']:.2f}x). {confluence['message']}",
+        f"• **Bank Nifty & Heavyweights**: {bn_info['summary_line']}",
+        f"• **Trend & Value**: {trend_label} | EMA9 {ema9:,.1f} / EMA20 {ema20:,.1f} | POC {vp['poc']:.0f} ({'Above' if spot >= vp['poc'] else 'Below'}).",
         f"• **Options & News**: {oc_str} | News Mood: **{extra['news_sentiment']}**.",
+        f"• **Watch for Buy Call**: {watch_levels['buy_call_watch']}",
+        f"• **Watch for Buy Put**: {watch_levels['buy_put_watch']}",
+        f"• **Game Plan**: {readiness['action_note']}",
     ]
-    if readiness.get("wait_reasons"):
-        summary_lines.append(f"• **Why Waiting**: {' '.join(readiness['wait_reasons'])}")
-    summary_lines.append(f"• **Game Plan**: {readiness['action_note']}")
 
-    # Spoken narration (clean plain sentences, no markdown or emojis)
-    spoken_parts = [
-        f"{now_ist.strftime('%I:%M %p')} update for {sym} on the {iv} chart. Price is at {spot:.0f}.",
-        f"The latest candle closed {last_candle['color'].lower()} with a {last_candle['range_pts']:.0f} point range."
-        + (f" Pattern spotted: {recent_patterns[-1].get('name', 'chart pattern')}." if recent_patterns else ""),
+    # Clean TTS radio-commentator narration (explicitly using "Buy Call" / "Buy Put")
+    spoken = [
+        f"{now_ist.strftime('%I:%M %p')} live update for {sym} on the {iv} chart. Price is at {spot:.0f}.",
+        level_behavior["description"],
+        confluence["message"],
     ]
-    if "INSIDE CPR" in sr.get("zone_status", ""):
-        spoken_parts.append("Price is currently inside the central pivot zone, which is usually choppy.")
-    elif sr.get("nearest_support") and sr["nearest_support"]["dist"] <= _near_sr_threshold(sym):
-        spoken_parts.append(f"Price is close to support at {sr['nearest_support']['name']}, {sr['nearest_support']['price']:.0f}.")
-    elif sr.get("nearest_resistance") and sr["nearest_resistance"]["dist"] <= _near_sr_threshold(sym):
-        spoken_parts.append(f"Price is testing resistance near {sr['nearest_resistance']['name']}, {sr['nearest_resistance']['price']:.0f}.")
-
-    spoken_parts.append(f"Trend looks {trend_dir.lower()}. Session point of control is near {vp['poc']:.0f}.")
-    if oc.get("available") and oc.get("pcr") is not None:
-        spoken_parts.append(f"Put call ratio is {oc['pcr']:.2f}.")
-
-    if readiness["status"] == "WAITING":
+    if bn_info.get("available"):
+        spoken.append(
+            f"Bank Nifty is {bn_info['bn_bias'].lower()} at {bn_info['bn_total_pts']:+.0f} points, "
+            f"with {bn_info['advances']} stocks advancing and {bn_info['declines']} declining."
+        )
+    if readiness.get("is_waiting"):
         why = readiness["wait_reasons"][0] if readiness.get("wait_reasons") else "signals are mixed."
-        spoken_parts.append(f"Status is waiting. Reason: {why} Let's stay patient and protect capital.")
-    elif readiness["status"] in ("PREPARE_CE", "PREPARE_PE"):
-        side = "call option" if readiness["direction"] == "CE" else "put option"
-        spoken_parts.append(f"Heads up! Prepare for a potential {side} trade. {readiness['action_note']}")
-    else:
-        side = "call option" if readiness["direction"] == "CE" else "put option"
-        spoken_parts.append(f"Trade setup aligned for {side}! {readiness['action_note']}")
+        spoken.append(f"Right now we are in a waiting position because {why}")
+        ns, nr = sr.get("nearest_support"), sr.get("nearest_resistance")
+        if ns and nr:
+            spoken.append(
+                f"Watch {ns['name']} at {ns['price']:.0f} for a Buy Call bounce, "
+                f"or {nr['name']} at {nr['price']:.0f} for a Buy Put rejection."
+            )
+    elif readiness["direction"] == "BUY_CALL":
+        spoken.append(f"Get ready to Buy Call! {readiness['action_note']}")
+    elif readiness["direction"] == "BUY_PUT":
+        spoken.append(f"Get ready to Buy Put! {readiness['action_note']}")
 
     return {
         "status": "ok",
@@ -847,7 +1102,7 @@ def generate_market_commentary(
         "data_source": data_source,
         "headline": headline,
         "summary_text": "\n".join(summary_lines),
-        "narration_text": " ".join(spoken_parts),
+        "narration_text": " ".join(spoken),
         "readiness": readiness,
         "metrics": {
             "spot": round(spot, 2),
@@ -858,16 +1113,16 @@ def generate_market_commentary(
             "trend_label": trend_label,
             "last_candle": last_candle,
             "recent_patterns": [
-                {
-                    "name": p.get("name") or p.get("id"),
-                    "sentiment": p.get("sentiment") or p.get("bias"),
-                    "description": p.get("description", ""),
-                }
+                {"name": p.get("name") or p.get("id"), "category": p.get("category") or p.get("type"), "sentiment": p.get("sentiment") or p.get("bias"), "description": p.get("description", "")}
                 for p in recent_patterns[-3:]
             ],
+            "confluence": confluence,
+            "level_behavior": level_behavior,
+            "watch_levels": watch_levels,
             "sr": sr,
             "volume_profile": vp,
             "option_chain": oc,
+            "banknifty_contributors": bn_info,
             "news_sentiment": extra["news_sentiment"],
             "top_news": extra["top_news"],
             "active_positions": extra["active_positions"],
@@ -877,11 +1132,8 @@ def generate_market_commentary(
 
 
 def _strip_for_tts(text: str) -> str:
-    """Removes basic markdown tokens so Web Speech API reads cleanly."""
-    import re
     clean = re.sub(r"[*_`#>]+", "", text)
-    clean = re.sub(r"\s+", " ", clean).strip()
-    return clean
+    return re.sub(r"\s+", " ", clean).strip()
 
 
 def _rule_based_detail_answer(question: str, snap: Dict[str, Any]) -> str:
@@ -894,69 +1146,60 @@ def _rule_based_detail_answer(question: str, snap: Dict[str, Any]) -> str:
     sr = m.get("sr") or {}
     vp = m.get("volume_profile") or {}
     oc = m.get("option_chain") or {}
-    pats = m.get("recent_patterns") or []
+    lb = m.get("level_behavior") or {}
+    conf = m.get("confluence") or {}
+    wl = m.get("watch_levels") or {}
+    bn = m.get("banknifty_contributors") or {}
+
+    if any(k in q for k in ("bank", "contrib", "hdfc", "icici", "sbi", "heavy", "leader", "dragger")):
+        if bn.get("available"):
+            lead = ", ".join(f"{x['symbol']} {x['chg_pct']:+.2f}%" for x in (bn.get("top_gainers") or [])[:3])
+            drag = ", ".join(f"{x['symbol']} {x['chg_pct']:+.2f}%" for x in (bn.get("top_draggers") or [])[:3])
+            return (
+                f"Right now {bn.get('summary_line')} "
+                f"Top gainers are {lead or 'none'}. Top draggers are {drag or 'none'}. "
+                f"Overall Bank Nifty bias is {bn.get('bn_bias')}."
+            )
+        return "Live Bank Nifty and contributor data is temporarily unavailable."
 
     if any(k in q for k in ("why wait", "waiting", "boar", "bor", "no trade", "when trade")):
         reasons = r.get("wait_reasons") or []
-        if r.get("status") != "WAITING":
-            return f"Right now we are NOT just waiting — status is {r.get('badge')}. {r.get('action_note', '')}"
+        if not r.get("is_waiting"):
+            return f"We are NOT waiting right now — status is {r.get('badge')}. {r.get('action_note', '')}"
         joined = " ".join(f"{i+1}. {txt}" for i, txt in enumerate(reasons))
+        return f"We are in a waiting position on {sym} at {spot:.0f}. Reasons: {joined} {wl.get('buy_call_watch', '')} {wl.get('buy_put_watch', '')}"
+
+    if any(k in q for k in ("break", "respect", "revers", "toward", "level", "support", "resistance", "cpr", "pivot")):
+        ns, nr = sr.get("nearest_support"), sr.get("nearest_resistance")
         return (
-            f"We are in waiting mode on {sym} at {spot:.0f} to avoid low-probability chop. "
-            f"Here are the exact reasons: {joined} "
-            f"As soon as a clean 5 minute confirmation candle aligns with POC {vp.get('poc', 0):.0f} and clears the OI wall, I will alert you to prepare for CE or PE."
+            f"{lb.get('description', '')} "
+            f"Zone status: {sr.get('zone_status')}. "
+            f"Nearest support is {ns['name']} at {ns['price']:.0f} ({ns['dist']:.0f} pts below). "
+            f"Nearest resistance is {nr['name']} at {nr['price']:.0f} ({nr['dist']:.0f} pts above). "
+            f"Session POC is {vp.get('poc', 0):.0f}."
         )
 
-    if any(k in q for k in ("candle", "pattern", "wick", "hammer", "doji", "engulf")):
-        pat_txt = (
-            f"Recent pattern detected: {pats[-1].get('name')} ({pats[-1].get('sentiment')}). {pats[-1].get('description', '')}"
-            if pats
-            else "There is no classic single or double candlestick reversal pattern right now."
-        )
+    if any(k in q for k in ("candle", "pattern", "wick", "hammer", "star", "doji", "engulf", "confirm")):
         return (
-            f"On the latest {snap.get('interval', '5m')} bar at {lc.get('time_ist', 'now')}, {sym} formed a {lc.get('color')} candle. "
-            f"Open {lc.get('open')}, High {lc.get('high')}, Low {lc.get('low')}, Close {lc.get('close')}, range {lc.get('range_pts')} points. "
-            f"Upper wick is {lc.get('upper_wick_pct')} percent, lower wick is {lc.get('lower_wick_pct')} percent, body is {lc.get('body_pct')} percent. "
-            f"{pat_txt}"
+            f"Latest candle at {lc.get('time_ist', 'now')} is {lc.get('color')} with range {lc.get('range_pts')} pts "
+            f"(upper wick {lc.get('upper_wick_pct')}%, lower wick {lc.get('lower_wick_pct')}%, volume {lc.get('vol_ratio')}x). "
+            f"{conf.get('message', '')}"
         )
 
-    if any(k in q for k in ("support", "resistance", "level", "cpr", "pivot", "s1", "r1")):
-        ns = sr.get("nearest_support")
-        nr = sr.get("nearest_resistance")
-        s_txt = f"Nearest support is {ns['name']} at {ns['price']:.0f}, which is {ns['dist']:.0f} points below spot." if ns else "No close support mapped."
-        r_txt = f"Nearest resistance is {nr['name']} at {nr['price']:.0f}, which is {nr['dist']:.0f} points above spot." if nr else "No close resistance mapped."
+    if any(k in q for k in ("call", "put", "ce", "pe", "buy", "trade", "plan", "entry", "opportun", "strike")):
         return (
-            f"Zone status for {sym} at {spot:.0f}: {sr.get('zone_status')}. "
-            f"{s_txt} {r_txt} "
-            f"CPR width classification is {sr.get('cpr_width_class', 'Average')}. "
-            f"Session Value Area runs from VAL {vp.get('val', 0):.0f} to VAH {vp.get('vah', 0):.0f}, with Point of Control at {vp.get('poc', 0):.0f}."
-        )
-
-    if any(k in q for k in ("ce", "pe", "call", "put", "trade", "plan", "entry", "strike", "setup")):
-        return (
-            f"Current trade call for {sym}: {r.get('badge')}. "
-            f"Setup context: {r.get('setup_type')}. "
-            f"Bull score is {r.get('bull_score', 0)} versus Bear score {r.get('bear_score', 0)}. "
+            f"Current status: {r.get('badge')}. Bull score {r.get('bull_score', 0)} vs Bear score {r.get('bear_score', 0)}. "
             f"{r.get('action_note', '')} "
-            f"Always trade strictly 1 lot In-The-Money on the next weekly expiry, with a hard 2000 rupee daily loss cap."
+            f"Buy Call watch: {wl.get('buy_call_watch', '')} "
+            f"Buy Put watch: {wl.get('buy_put_watch', '')}"
         )
 
     if any(k in q for k in ("oi", "pcr", "option", "wall", "floor", "news")):
         if oc.get("available"):
-            return (
-                f"Option chain shows PCR at {oc.get('pcr')}. "
-                f"Max Call OI resistance wall is at {oc.get('max_call_oi_strike')}, and Max Put OI support floor is at {oc.get('max_put_oi_strike')}. "
-                f"News sentiment right now is {m.get('news_sentiment', 'NEUTRAL')}."
-            )
-        return (
-            f"Live option chain JSON is not loaded right now, so I am relying on price action and CPR levels. "
-            f"Market news sentiment is {m.get('news_sentiment', 'NEUTRAL')}."
-        )
+            return f"PCR is {oc.get('pcr')}. Max Call OI resistance wall is {oc.get('max_call_oi_strike')}, Max Put OI support floor is {oc.get('max_put_oi_strike')}. News sentiment is {m.get('news_sentiment', 'NEUTRAL')}."
+        return f"Option chain snapshot is offline. News sentiment is {m.get('news_sentiment', 'NEUTRAL')}."
 
-    # Full story / general question
-    return snap.get("narration_text", f"{sym} is trading at {spot:.0f}.") + " " + (
-        f"Support is at {sr.get('nearest_support', {}).get('price', 'N/A')} and resistance is at {sr.get('nearest_resistance', {}).get('price', 'N/A')}."
-    )
+    return snap.get("narration_text", f"{sym} is trading at {spot:.0f}.")
 
 
 def answer_commentary_question(
@@ -967,7 +1210,6 @@ def answer_commentary_question(
     history: Optional[List[Dict[str, str]]] = None,
     root_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Answers a trader's follow-up question in natural, spoken-friendly language."""
     q = (question or "").strip()
     if not q:
         return {"status": "error", "message": "Please ask a question."}
@@ -975,18 +1217,19 @@ def answer_commentary_question(
     snap = snapshot if (snapshot and snapshot.get("metrics")) else generate_market_commentary(symbol, interval, root_dir)
     now_ist = datetime.now(IST).strftime("%H:%M:%S IST")
 
-    # Try Gemini API if configured for richer, conversational narration
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if gemini_key:
         try:
             sys_prompt = (
                 "You are a lively, friendly, expert Indian stock market radio commentator sitting beside a NIFTY/BANKNIFTY options trader "
-                "so their trading session is never boring. Answer the trader's question in 3 to 5 crisp, natural spoken sentences. "
-                "Cite exact numbers from the live snapshot below. No markdown tables, no excessive emojis, easy to read aloud via TTS.\n\n"
+                "so their trading session is never boring. ALWAYS use the exact terms 'Buy Call' and 'Buy Put' (never just CE/PE alone). "
+                "Answer in 3 to 6 crisp, natural spoken sentences citing exact numbers: level breaks/respects/reversals, single/combined candle pattern "
+                "confluence at support/resistance, Bank Nifty & top contributors, why we are waiting (if waiting), and exact Buy Call / Buy Put trigger levels. "
+                "No markdown tables, no excessive emojis, easy to read aloud via TTS.\n\n"
                 f"LIVE SNAPSHOT ({snap.get('symbol')} {snap.get('interval')}):\n"
                 f"Headline: {snap.get('headline')}\n"
                 f"Summary:\n{snap.get('summary_text')}\n"
-                f"Metrics JSON: {json.dumps(snap.get('metrics', {}), default=str)[:3500]}"
+                f"Metrics JSON: {json.dumps(snap.get('metrics', {}), default=str)[:4500]}"
             )
             from nifty_trader.dashboard.chat_copilot import call_gemini_api
             reply, meta, err = call_gemini_api(gemini_key, sys_prompt, q, history or [])
@@ -1003,7 +1246,6 @@ def answer_commentary_question(
         except Exception as ex:
             logger.debug("Commentary Gemini Q&A fallback: %s", ex)
 
-    # Always-available deterministic narrator fallback
     ans = _rule_based_detail_answer(q, snap)
     return {
         "status": "ok",

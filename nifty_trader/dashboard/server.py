@@ -20911,19 +20911,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div id="mc-feed" style="flex: 1; padding: 10px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; font-size: 0.77rem; background: #090e1a;">
       <div style="background: rgba(30,41,59,0.55); border: 1px solid rgba(251,191,36,0.22); border-radius: 8px; padding: 10px 12px; color: #e2e8f0; line-height: 1.45;">
         <div style="font-weight: 800; color: #fbbf24; margin-bottom: 4px;">🎙️ Welcome to Live Market Commentary!</div>
-        Pick your timeframe (<b>5 min</b>, <b>15 min</b>, etc.) and switch <b>ON</b>. Every interval I will summarize the latest candle pattern, support/resistance distance, POC, OI walls, <b>why we are waiting</b>, and when to <b>prepare for CE / PE</b> — with optional voice narration.<br><br>
+        Pick your timeframe (<b>5 min</b>, <b>15 min</b>, etc.) and switch <b>ON</b>. Every interval I will summarize candle patterns + S/R confirmation, level breaks/respects, Bank Nifty &amp; heavyweights, <b>why we are waiting</b>, and exact <b>Buy Call / Buy Put</b> opportunity levels — with optional voice narration.<br><br>
         Ask me anything below for more detail and I will explain &amp; narrate it live!
       </div>
     </div>
 
     <!-- Quick Ask Chips -->
     <div style="background: rgba(15,23,42,0.85); padding: 6px 10px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; gap: 5px; overflow-x: auto; white-space: nowrap; scrollbar-width: none;">
-      <button type="button" onclick="mcAskQuick('Why are we waiting right now?')" style="background: #1e293b; color: #fde047; border: 1px solid rgba(234,179,8,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">⏳ Why waiting?</button>
-      <button type="button" onclick="mcAskQuick('Explain the latest candle pattern and wicks in detail.')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🕯️ Candle Pattern</button>
-      <button type="button" onclick="mcAskQuick('Where are the nearest support, resistance, CPR and POC levels?')" style="background: #1e293b; color: #a78bfa; border: 1px solid rgba(167,139,250,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">📏 S/R &amp; POC</button>
-      <button type="button" onclick="mcAskQuick('Should I prepare for CE or PE? Give me the trade plan.')" style="background: #1e293b; color: #34d399; border: 1px solid rgba(52,211,153,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🎯 CE / PE Plan</button>
+      <button type="button" onclick="mcAskQuick('Is it a waiting position right now and what is the reason?')" style="background: #1e293b; color: #fde047; border: 1px solid rgba(234,179,8,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">⏳ Why waiting?</button>
+      <button type="button" onclick="mcAskQuick('Did price break any important level or is it respecting/reversing from one?')" style="background: #1e293b; color: #f472b6; border: 1px solid rgba(244,114,182,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🔀 Break / Respect?</button>
+      <button type="button" onclick="mcAskQuick('Which single or combined candle pattern formed and does it confirm Buy Call or Buy Put at this level?')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🕯️ Pattern + Level</button>
+      <button type="button" onclick="mcAskQuick('What is the Bank Nifty and top contributors status right now?')" style="background: #1e293b; color: #60a5fa; border: 1px solid rgba(96,165,250,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🏦 Bank Nifty</button>
+      <button type="button" onclick="mcAskQuick('If price reaches which levels can we Buy Call or Buy Put?')" style="background: #1e293b; color: #34d399; border: 1px solid rgba(52,211,153,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">🎯 Buy Call / Put</button>
       <button type="button" onclick="mcAskQuick('Tell me the OI walls, PCR and news sentiment.')" style="background: #1e293b; color: #fb923c; border: 1px solid rgba(251,146,60,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">📊 OI &amp; PCR</button>
-      <button type="button" onclick="mcAskQuick('Narrate the full market story right now.')" style="background: #1e293b; color: #f472b6; border: 1px solid rgba(244,114,182,0.35); border-radius: 9999px; font-size: 0.66rem; padding: 3px 8px; cursor: pointer; font-weight: 700; flex-shrink: 0;">📖 Full Story</button>
     </div>
 
     <!-- Ask Input -->
@@ -21174,7 +21174,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const pat = (m.recent_patterns && m.recent_patterns.length) ? m.recent_patterns[m.recent_patterns.length - 1].name : 'None';
         const pcr = (m.option_chain && m.option_chain.pcr != null) ? m.option_chain.pcr : '--';
         const poc = (m.volume_profile && m.volume_profile.poc) ? m.volume_profile.poc : '--';
-        mini.innerText = 'Spot: ' + (m.spot || '--') + ' | Pattern: ' + pat + ' | PCR: ' + pcr + ' | POC: ' + poc;
+        const bnPts = (m.banknifty_contributors && m.banknifty_contributors.available) ? (m.banknifty_contributors.bn_total_pts >= 0 ? '+' : '') + m.banknifty_contributors.bn_total_pts : '--';
+        mini.innerText = 'Spot: ' + (m.spot || '--') + ' | Pattern: ' + pat + ' | BN: ' + bnPts + ' | PCR: ' + pcr + ' | POC: ' + poc;
       }
       if (chip) {
         if (r.suggested_strike) {
