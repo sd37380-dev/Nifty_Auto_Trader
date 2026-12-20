@@ -2978,6 +2978,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-broker-connect" onclick="openBrokerModal()" style="background: #1e1b4b; color: #a5b4fc; padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6366f1; cursor: pointer;" title="Broker Live / Paper Mode Settings">
           🏦 Broker
         </button>
+        <button type="button" class="btn" id="btn-toggle-fib" onclick="toggleFibPanel()" style="background: #1e293b; color: #fbbf24; padding: 3px 9px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; border: 1px solid rgba(251, 191, 36, 0.5); cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Open Fibonacci Retracement &amp; Extension Tool (Auto Swing, Day H/L, Custom)">
+          <span>📐 Fib</span>
+          <span id="fib-btn-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
+        </button>
         <button type="button" class="btn" id="btn-toggle-draw-tools" onclick="toggleDrawingPanel()" style="background: #0284c7; color: white; padding: 3px 10px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #38bdf8; cursor: pointer;" title="Open Manual S/R Line & Zone Draw Studio">
           ✏️ Draw Tools ▼
         </button>
@@ -3314,6 +3318,59 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div id="dow-swings-trail" style="display: flex; gap: 5px; flex-wrap: wrap; align-items: center;">
           <span style="color: var(--text-secondary); font-style: italic;">Waiting for swings...</span>
         </div>
+      </div>
+    </div>
+
+    <!-- Collapsible Fibonacci Retracement Studio -->
+    <div id="chart-fib-panel" style="display: none; margin-top: 8px; background: rgba(15, 23, 42, 0.96); padding: 12px; border-radius: 6px; border: 1px solid #f59e0b; box-shadow: 0 4px 18px rgba(245, 158, 11, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span style="font-size: 0.85rem; font-weight: 800; color: #fbbf24;">📐 Fibonacci Retracement Studio</span>
+          <button type="button" id="fib-power-btn" onclick="toggleFibEnabled()" style="border: none; border-radius: 9999px; padding: 2px 10px; font-size: 0.68rem; font-weight: 800; cursor: pointer; background: #334155; color: #f8fafc;">OFF</button>
+          <span id="fib-dir-badge" style="font-size: 0.66rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; background: rgba(148,163,184,0.2); color: #cbd5e1;">AUTO</span>
+          <span id="fib-golden-badge" style="display: none; font-size: 0.66rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; background: rgba(245,158,11,0.25); color: #fde047; border: 1px solid rgba(245,158,11,0.5);">★ GOLDEN ZONE (50%–61.8%)</span>
+        </div>
+        <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 0.72rem;">
+          <select id="fib-mode-select" onchange="onFibSettingChange()" style="background: #1e293b; color: #f8fafc; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-weight: 700;">
+            <option value="auto">Auto Swing</option>
+            <option value="day">Day High / Low</option>
+            <option value="custom">Custom Prices</option>
+          </select>
+          <select id="fib-lookback-select" onchange="onFibSettingChange()" style="background: #1e293b; color: #fde047; border: 1px solid rgba(245,158,11,0.35); border-radius: 4px; padding: 3px 6px; font-weight: 700;" title="Bars to scan for Auto Swing">
+            <option value="30">30 bars</option>
+            <option value="60" selected>60 bars</option>
+            <option value="100">100 bars</option>
+            <option value="150">150 bars</option>
+            <option value="250">250 bars</option>
+            <option value="0">All bars</option>
+          </select>
+          <label style="display:inline-flex; align-items:center; gap:4px; color:#cbd5e1; cursor:pointer;">
+            <input type="checkbox" id="fib-ext-chk" onchange="onFibSettingChange()">
+            <span>Ext (127.2/161.8%)</span>
+          </label>
+          <button type="button" onclick="flipFibDirection()" class="btn" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); padding: 3px 8px; font-size: 0.7rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Flip Bullish / Bearish direction">⇅ Flip</button>
+          <button type="button" onclick="clearFibOverlay()" class="btn" style="background: #1e293b; color: #f87171; border: 1px solid rgba(239,68,68,0.35); padding: 3px 8px; font-size: 0.7rem; font-weight: 700; border-radius: 4px; cursor: pointer;">🗑️ Clear</button>
+          <button type="button" onclick="toggleFibPanel(false)" class="btn" style="background: transparent; color: var(--text-secondary); border: none; font-size: 0.82rem; cursor: pointer;">✕</button>
+        </div>
+      </div>
+
+      <!-- Custom High / Low inputs (shown in Custom mode) -->
+      <div id="fib-custom-row" style="display: none; margin-bottom: 10px; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.72rem; background: rgba(30,41,59,0.7); padding: 8px 10px; border-radius: 5px; border: 1px solid rgba(245,158,11,0.28);">
+        <label style="color:#94a3b8; font-weight:700;">Swing High:
+          <input type="number" step="0.05" id="fib-custom-high" placeholder="e.g. 25850" style="width: 100px; background: #0f172a; color: #f8fafc; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; margin-left: 4px;">
+        </label>
+        <label style="color:#94a3b8; font-weight:700;">Swing Low:
+          <input type="number" step="0.05" id="fib-custom-low" placeholder="e.g. 25550" style="width: 100px; background: #0f172a; color: #f8fafc; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; margin-left: 4px;">
+        </label>
+        <button type="button" onclick="applyCustomFibPrices()" style="background: #d97706; color: #fff; border: none; border-radius: 4px; padding: 4px 10px; font-weight: 800; cursor: pointer;">Apply Fib</button>
+        <button type="button" onclick="prefillFibFromChart()" style="background: #1e293b; color: #fde047; border: 1px solid rgba(245,158,11,0.35); border-radius: 4px; padding: 4px 8px; font-weight: 700; cursor: pointer;">Use Auto Swing</button>
+      </div>
+
+      <div id="fib-summary-bar" style="background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.35); border-left: 3px solid #f59e0b; border-radius: 5px; padding: 7px 10px; font-size: 0.74rem; color: var(--text-primary); font-weight: 600; margin-bottom: 10px;">
+        Toggle Fib ON to plot automatic Fibonacci Retracement levels on the chart.
+      </div>
+      <div id="fib-levels-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; font-size: 0.72rem;">
+        <span style="color: var(--text-secondary); font-style: italic;">Waiting for candles...</span>
       </div>
     </div>
 
@@ -15307,6 +15364,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_lwBbUpperSeries) _lwBbUpperSeries.setData(bb.upper);
     if (_lwBbMidSeries) _lwBbMidSeries.setData(bb.middle);
     if (_lwBbLowerSeries) _lwBbLowerSeries.setData(bb.lower);
+    if (typeof window.renderFibRetracementOverlay === 'function') window.renderFibRetracementOverlay();
 
     if (_lwRsiSeries) {
       const rsiData = calculateRSI(standardCandles, 14);
@@ -20784,6 +20842,331 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   setInterval(updateLiveChartSyncBoxes, 10000);
   setTimeout(updateLiveChartSyncBoxes, 800);
 
+</script>
+
+<script>
+  (function() {
+    const FIB_LS_KEY = 'nifty_trader_fib_prefs_v1';
+    const FIB_RATIOS = [
+      { r: 0.0,   label: '0.0%',   color: '#94a3b8', width: 1, style: 2, tag: 'Swing End' },
+      { r: 0.236, label: '23.6%',  color: '#38bdf8', width: 1, style: 2, tag: 'Shallow' },
+      { r: 0.382, label: '38.2%',  color: '#34d399', width: 1, style: 0, tag: 'Support/Res' },
+      { r: 0.5,   label: '50.0%',  color: '#facc15', width: 2, style: 0, tag: 'Mid / Golden' },
+      { r: 0.618, label: '61.8%',  color: '#f59e0b', width: 2, style: 0, tag: 'Golden Ratio' },
+      { r: 0.786, label: '78.6%',  color: '#fb923c', width: 1, style: 2, tag: 'Deep Retrace' },
+      { r: 1.0,   label: '100.0%', color: '#f87171', width: 1, style: 2, tag: 'Swing Start' }
+    ];
+    const FIB_EXT_RATIOS = [
+      { r: 1.272, label: '127.2%', color: '#c084fc', width: 1, style: 3, tag: 'Ext T1' },
+      { r: 1.618, label: '161.8%', color: '#a855f7', width: 2, style: 3, tag: 'Ext T2' },
+      { r: 2.618, label: '261.8%', color: '#e879f9', width: 1, style: 3, tag: 'Ext T3' }
+    ];
+
+    window._fibState = {
+      enabled: false,
+      mode: 'auto',
+      lookback: 60,
+      showExt: false,
+      flipped: false,
+      customHigh: null,
+      customLow: null,
+      priceLines: []
+    };
+
+    function _saveFibPrefs() {
+      const st = window._fibState;
+      try {
+        localStorage.setItem(FIB_LS_KEY, JSON.stringify({
+          enabled: st.enabled,
+          mode: st.mode,
+          lookback: st.lookback,
+          showExt: st.showExt,
+          flipped: st.flipped,
+          customHigh: st.customHigh,
+          customLow: st.customLow
+        }));
+      } catch (e) {}
+    }
+
+    function _clearFibLines() {
+      const st = window._fibState;
+      if (_lwCandleSeries && Array.isArray(st.priceLines)) {
+        st.priceLines.forEach(pl => {
+          try { _lwCandleSeries.removePriceLine(pl); } catch (e) {}
+        });
+      }
+      st.priceLines = [];
+    }
+
+    function _syncFibChrome() {
+      const st = window._fibState;
+      const bdg = document.getElementById('fib-btn-badge');
+      const btn = document.getElementById('btn-toggle-fib');
+      const pBtn = document.getElementById('fib-power-btn');
+      const cRow = document.getElementById('fib-custom-row');
+      const lbSel = document.getElementById('fib-lookback-select');
+
+      if (bdg) {
+        bdg.innerText = st.enabled ? 'ON' : 'OFF';
+        bdg.style.background = st.enabled ? 'rgba(245,158,11,0.28)' : 'rgba(148,163,184,0.2)';
+        bdg.style.color = st.enabled ? '#fde047' : '#94a3b8';
+      }
+      if (btn) {
+        btn.style.background = st.enabled ? 'rgba(245,158,11,0.22)' : '#1e293b';
+        btn.style.borderColor = st.enabled ? '#f59e0b' : 'rgba(251,191,36,0.5)';
+      }
+      if (pBtn) {
+        pBtn.innerText = st.enabled ? 'ON' : 'OFF';
+        pBtn.style.background = st.enabled ? '#d97706' : '#334155';
+        pBtn.style.color = '#fff';
+      }
+      if (cRow) cRow.style.display = (st.mode === 'custom') ? 'flex' : 'none';
+      if (lbSel) lbSel.style.display = (st.mode === 'auto') ? 'inline-block' : 'none';
+    }
+
+    function _getFibSwingFromCandles(candles, mode, lookback) {
+      if (!candles || candles.length < 2) return null;
+      let subset = candles;
+      if (mode === 'day') {
+        const lastTs = Number(candles[candles.length - 1].time || 0);
+        const lastDay = new Date((lastTs + 19800) * 1000).toISOString().slice(0, 10);
+        const dayBars = candles.filter(c => new Date((Number(c.time || 0) + 19800) * 1000).toISOString().slice(0, 10) === lastDay);
+        if (dayBars.length >= 2) subset = dayBars;
+      } else if (lookback > 0 && candles.length > lookback) {
+        subset = candles.slice(candles.length - lookback);
+      }
+
+      let hi = -Infinity, hiIdx = 0;
+      let lo = Infinity, loIdx = 0;
+      for (let i = 0; i < subset.length; i++) {
+        const h = Number(subset[i].high);
+        const l = Number(subset[i].low);
+        if (h > hi) { hi = h; hiIdx = i; }
+        if (l < lo) { lo = l; loIdx = i; }
+      }
+      if (!isFinite(hi) || !isFinite(lo) || hi <= lo) return null;
+      // Bullish retracement if Low came before High (retracing down from High toward Low)
+      const autoDir = (loIdx <= hiIdx) ? 'BULL' : 'BEAR';
+      return { high: hi, low: lo, dir: autoDir, bars: subset.length };
+    }
+
+    window.renderFibRetracementOverlay = function() {
+      _clearFibLines();
+      const st = window._fibState;
+      const sumBar = document.getElementById('fib-summary-bar');
+      const grid = document.getElementById('fib-levels-grid');
+      const dirBadge = document.getElementById('fib-dir-badge');
+      const goldBadge = document.getElementById('fib-golden-badge');
+
+      if (!st.enabled) {
+        if (goldBadge) goldBadge.style.display = 'none';
+        if (sumBar) sumBar.innerText = 'Fib is OFF. Click ON above to plot Fibonacci Retracement levels on the chart.';
+        return;
+      }
+
+      const candles = (typeof _cachedCandles !== 'undefined' && Array.isArray(_cachedCandles)) ? _cachedCandles : [];
+      let swing = null;
+      if (st.mode === 'custom' && st.customHigh != null && st.customLow != null && st.customHigh > st.customLow) {
+        swing = { high: Number(st.customHigh), low: Number(st.customLow), dir: 'BULL', bars: 0 };
+      } else {
+        swing = _getFibSwingFromCandles(candles, st.mode === 'custom' ? 'auto' : st.mode, st.lookback);
+      }
+
+      if (!swing) {
+        if (sumBar) sumBar.innerText = 'Waiting for candle data (or enter valid Custom High > Low)...';
+        return;
+      }
+
+      const effDir = st.flipped ? (swing.dir === 'BULL' ? 'BEAR' : 'BULL') : swing.dir;
+      const range = swing.high - swing.low;
+      const spot = candles.length ? Number(candles[candles.length - 1].close) : ((swing.high + swing.low) / 2);
+
+      if (dirBadge) {
+        dirBadge.innerText = effDir === 'BULL' ? '▲ BULLISH RETRACE' : '▼ BEARISH RETRACE';
+        dirBadge.style.background = effDir === 'BULL' ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.22)';
+        dirBadge.style.color = effDir === 'BULL' ? '#34d399' : '#f87171';
+      }
+
+      const ratios = st.showExt ? FIB_RATIOS.concat(FIB_EXT_RATIOS) : FIB_RATIOS;
+      const levels = ratios.map(item => {
+        // Bullish: 0% at High, 100% at Low. Bearish: 0% at Low, 100% at High.
+        const price = effDir === 'BULL'
+          ? (swing.high - range * item.r)
+          : (swing.low + range * item.r);
+        return {
+          r: item.r,
+          label: item.label,
+          price: Math.round(price * 100) / 100,
+          color: item.color,
+          width: item.width,
+          style: item.style,
+          tag: item.tag,
+          diff: Math.round((price - spot) * 10) / 10
+        };
+      });
+
+      // Plot price lines on Lightweight Charts
+      if (_lwCandleSeries && typeof LightweightCharts !== 'undefined') {
+        const lsMap = {
+          0: LightweightCharts.LineStyle.Solid,
+          2: LightweightCharts.LineStyle.Dashed,
+          3: LightweightCharts.LineStyle.Dotted
+        };
+        levels.forEach(lv => {
+          try {
+            const pl = _lwCandleSeries.createPriceLine({
+              price: lv.price,
+              color: lv.color,
+              lineWidth: lv.width,
+              lineStyle: lsMap[lv.style] || LightweightCharts.LineStyle.Dashed,
+              axisLabelVisible: true,
+              title: 'Fib ' + lv.label + (lv.r === 0.618 ? ' ★' : '')
+            });
+            st.priceLines.push(pl);
+          } catch (e) {}
+        });
+      }
+
+      // Compute current retracement % and Golden Zone check
+      const retracePct = effDir === 'BULL'
+        ? ((swing.high - spot) / range) * 100
+        : ((spot - swing.low) / range) * 100;
+      const inGolden = retracePct >= 50.0 && retracePct <= 61.8;
+      if (goldBadge) goldBadge.style.display = inGolden ? 'inline-block' : 'none';
+
+      const sups = levels.filter(l => l.price <= spot).sort((a, b) => b.price - a.price);
+      const ress = levels.filter(l => l.price > spot).sort((a, b) => a.price - b.price);
+      const nsTxt = sups[0] ? (sups[0].label + ' @ ' + sups[0].price.toFixed(1)) : 'Below 100%';
+      const nrTxt = ress[0] ? (ress[0].label + ' @ ' + ress[0].price.toFixed(1)) : 'Above 0%';
+
+      if (sumBar) {
+        sumBar.innerHTML =
+          'Swing: <b>' + swing.low.toFixed(1) + '</b> ↔ <b>' + swing.high.toFixed(1) + '</b> (' + range.toFixed(1) + ' pts) ' +
+          '| Spot: <b>' + spot.toFixed(1) + '</b> (' + retracePct.toFixed(1) + '% retraced) ' +
+          '| Support: <span style="color:#34d399;font-weight:800;">' + nsTxt + '</span> ' +
+          '| Res: <span style="color:#f87171;font-weight:800;">' + nrTxt + '</span>' +
+          (inGolden ? ' <span style="color:#fde047;font-weight:800;">• IN GOLDEN ZONE!</span>' : '');
+      }
+
+      if (grid) {
+        grid.innerHTML = levels.map(lv => {
+          const isGolden = (lv.r === 0.5 || lv.r === 0.618);
+          const diffCol = lv.diff >= 0 ? '#f87171' : '#34d399';
+          const sign = lv.diff >= 0 ? '+' : '';
+          return '<div style="background:' + (isGolden ? 'rgba(245,158,11,0.14)' : 'rgba(30,41,59,0.75)') + '; border:1px solid ' + (isGolden ? 'rgba(245,158,11,0.55)' : 'rgba(255,255,255,0.08)') + '; border-left:3px solid ' + lv.color + '; border-radius:4px; padding:5px 8px; display:flex; justify-content:space-between; align-items:center;">' +
+            '<div><span style="font-weight:800; color:' + lv.color + ';">' + lv.label + '</span> <span style="color:#94a3b8; font-size:0.64rem;">' + lv.tag + '</span></div>' +
+            '<div style="text-align:right;"><div style="font-weight:800; color:#f8fafc;">' + lv.price.toFixed(2) + '</div><div style="font-size:0.63rem; color:' + diffCol + ';">' + sign + lv.diff.toFixed(1) + ' pts</div></div>' +
+          '</div>';
+        }).join('');
+      }
+    };
+
+    window.toggleFibPanel = function(forceOpen) {
+      const panel = document.getElementById('chart-fib-panel');
+      if (!panel) return;
+      const show = (typeof forceOpen === 'boolean') ? forceOpen : (panel.style.display === 'none' || !panel.style.display);
+      panel.style.display = show ? 'block' : 'none';
+      if (show) {
+        _syncFibChrome();
+        if (window._fibState.enabled) window.renderFibRetracementOverlay();
+      }
+    };
+
+    window.toggleFibEnabled = function(forceState) {
+      window._fibState.enabled = (typeof forceState === 'boolean') ? forceState : !window._fibState.enabled;
+      _saveFibPrefs();
+      _syncFibChrome();
+      window.renderFibRetracementOverlay();
+    };
+
+    window.onFibSettingChange = function() {
+      const st = window._fibState;
+      const mEl = document.getElementById('fib-mode-select');
+      const lEl = document.getElementById('fib-lookback-select');
+      const eEl = document.getElementById('fib-ext-chk');
+      if (mEl) st.mode = mEl.value;
+      if (lEl) st.lookback = parseInt(lEl.value, 10) || 0;
+      if (eEl) st.showExt = !!eEl.checked;
+      _saveFibPrefs();
+      _syncFibChrome();
+      if (st.enabled) window.renderFibRetracementOverlay();
+    };
+
+    window.flipFibDirection = function() {
+      window._fibState.flipped = !window._fibState.flipped;
+      _saveFibPrefs();
+      if (!window._fibState.enabled) window._fibState.enabled = true;
+      _syncFibChrome();
+      window.renderFibRetracementOverlay();
+    };
+
+    window.prefillFibFromChart = function() {
+      const candles = (typeof _cachedCandles !== 'undefined' && Array.isArray(_cachedCandles)) ? _cachedCandles : [];
+      const sw = _getFibSwingFromCandles(candles, 'auto', window._fibState.lookback);
+      if (!sw) return;
+      const hiEl = document.getElementById('fib-custom-high');
+      const loEl = document.getElementById('fib-custom-low');
+      if (hiEl) hiEl.value = sw.high.toFixed(2);
+      if (loEl) loEl.value = sw.low.toFixed(2);
+      window._fibState.customHigh = sw.high;
+      window._fibState.customLow = sw.low;
+      window._fibState.enabled = true;
+      _saveFibPrefs();
+      _syncFibChrome();
+      window.renderFibRetracementOverlay();
+    };
+
+    window.applyCustomFibPrices = function() {
+      const hi = parseFloat((document.getElementById('fib-custom-high') || {}).value);
+      const lo = parseFloat((document.getElementById('fib-custom-low') || {}).value);
+      if (isNaN(hi) || isNaN(lo) || hi <= lo) {
+        alert('Please enter valid Swing High > Swing Low prices.');
+        return;
+      }
+      window._fibState.mode = 'custom';
+      window._fibState.customHigh = hi;
+      window._fibState.customLow = lo;
+      window._fibState.enabled = true;
+      _saveFibPrefs();
+      _syncFibChrome();
+      window.renderFibRetracementOverlay();
+    };
+
+    window.clearFibOverlay = function() {
+      window._fibState.enabled = false;
+      _clearFibLines();
+      _saveFibPrefs();
+      _syncFibChrome();
+      window.renderFibRetracementOverlay();
+    };
+
+    // Restore preferences on load
+    try {
+      const saved = JSON.parse(localStorage.getItem(FIB_LS_KEY) || 'null');
+      if (saved) {
+        Object.assign(window._fibState, {
+          enabled: !!saved.enabled,
+          mode: saved.mode || 'auto',
+          lookback: (saved.lookback != null) ? saved.lookback : 60,
+          showExt: !!saved.showExt,
+          flipped: !!saved.flipped,
+          customHigh: saved.customHigh != null ? Number(saved.customHigh) : null,
+          customLow: saved.customLow != null ? Number(saved.customLow) : null
+        });
+        const mEl = document.getElementById('fib-mode-select');
+        const lEl = document.getElementById('fib-lookback-select');
+        const eEl = document.getElementById('fib-ext-chk');
+        const hiEl = document.getElementById('fib-custom-high');
+        const loEl = document.getElementById('fib-custom-low');
+        if (mEl) mEl.value = window._fibState.mode;
+        if (lEl) lEl.value = String(window._fibState.lookback);
+        if (eEl) eEl.checked = window._fibState.showExt;
+        if (hiEl && window._fibState.customHigh != null) hiEl.value = window._fibState.customHigh;
+        if (loEl && window._fibState.customLow != null) loEl.value = window._fibState.customLow;
+      }
+    } catch (e) {}
+    _syncFibChrome();
+  })();
 </script>
 
   <!-- Floating AI Copilot Chat Widget for Render Web Dashboard -->
