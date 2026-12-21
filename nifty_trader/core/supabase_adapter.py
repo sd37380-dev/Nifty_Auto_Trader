@@ -443,6 +443,154 @@ class SupabaseAdapter:
         return None
 
     # -------------------------------------------------------------------------
+    # 7B. Futures OHLC, CPR/Pivots, OI, Real Trades, P&L, Liquidity Radar, Reaction Zones
+    # -------------------------------------------------------------------------
+    def sync_futures_ohlc_bars(self, bars: List[Dict[str, Any]]) -> None:
+        """Batch-upserts Futures OHLC bars (5m/15m/1d) to Supabase."""
+        if not bars:
+            return
+        now_iso = datetime.now(timezone.utc).isoformat()
+        payload = [
+            {
+                "symbol": str(b.get("symbol", "")),
+                "timeframe": str(b.get("timeframe", "5m")),
+                "bar_time_ist": str(b.get("bar_time_ist", "")),
+                "bar_epoch": int(b.get("bar_epoch", 0)),
+                "open": float(b.get("open", 0.0)),
+                "high": float(b.get("high", 0.0)),
+                "low": float(b.get("low", 0.0)),
+                "close": float(b.get("close", 0.0)),
+                "volume": int(b.get("volume", 0)),
+                "oi": int(b.get("oi", 0)),
+                "vwap": float(b.get("vwap", 0.0)),
+                "created_at": str(b.get("created_at", now_iso)),
+            }
+            for b in bars
+        ]
+        self._async_post("futures_ohlc_bars", payload, upsert=True)
+
+    def sync_cpr_pivot_levels(self, level: Dict[str, Any]) -> None:
+        """Upserts daily CPR & classic pivot levels to Supabase."""
+        clean = {
+            "date": str(level.get("date", "")),
+            "symbol": str(level.get("symbol", "")),
+            "pivot": float(level.get("pivot", 0.0)),
+            "tc": float(level.get("tc", 0.0)),
+            "bc": float(level.get("bc", 0.0)),
+            "cpr_width": float(level.get("cpr_width", 0.0)),
+            "cpr_type": str(level.get("cpr_type", "AVERAGE")),
+            "r1": float(level.get("r1", 0.0)),
+            "r2": float(level.get("r2", 0.0)),
+            "r3": float(level.get("r3", 0.0)),
+            "s1": float(level.get("s1", 0.0)),
+            "s2": float(level.get("s2", 0.0)),
+            "s3": float(level.get("s3", 0.0)),
+            "pdh": float(level.get("pdh", 0.0)),
+            "pdl": float(level.get("pdl", 0.0)),
+            "pdc": float(level.get("pdc", 0.0)),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._async_post("cpr_pivot_levels", clean, upsert=True)
+
+    def sync_oi_snapshot(self, snap: Dict[str, Any]) -> None:
+        """Upserts a dedicated OI snapshot to Supabase."""
+        clean = {
+            "snapshot_id": str(snap.get("snapshot_id", "")),
+            "timestamp_ist": str(snap.get("timestamp_ist", "")),
+            "symbol": str(snap.get("symbol", "")),
+            "expiry": str(snap.get("expiry", "")),
+            "spot_price": float(snap.get("spot_price", 0.0)),
+            "futures_oi": int(snap.get("futures_oi", 0)),
+            "futures_oi_change_pct": float(snap.get("futures_oi_change_pct", 0.0)),
+            "futures_buildup": str(snap.get("futures_buildup", "")),
+            "total_ce_oi": int(snap.get("total_ce_oi", 0)),
+            "total_pe_oi": int(snap.get("total_pe_oi", 0)),
+            "pcr": float(snap.get("pcr", 0.0)),
+            "max_call_oi_strike": float(snap.get("max_call_oi_strike", 0.0)),
+            "max_put_oi_strike": float(snap.get("max_put_oi_strike", 0.0)),
+            "max_pain": float(snap.get("max_pain", 0.0)),
+        }
+        self._async_post("oi_snapshots", clean, upsert=True)
+
+    def sync_real_trade_log(self, trade: Dict[str, Any]) -> None:
+        """Upserts a live/real broker trade log to Supabase."""
+        clean = {
+            "trade_id": str(trade.get("trade_id", "")),
+            "order_id": str(trade.get("order_id", "")),
+            "broker": str(trade.get("broker", "DHAN")),
+            "mode": str(trade.get("mode", "REAL")),
+            "symbol": str(trade.get("symbol", "")),
+            "strike": int(trade.get("strike", 0)),
+            "option_type": str(trade.get("option_type", "")),
+            "action": str(trade.get("action", "BUY")),
+            "lots": int(trade.get("lots", 1)),
+            "qty": int(trade.get("qty", 0)),
+            "entry_time": str(trade.get("entry_time", "")),
+            "exit_time": str(trade.get("exit_time", "")),
+            "entry_price": float(trade.get("entry_price", 0.0)),
+            "exit_price": float(trade.get("exit_price", 0.0)),
+            "exit_reason": str(trade.get("exit_reason", "")),
+            "gross_pnl": float(trade.get("gross_pnl", 0.0)),
+            "charges": float(trade.get("charges", 0.0)),
+            "net_pnl": float(trade.get("net_pnl", 0.0)),
+            "status": str(trade.get("status", "OPEN")),
+            "notes": str(trade.get("notes", "")),
+        }
+        self._async_post("real_trade_logs", clean, upsert=True)
+
+    def sync_pnl_summary(self, summary: Dict[str, Any]) -> None:
+        """Upserts daily Profit & Loss summary (PAPER or REAL) to Supabase."""
+        clean = {
+            "date": str(summary.get("date", "")),
+            "mode": str(summary.get("mode", "PAPER")),
+            "symbol": str(summary.get("symbol", "ALL")),
+            "total_trades": int(summary.get("total_trades", 0)),
+            "winning_trades": int(summary.get("winning_trades", 0)),
+            "losing_trades": int(summary.get("losing_trades", 0)),
+            "gross_pnl": float(summary.get("gross_pnl", 0.0)),
+            "total_charges": float(summary.get("total_charges", 0.0)),
+            "net_pnl": float(summary.get("net_pnl", 0.0)),
+            "win_rate": float(summary.get("win_rate", 0.0)),
+            "max_drawdown": float(summary.get("max_drawdown", 0.0)),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._async_post("pnl_summary", clean, upsert=True)
+
+    def sync_liquidity_radar_snapshot(self, snap: Dict[str, Any]) -> None:
+        """Upserts a Liquidity Radar snapshot to Supabase."""
+        clean = {
+            "snapshot_id": str(snap.get("snapshot_id", "")),
+            "timestamp_ist": str(snap.get("timestamp_ist", "")),
+            "symbol": str(snap.get("symbol", "")),
+            "spot_price": float(snap.get("spot_price", 0.0)),
+            "futures_price": float(snap.get("futures_price", 0.0)),
+            "verdict": str(snap.get("verdict", "")),
+            "liquidity_score": float(snap.get("liquidity_score", 0.0)),
+            "sweep_zones": snap.get("sweep_zones", []),
+            "payload": snap.get("payload", {}),
+        }
+        self._async_post("liquidity_radar_snapshots", clean, upsert=True)
+
+    def sync_reaction_zone(self, zone: Dict[str, Any]) -> None:
+        """Upserts a Reaction Zone record to Supabase."""
+        clean = {
+            "zone_id": str(zone.get("zone_id", "")),
+            "timestamp_ist": str(zone.get("timestamp_ist", "")),
+            "symbol": str(zone.get("symbol", "")),
+            "timeframe": str(zone.get("timeframe", "5m")),
+            "zone_type": str(zone.get("zone_type", "")),
+            "low_price": float(zone.get("low_price", 0.0)),
+            "high_price": float(zone.get("high_price", 0.0)),
+            "mid_price": float(zone.get("mid_price", 0.0)),
+            "strength": float(zone.get("strength", 0.0)),
+            "touch_count": int(zone.get("touch_count", 0)),
+            "status": str(zone.get("status", "ACTIVE")),
+            "payload": zone.get("payload", {}),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._async_post("reaction_zones", clean, upsert=True)
+
+    # -------------------------------------------------------------------------
     # 7. Cloud Broker Credentials Sync (Persists Dhan Token Across Render Deploys)
     # -------------------------------------------------------------------------
     _CONFIG_SENTINEL = "__SYSTEM_BROKER_CONFIG__"

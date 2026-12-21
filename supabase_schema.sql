@@ -265,6 +265,151 @@ CREATE TABLE IF NOT EXISTS public.app_settings (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- 10. Futures OHLC Bars (5m / 15m / 1d Futures candles with Volume, OI & VWAP)
+CREATE TABLE IF NOT EXISTS public.futures_ohlc_bars (
+    symbol TEXT NOT NULL,
+    timeframe TEXT NOT NULL,
+    bar_time_ist TEXT NOT NULL,
+    bar_epoch BIGINT NOT NULL,
+    open NUMERIC(10, 2) NOT NULL,
+    high NUMERIC(10, 2) NOT NULL,
+    low NUMERIC(10, 2) NOT NULL,
+    close NUMERIC(10, 2) NOT NULL,
+    volume BIGINT DEFAULT 0,
+    oi BIGINT DEFAULT 0,
+    vwap NUMERIC(10, 2) DEFAULT 0.0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    PRIMARY KEY (symbol, timeframe, bar_time_ist)
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_fut_ohlc_sym_tf ON public.futures_ohlc_bars(symbol, timeframe, bar_epoch DESC);
+
+-- 11. Daily CPR & Classic Pivot Levels
+CREATE TABLE IF NOT EXISTS public.cpr_pivot_levels (
+    date TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    pivot NUMERIC(10, 2) NOT NULL,
+    tc NUMERIC(10, 2) NOT NULL,
+    bc NUMERIC(10, 2) NOT NULL,
+    cpr_width NUMERIC(10, 2) DEFAULT 0.0,
+    cpr_type TEXT DEFAULT 'AVERAGE',
+    r1 NUMERIC(10, 2) DEFAULT 0.0,
+    r2 NUMERIC(10, 2) DEFAULT 0.0,
+    r3 NUMERIC(10, 2) DEFAULT 0.0,
+    s1 NUMERIC(10, 2) DEFAULT 0.0,
+    s2 NUMERIC(10, 2) DEFAULT 0.0,
+    s3 NUMERIC(10, 2) DEFAULT 0.0,
+    pdh NUMERIC(10, 2) DEFAULT 0.0,
+    pdl NUMERIC(10, 2) DEFAULT 0.0,
+    pdc NUMERIC(10, 2) DEFAULT 0.0,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    PRIMARY KEY (date, symbol)
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_cpr_sym_date ON public.cpr_pivot_levels(symbol, date DESC);
+
+-- 12. Dedicated OI Snapshots (Spot, Futures OI, Call/Put OI Walls, PCR, Buildup)
+CREATE TABLE IF NOT EXISTS public.oi_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    timestamp_ist TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    expiry TEXT DEFAULT '',
+    spot_price NUMERIC(10, 2) DEFAULT 0.0,
+    futures_oi BIGINT DEFAULT 0,
+    futures_oi_change_pct NUMERIC(8, 2) DEFAULT 0.0,
+    futures_buildup TEXT DEFAULT '',
+    total_ce_oi BIGINT DEFAULT 0,
+    total_pe_oi BIGINT DEFAULT 0,
+    pcr NUMERIC(6, 2) DEFAULT 0.0,
+    max_call_oi_strike NUMERIC(10, 2) DEFAULT 0.0,
+    max_put_oi_strike NUMERIC(10, 2) DEFAULT 0.0,
+    max_pain NUMERIC(10, 2) DEFAULT 0.0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_oi_sym_time ON public.oi_snapshots(symbol, timestamp_ist DESC);
+
+-- 13. Real Trade Logs (Live Broker Executions)
+CREATE TABLE IF NOT EXISTS public.real_trade_logs (
+    trade_id TEXT PRIMARY KEY,
+    order_id TEXT DEFAULT '',
+    broker TEXT DEFAULT 'DHAN',
+    mode TEXT DEFAULT 'REAL',
+    symbol TEXT NOT NULL,
+    strike INTEGER DEFAULT 0,
+    option_type VARCHAR(5) DEFAULT '',
+    action VARCHAR(10) DEFAULT 'BUY',
+    lots INTEGER DEFAULT 1,
+    qty INTEGER DEFAULT 0,
+    entry_time TEXT NOT NULL,
+    exit_time TEXT DEFAULT '',
+    entry_price NUMERIC(10, 2) DEFAULT 0.0,
+    exit_price NUMERIC(10, 2) DEFAULT 0.0,
+    exit_reason TEXT DEFAULT '',
+    gross_pnl NUMERIC(12, 2) DEFAULT 0.0,
+    charges NUMERIC(10, 2) DEFAULT 0.0,
+    net_pnl NUMERIC(12, 2) DEFAULT 0.0,
+    status TEXT DEFAULT 'OPEN',
+    notes TEXT DEFAULT '',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_real_trades_time ON public.real_trade_logs(entry_time DESC);
+
+-- 14. Daily Profit & Loss Summary (Paper & Real)
+CREATE TABLE IF NOT EXISTS public.pnl_summary (
+    date TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    total_trades INTEGER DEFAULT 0,
+    winning_trades INTEGER DEFAULT 0,
+    losing_trades INTEGER DEFAULT 0,
+    gross_pnl NUMERIC(12, 2) DEFAULT 0.0,
+    total_charges NUMERIC(10, 2) DEFAULT 0.0,
+    net_pnl NUMERIC(12, 2) DEFAULT 0.0,
+    win_rate NUMERIC(6, 2) DEFAULT 0.0,
+    max_drawdown NUMERIC(12, 2) DEFAULT 0.0,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    PRIMARY KEY (date, mode, symbol)
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_pnl_date ON public.pnl_summary(date DESC, mode);
+
+-- 15. Liquidity Radar Snapshots
+CREATE TABLE IF NOT EXISTS public.liquidity_radar_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    timestamp_ist TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    spot_price NUMERIC(10, 2) DEFAULT 0.0,
+    futures_price NUMERIC(10, 2) DEFAULT 0.0,
+    verdict TEXT DEFAULT '',
+    liquidity_score NUMERIC(8, 2) DEFAULT 0.0,
+    sweep_zones JSONB DEFAULT '[]'::jsonb,
+    payload JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_liq_radar_sym_time ON public.liquidity_radar_snapshots(symbol, timestamp_ist DESC);
+
+-- 16. Reaction Zones
+CREATE TABLE IF NOT EXISTS public.reaction_zones (
+    zone_id TEXT PRIMARY KEY,
+    timestamp_ist TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    timeframe TEXT DEFAULT '5m',
+    zone_type TEXT NOT NULL,
+    low_price NUMERIC(10, 2) NOT NULL,
+    high_price NUMERIC(10, 2) NOT NULL,
+    mid_price NUMERIC(10, 2) DEFAULT 0.0,
+    strength NUMERIC(8, 2) DEFAULT 0.0,
+    touch_count INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'ACTIVE',
+    payload JSONB DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_reaction_zones_sym ON public.reaction_zones(symbol, timeframe, status);
+
 -- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ==============================================================================
@@ -281,6 +426,13 @@ ALTER TABLE public.market_ticks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.option_chain_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_vwap_summary ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.futures_ohlc_bars ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cpr_pivot_levels ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oi_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.real_trade_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.pnl_summary ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.liquidity_radar_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reaction_zones ENABLE ROW LEVEL SECURITY;
 
 -- Allow anon and service role to select, insert, update, and delete
 DO $$
@@ -288,7 +440,8 @@ DECLARE
     tbl text;
 BEGIN
     FOR tbl IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN (
-        'market_news', 'nse_spot_data', 'daily_vwap_summary', 'paper_trades', 'active_positions', 'level_triggers', 'brain_history', 'nifty_ticks', 'banknifty_ticks', 'market_ticks', 'option_chain_snapshots', 'app_settings'
+        'market_news', 'nse_spot_data', 'daily_vwap_summary', 'paper_trades', 'active_positions', 'level_triggers', 'brain_history', 'nifty_ticks', 'banknifty_ticks', 'market_ticks', 'option_chain_snapshots', 'app_settings',
+        'futures_ohlc_bars', 'cpr_pivot_levels', 'oi_snapshots', 'real_trade_logs', 'pnl_summary', 'liquidity_radar_snapshots', 'reaction_zones'
     )
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "Public access policy" ON public.%I', tbl);
