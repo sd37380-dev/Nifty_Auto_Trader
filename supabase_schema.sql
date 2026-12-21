@@ -51,6 +51,45 @@ CREATE TABLE IF NOT EXISTS public.nse_spot_data (
 
 CREATE INDEX IF NOT EXISTS idx_supabase_spot_sym_time ON public.nse_spot_data(symbol, timestamp_ist DESC);
 
+-- Safe migrations for Futures, Volume, Delta, and Open/Close VWAP columns
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_price NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_open NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_high NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_low NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_close NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_volume BIGINT DEFAULT 0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_basis NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS futures_oi BIGINT DEFAULT 0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS delta NUMERIC(8, 4) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS vwap NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS open_vwap NUMERIC(10, 2) DEFAULT 0.0;
+ALTER TABLE public.nse_spot_data ADD COLUMN IF NOT EXISTS close_vwap NUMERIC(10, 2) DEFAULT 0.0;
+
+-- 2B. Everyday Open & Closing VWAP + Spot/Futures/Volume/Delta Daily Summary
+CREATE TABLE IF NOT EXISTS public.daily_vwap_summary (
+    date TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    spot_open NUMERIC(10, 2) DEFAULT 0.0,
+    spot_high NUMERIC(10, 2) DEFAULT 0.0,
+    spot_low NUMERIC(10, 2) DEFAULT 0.0,
+    spot_close NUMERIC(10, 2) DEFAULT 0.0,
+    spot_volume BIGINT DEFAULT 0,
+    futures_open NUMERIC(10, 2) DEFAULT 0.0,
+    futures_high NUMERIC(10, 2) DEFAULT 0.0,
+    futures_low NUMERIC(10, 2) DEFAULT 0.0,
+    futures_close NUMERIC(10, 2) DEFAULT 0.0,
+    futures_volume BIGINT DEFAULT 0,
+    futures_oi BIGINT DEFAULT 0,
+    futures_basis NUMERIC(10, 2) DEFAULT 0.0,
+    delta NUMERIC(8, 4) DEFAULT 0.0,
+    open_vwap NUMERIC(10, 2) DEFAULT 0.0,
+    close_vwap NUMERIC(10, 2) DEFAULT 0.0,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    PRIMARY KEY (date, symbol)
+);
+
+CREATE INDEX IF NOT EXISTS idx_supabase_daily_vwap_sym_date ON public.daily_vwap_summary(symbol, date DESC);
+
 -- 3. Completed Paper Trades Table
 CREATE TABLE IF NOT EXISTS public.paper_trades (
     trade_id TEXT PRIMARY KEY,
@@ -241,6 +280,7 @@ ALTER TABLE public.banknifty_ticks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.market_ticks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.option_chain_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_vwap_summary ENABLE ROW LEVEL SECURITY;
 
 -- Allow anon and service role to select, insert, update, and delete
 DO $$
@@ -248,7 +288,7 @@ DECLARE
     tbl text;
 BEGIN
     FOR tbl IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN (
-        'market_news', 'nse_spot_data', 'paper_trades', 'active_positions', 'level_triggers', 'brain_history', 'nifty_ticks', 'banknifty_ticks', 'market_ticks', 'option_chain_snapshots', 'app_settings'
+        'market_news', 'nse_spot_data', 'daily_vwap_summary', 'paper_trades', 'active_positions', 'level_triggers', 'brain_history', 'nifty_ticks', 'banknifty_ticks', 'market_ticks', 'option_chain_snapshots', 'app_settings'
     )
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "Public access policy" ON public.%I', tbl);

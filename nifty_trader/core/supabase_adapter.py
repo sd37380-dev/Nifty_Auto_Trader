@@ -179,7 +179,7 @@ class SupabaseAdapter:
     # 2. NSE Spot Telemetry Sync
     # -------------------------------------------------------------------------
     def sync_spot_record(self, record: Dict[str, Any]) -> None:
-        """Upserts spot record to Supabase."""
+        """Upserts spot & futures telemetry record (with volume, delta, open/close VWAP) to Supabase."""
         clean = {
             "timestamp_ist": str(record.get("timestamp_ist", "")),
             "timestamp_utc": str(record.get("timestamp_utc", "")),
@@ -200,8 +200,60 @@ class SupabaseAdapter:
             "s1": float(record.get("s1", 0.0)),
             "s2": float(record.get("s2", 0.0)),
             "pivot": float(record.get("pivot", 0.0)),
+            "futures_price": float(record.get("futures_price", 0.0)),
+            "futures_open": float(record.get("futures_open", 0.0)),
+            "futures_high": float(record.get("futures_high", 0.0)),
+            "futures_low": float(record.get("futures_low", 0.0)),
+            "futures_close": float(record.get("futures_close", 0.0)),
+            "futures_volume": int(record.get("futures_volume", 0)),
+            "futures_basis": float(record.get("futures_basis", 0.0)),
+            "futures_oi": int(record.get("futures_oi", 0)),
+            "delta": float(record.get("delta", 0.0)),
+            "vwap": float(record.get("vwap", 0.0)),
+            "open_vwap": float(record.get("open_vwap", 0.0)),
+            "close_vwap": float(record.get("close_vwap", 0.0)),
         }
         self._async_post("nse_spot_data", clean, upsert=False)
+
+    def sync_daily_vwap_summary(self, summary: Dict[str, Any]) -> None:
+        """Upserts everyday open/closing VWAP plus spot/futures/volume/delta summary to Supabase."""
+        clean = {
+            "date": str(summary.get("date", "")),
+            "symbol": str(summary.get("symbol", "")),
+            "spot_open": float(summary.get("spot_open", 0.0)),
+            "spot_high": float(summary.get("spot_high", 0.0)),
+            "spot_low": float(summary.get("spot_low", 0.0)),
+            "spot_close": float(summary.get("spot_close", 0.0)),
+            "spot_volume": int(summary.get("spot_volume", 0)),
+            "futures_open": float(summary.get("futures_open", 0.0)),
+            "futures_high": float(summary.get("futures_high", 0.0)),
+            "futures_low": float(summary.get("futures_low", 0.0)),
+            "futures_close": float(summary.get("futures_close", 0.0)),
+            "futures_volume": int(summary.get("futures_volume", 0)),
+            "futures_oi": int(summary.get("futures_oi", 0)),
+            "futures_basis": float(summary.get("futures_basis", 0.0)),
+            "delta": float(summary.get("delta", 0.0)),
+            "open_vwap": float(summary.get("open_vwap", 0.0)),
+            "close_vwap": float(summary.get("close_vwap", 0.0)),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._async_post("daily_vwap_summary", clean, upsert=True)
+
+    def fetch_daily_vwap_from_cloud(self, symbol: Optional[str] = None, limit: int = 30) -> List[Dict[str, Any]]:
+        """Fetches everyday open/close VWAP summaries from Supabase."""
+        if not self.is_enabled or not self._client:
+            return []
+        try:
+            url = "/daily_vwap_summary?"
+            if symbol:
+                url += f"symbol=eq.{symbol.strip()}&"
+            url += f"order=date.desc&limit={limit}"
+            resp = self._client.get(url)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception as e:
+            logger.debug("Failed to fetch daily VWAP summary from Supabase: %s", e)
+        return []
 
     def fetch_spot_records_from_cloud(self, date_str: str, limit: int = 20) -> List[Dict[str, Any]]:
         """Fetches historical spot records from Supabase cloud for a given date (e.g. '2026-11-19')."""

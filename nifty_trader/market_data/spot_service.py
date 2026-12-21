@@ -132,14 +132,50 @@ class NSESpotService:
                     )
                 """)
                 # Migrations if table already existed
-                try:
-                    conn.execute("ALTER TABLE nse_spot_records ADD COLUMN pdh REAL")
-                except Exception:
-                    pass
-                try:
-                    conn.execute("ALTER TABLE nse_spot_records ADD COLUMN pdl REAL")
-                except Exception:
-                    pass
+                for col_def in (
+                    "pdh REAL",
+                    "pdl REAL",
+                    "futures_price REAL DEFAULT 0.0",
+                    "futures_open REAL DEFAULT 0.0",
+                    "futures_high REAL DEFAULT 0.0",
+                    "futures_low REAL DEFAULT 0.0",
+                    "futures_close REAL DEFAULT 0.0",
+                    "futures_volume INTEGER DEFAULT 0",
+                    "futures_basis REAL DEFAULT 0.0",
+                    "futures_oi INTEGER DEFAULT 0",
+                    "delta REAL DEFAULT 0.0",
+                    "vwap REAL DEFAULT 0.0",
+                    "open_vwap REAL DEFAULT 0.0",
+                    "close_vwap REAL DEFAULT 0.0",
+                ):
+                    try:
+                        conn.execute(f"ALTER TABLE nse_spot_records ADD COLUMN {col_def}")
+                    except Exception:
+                        pass
+
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS daily_vwap_summary (
+                        date TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        spot_open REAL DEFAULT 0.0,
+                        spot_high REAL DEFAULT 0.0,
+                        spot_low REAL DEFAULT 0.0,
+                        spot_close REAL DEFAULT 0.0,
+                        spot_volume INTEGER DEFAULT 0,
+                        futures_open REAL DEFAULT 0.0,
+                        futures_high REAL DEFAULT 0.0,
+                        futures_low REAL DEFAULT 0.0,
+                        futures_close REAL DEFAULT 0.0,
+                        futures_volume INTEGER DEFAULT 0,
+                        futures_oi INTEGER DEFAULT 0,
+                        futures_basis REAL DEFAULT 0.0,
+                        delta REAL DEFAULT 0.0,
+                        open_vwap REAL DEFAULT 0.0,
+                        close_vwap REAL DEFAULT 0.0,
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY (date, symbol)
+                    )
+                """)
 
                 conn.execute("""
                     CREATE INDEX IF NOT EXISTS idx_spot_utc ON nse_spot_records(timestamp_utc)
@@ -150,8 +186,90 @@ class NSESpotService:
                 conn.execute("""
                     CREATE INDEX IF NOT EXISTS idx_spot_sym_date ON nse_spot_records(symbol, date)
                 """)
+                conn.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_daily_vwap_sym_date ON daily_vwap_summary(symbol, date)
+                """)
         finally:
             conn.close()
+
+    @staticmethod
+    def _compute_atm_call_delta(spot_price: float, step: float, dte_days: float = 5.0, iv: float = 0.14) -> float:
+        """Computes approximate ATM Call option delta (Black-Scholes, r=6.5%)."""
+        import math
+        if spot_price <= 0 or step <= 0:
+            return 0.0
+        atm = round(spot_price / step) * step
+        t = max(dte_days, 0.5) / 365.0
+        r = 0.065
+        try:
+            d1 = (math.log(spot_price / atm) + (r + 0.5 * iv * iv) * t) / (iv * math.sqrt(t))
+            cdf = 0.5 * (1.0 + math.erf(d1 / math.sqrt(2.0)))
+            return round(cdf, 4)
+        except Exception:
+            return 0.5
+
+    def _enrich_futures_vwap_delta(
+        self,
+        conn: sqlite3.Connection,
+        sym_name: str,
+        rec: Dict[str, Any],
+        fut_telemetry: Optional[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Enriches a spot record with Futures OHLC/volume/OI/basis, ATM delta, and open/close VWAP."""
+        sym_u = str(sym_name or "").upper()
+        t_key = "bank" if "BANK" in sym_u else ("nifty" if "NIFTY" in sym_u and "GIFT" not in sym_u and "VIX" not in sym_u else "")
+        step = 100.0 if t_key == "bank" else 50.0
+        ft = (fut_telemetry or {}).get(t_key, {}) if t_key else {}
+
+        spot_px = float(rec.get("spot_price") or 0.0)
+        fut_px = float(ft.get("fut_price") or rec.get("futures_price") or 0.0)
+        fut_open = float(ft.get("fut_open") or rec.get("futures_open") or 0.0)
+        fut_high = float(ft.get("fut_high") or rec.get("futures_high") or 0.0)
+        fut_low = float(ft.get("fut_low") or rec.get("futures_low") or 0.0)
+        fut_close = float(ft.get("fut_close") or fut_px or rec.get("futures_close") or 0.0)
+        fut_vol = int(ft.get("fut_volume") or rec.get("futures_volume") or 0)
+        fut_oi = int(ft.get("fut_oi") or rec.get("futures_oi") or 0)
+        fut_basis = float(ft.get("basis_pts") if ft.get("basis_pts") is not None else (round(fut_px - spot_px, 2) if fut_px > 0 and spot_px > 0 else 0.0))
+        cur_vwap = float(ft.get("fut_vwap") or rec.get("vwap") or 0.0)
+
+        # Fallback typical price VWAP estimate for spot/non-futures symbols if no futures feed
+        if cur_vwap <= 0 and spot_px > 0:
+            hi = float(rec.get("high_price") or spot_px)
+            lo = float(rec.get("low_price") or spot_px)
+            cl = float(rec.get("close_price") or spot_px)
+            cur_vwap = round((hi + lo + cl) / 3.0, 2)
+
+        delta_val = float(rec.get("delta") or 0.0)
+        if delta_val == 0.0 and t_key and spot_px > 0:
+            delta_val = self._compute_atm_call_delta(spot_px, step)
+
+        # Preserve the trading day's FIRST open_vwap; update close_vwap to the latest VWAP
+        date_str = str(rec.get("date") or "")
+        existing_open_vwap = 0.0
+        if date_str:
+            row = conn.execute(
+                "SELECT open_vwap FROM daily_vwap_summary WHERE date = ? AND symbol = ?",
+                (date_str, sym_name),
+            ).fetchone()
+            if row and row[0] and float(row[0]) > 0:
+                existing_open_vwap = float(row[0])
+
+        open_vwap = existing_open_vwap if existing_open_vwap > 0 else cur_vwap
+        close_vwap = cur_vwap
+
+        rec["futures_price"] = round(fut_px, 2)
+        rec["futures_open"] = round(fut_open, 2)
+        rec["futures_high"] = round(fut_high, 2)
+        rec["futures_low"] = round(fut_low, 2)
+        rec["futures_close"] = round(fut_close, 2)
+        rec["futures_volume"] = fut_vol
+        rec["futures_basis"] = round(fut_basis, 2)
+        rec["futures_oi"] = fut_oi
+        rec["delta"] = round(delta_val, 4)
+        rec["vwap"] = round(cur_vwap, 2)
+        rec["open_vwap"] = round(open_vwap, 2)
+        rec["close_vwap"] = round(close_vwap, 2)
+        return rec
 
     def _fetch_previous_day_levels(self) -> Dict[str, Dict[str, float]]:
         """
@@ -288,6 +406,15 @@ class NSESpotService:
         dt_ist = dt_utc.astimezone(IST)
         now_created = dt_utc.isoformat()
 
+        fut_telemetry: Optional[Dict[str, Any]] = None
+        try:
+            from nifty_trader.market_data.dhan_futures_service import get_dhan_futures_service
+            fut_svc = get_dhan_futures_service()
+            if fut_svc.is_configured:
+                fut_telemetry = fut_svc.get_futures_telemetry(force_refresh=False)
+        except Exception as ft_err:
+            logger.debug("Futures telemetry enrichment skipped: %s", ft_err)
+
         conn = sqlite3.connect(str(self.db_path))
         try:
             with conn:
@@ -302,12 +429,16 @@ class NSESpotService:
                     rec["time"] = rec.get("time") or dt_ist.strftime("%H:%M:%S")
                     rec["created_at"] = now_created
 
+                    self._enrich_futures_vwap_delta(conn, sym_name, rec, fut_telemetry)
+
                     conn.execute("""
                         INSERT INTO nse_spot_records (
                             timestamp_utc, timestamp_ist, date, time, symbol,
                             spot_price, open_price, high_price, low_price, close_price,
-                            previous_close, pdh, pdl, change_pts, change_pct, volume, source, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            previous_close, pdh, pdl, change_pts, change_pct, volume, source, created_at,
+                            futures_price, futures_open, futures_high, futures_low, futures_close,
+                            futures_volume, futures_basis, futures_oi, delta, vwap, open_vwap, close_vwap
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
                         rec["timestamp_utc"],
                         rec["timestamp_ist"],
@@ -327,13 +458,92 @@ class NSESpotService:
                         rec.get("volume", 0),
                         rec["source"],
                         rec["created_at"],
+                        rec.get("futures_price", 0.0),
+                        rec.get("futures_open", 0.0),
+                        rec.get("futures_high", 0.0),
+                        rec.get("futures_low", 0.0),
+                        rec.get("futures_close", 0.0),
+                        rec.get("futures_volume", 0),
+                        rec.get("futures_basis", 0.0),
+                        rec.get("futures_oi", 0),
+                        rec.get("delta", 0.0),
+                        rec.get("vwap", 0.0),
+                        rec.get("open_vwap", 0.0),
+                        rec.get("close_vwap", 0.0),
                     ))
+
+                    # Upsert everyday open & closing VWAP + spot/futures/volume/delta summary
+                    daily_summary = {
+                        "date": rec["date"],
+                        "symbol": rec["symbol"],
+                        "spot_open": rec.get("open_price", 0.0) or 0.0,
+                        "spot_high": rec.get("high_price", 0.0) or 0.0,
+                        "spot_low": rec.get("low_price", 0.0) or 0.0,
+                        "spot_close": rec.get("close_price", rec.get("spot_price", 0.0)) or 0.0,
+                        "spot_volume": int(rec.get("volume", 0) or 0),
+                        "futures_open": rec.get("futures_open", 0.0) or 0.0,
+                        "futures_high": rec.get("futures_high", 0.0) or 0.0,
+                        "futures_low": rec.get("futures_low", 0.0) or 0.0,
+                        "futures_close": rec.get("futures_close", 0.0) or 0.0,
+                        "futures_volume": int(rec.get("futures_volume", 0) or 0),
+                        "futures_oi": int(rec.get("futures_oi", 0) or 0),
+                        "futures_basis": rec.get("futures_basis", 0.0) or 0.0,
+                        "delta": rec.get("delta", 0.0) or 0.0,
+                        "open_vwap": rec.get("open_vwap", 0.0) or 0.0,
+                        "close_vwap": rec.get("close_vwap", 0.0) or 0.0,
+                        "updated_at": now_created,
+                    }
+                    conn.execute("""
+                        INSERT INTO daily_vwap_summary (
+                            date, symbol, spot_open, spot_high, spot_low, spot_close, spot_volume,
+                            futures_open, futures_high, futures_low, futures_close, futures_volume,
+                            futures_oi, futures_basis, delta, open_vwap, close_vwap, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(date, symbol) DO UPDATE SET
+                            spot_open = CASE WHEN daily_vwap_summary.spot_open > 0 THEN daily_vwap_summary.spot_open ELSE excluded.spot_open END,
+                            spot_high = MAX(daily_vwap_summary.spot_high, excluded.spot_high),
+                            spot_low = CASE WHEN daily_vwap_summary.spot_low > 0 AND excluded.spot_low > 0 THEN MIN(daily_vwap_summary.spot_low, excluded.spot_low) ELSE COALESCE(NULLIF(excluded.spot_low, 0), daily_vwap_summary.spot_low) END,
+                            spot_close = excluded.spot_close,
+                            spot_volume = MAX(daily_vwap_summary.spot_volume, excluded.spot_volume),
+                            futures_open = CASE WHEN daily_vwap_summary.futures_open > 0 THEN daily_vwap_summary.futures_open ELSE excluded.futures_open END,
+                            futures_high = MAX(daily_vwap_summary.futures_high, excluded.futures_high),
+                            futures_low = CASE WHEN daily_vwap_summary.futures_low > 0 AND excluded.futures_low > 0 THEN MIN(daily_vwap_summary.futures_low, excluded.futures_low) ELSE COALESCE(NULLIF(excluded.futures_low, 0), daily_vwap_summary.futures_low) END,
+                            futures_close = excluded.futures_close,
+                            futures_volume = MAX(daily_vwap_summary.futures_volume, excluded.futures_volume),
+                            futures_oi = excluded.futures_oi,
+                            futures_basis = excluded.futures_basis,
+                            delta = excluded.delta,
+                            open_vwap = CASE WHEN daily_vwap_summary.open_vwap > 0 THEN daily_vwap_summary.open_vwap ELSE excluded.open_vwap END,
+                            close_vwap = excluded.close_vwap,
+                            updated_at = excluded.updated_at
+                    """, (
+                        daily_summary["date"],
+                        daily_summary["symbol"],
+                        daily_summary["spot_open"],
+                        daily_summary["spot_high"],
+                        daily_summary["spot_low"],
+                        daily_summary["spot_close"],
+                        daily_summary["spot_volume"],
+                        daily_summary["futures_open"],
+                        daily_summary["futures_high"],
+                        daily_summary["futures_low"],
+                        daily_summary["futures_close"],
+                        daily_summary["futures_volume"],
+                        daily_summary["futures_oi"],
+                        daily_summary["futures_basis"],
+                        daily_summary["delta"],
+                        daily_summary["open_vwap"],
+                        daily_summary["close_vwap"],
+                        daily_summary["updated_at"],
+                    ))
+
                     self.latest_spots[sym_name] = rec
 
-                    # Dual persistence: sync spot tick to Supabase
+                    # Dual persistence: sync spot + futures + volume + delta + VWAP to Supabase
                     try:
                         from nifty_trader.core.supabase_adapter import get_supabase_adapter
-                        get_supabase_adapter(self.root_dir).sync_spot_record({
+                        supa = get_supabase_adapter(self.root_dir)
+                        supa.sync_spot_record({
                             "timestamp_ist": rec.get("timestamp_ist", ""),
                             "timestamp_utc": rec.get("timestamp_utc", ""),
                             "symbol": rec.get("symbol", ""),
@@ -353,7 +563,20 @@ class NSESpotService:
                             "s1": rec.get("s1", 0.0),
                             "s2": rec.get("s2", 0.0),
                             "pivot": rec.get("pivot", 0.0),
+                            "futures_price": rec.get("futures_price", 0.0),
+                            "futures_open": rec.get("futures_open", 0.0),
+                            "futures_high": rec.get("futures_high", 0.0),
+                            "futures_low": rec.get("futures_low", 0.0),
+                            "futures_close": rec.get("futures_close", 0.0),
+                            "futures_volume": rec.get("futures_volume", 0),
+                            "futures_basis": rec.get("futures_basis", 0.0),
+                            "futures_oi": rec.get("futures_oi", 0),
+                            "delta": rec.get("delta", 0.0),
+                            "vwap": rec.get("vwap", 0.0),
+                            "open_vwap": rec.get("open_vwap", 0.0),
+                            "close_vwap": rec.get("close_vwap", 0.0),
                         })
+                        supa.sync_daily_vwap_summary(daily_summary)
                     except Exception:
                         pass
 
