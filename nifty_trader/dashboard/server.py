@@ -2795,8 +2795,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-vwap" onchange="toggleIndicator('vwap')">
-                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #f43f5e;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #f43f5e;">VWAP (Intraday Institutional)</span>
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #06b6d4;"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #06b6d4;">VWAP (Intraday Institutional)</span>
                 </div>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Volume Weighted</span>
               </label>
@@ -10029,7 +10029,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'ema200') col = '#ec4899';
           else if (item.id === 'emacustom') col = '#2dd4bf';
           else if (item.id === 'sma200') col = '#c084fc';
-          else if (item.id === 'vwap' || item.id === 'atr') col = '#f43f5e';
+          else if (item.id === 'vwap') col = '#06b6d4';
+          else if (item.id === 'atr') col = '#f43f5e';
           else if (item.id === 'bb') col = '#60a5fa';
           else if (item.id === 'rsi') col = '#a855f7';
           else if (item.id === 'nextcpr') col = '#f59e0b';
@@ -14964,8 +14965,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
 
       _lwVwapSeries = _lwChart.addLineSeries({
-        color: '#f43f5e',
-        lineWidth: 2,
+        color: '#06b6d4',
+        lineWidth: 3,
+        lineStyle: LightweightCharts.LineStyle.Dotted,
         title: 'VWAP',
         visible: false,
       });
