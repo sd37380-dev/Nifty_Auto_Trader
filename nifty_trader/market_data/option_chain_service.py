@@ -1341,6 +1341,7 @@ class NSEOptionChainService:
         entry_futures: float = 0.0,
         futures_symbol: str = "",
         security_id: str = "",
+        candle_sl_enabled: bool = True,
     ) -> Dict[str, Any]:
         """
         Executes a direct paper trade from the Option Chain into SimulatorBackgroundService.
@@ -1423,6 +1424,10 @@ class NSEOptionChainService:
             futures_symbol=str(futures_symbol or ("BANKNIFTY_FUT" if is_bank else "NIFTY_FUT")),
             initial_target_price=target_price,
             target_extensions=0,
+            candle_sl_enabled=bool(candle_sl_enabled),
+            candle_sl_level=0.0,
+            candle_sl_bar_ts=0,
+            candle_sl_source="",
         )
 
         # Place into simulator

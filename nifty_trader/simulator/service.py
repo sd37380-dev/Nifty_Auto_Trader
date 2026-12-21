@@ -926,12 +926,136 @@ class SimulatorBackgroundService:
             logger.debug("Target extension momentum check notice: %s", ex)
             return False, 0.0, "Momentum check unavailable"
 
+    @staticmethod
+    def _parse_entry_epoch(entry_time_str: str) -> Optional[float]:
+        """Parses position entry_time string (IST/UTC) into a Unix epoch timestamp."""
+        raw = str(entry_time_str or "").strip()
+        if not raw:
+            return None
+        clean = raw.replace(" IST", "").replace(" UTC", "").strip()
+        tz_use = timezone.utc if "UTC" in raw else IST
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+            try:
+                return datetime.strptime(clean, fmt).replace(tzinfo=tz_use).timestamp()
+            except ValueError:
+                continue
+        return None
+
+    def update_dynamic_candle_sl(
+        self,
+        candles_5m: List[Dict[str, Any]],
+        now_ts: Optional[float] = None,
+    ) -> Tuple[bool, str]:
+        """
+        Updates the active position's dynamic 5-minute candle-close stop loss:
+          - For CE (Call buy): SL = LOW of the closed 5m candle (trails UP only).
+          - For PE (Put buy):  SL = HIGH of the closed 5m candle (trails DOWN only).
+        On entry (when no SL is set yet), immediately uses the most recently closed
+        5m candle (e.g. entering at 10:05:05 uses the 10:00–10:05 closed candle).
+        On subsequent closed 5m candles, trails tighter only (never loosens).
+        Returns (updated, message).
+        """
+        pos = self.active_position
+        if pos is None or not getattr(pos, "candle_sl_enabled", False):
+            return False, "candle_sl_disabled"
+        if not candles_5m:
+            return False, "no_candles"
+
+        ref_now = float(now_ts if now_ts is not None else time.time())
+
+        closed_bars: List[Tuple[int, Dict[str, Any]]] = []
+        for c in candles_5m:
+            raw_t = c.get("time")
+            if raw_t is None:
+                continue
+            try:
+                bar_ts = int(float(raw_t))
+            except (TypeError, ValueError):
+                continue
+            if bar_ts > 1_000_000_000_000:
+                bar_ts //= 1000
+            bar_close_ts = bar_ts + 300
+            # Include all 5m candles that have finished closing by now
+            if bar_close_ts <= ref_now:
+                closed_bars.append((bar_ts, c))
+
+        if not closed_bars:
+            return False, "no_closed_5m_candle"
+
+        closed_bars.sort(key=lambda item: item[0])
+        last_used_ts = int(getattr(pos, "candle_sl_bar_ts", 0) or 0)
+        cur_sl_init = float(getattr(pos, "candle_sl_level", 0.0) or 0.0)
+
+        if cur_sl_init <= 0 or last_used_ts <= 0:
+            # Initial reference SL: strictly the latest closed 5m candle at/before entry/now
+            # (e.g. buying at 10:05:05 uses the 10:00–10:05 candle)
+            new_bars = [closed_bars[-1]]
+        else:
+            new_bars = [(ts, c) for ts, c in closed_bars if ts > last_used_ts]
+            if not new_bars:
+                return False, "already_synced"
+
+        is_ce = (str(pos.option_type).upper() == "CE")
+        updated = False
+        old_sl = float(getattr(pos, "candle_sl_level", 0.0) or 0.0)
+        latest_ts = last_used_ts
+
+        for bar_ts, bar in new_bars:
+            candidate = round(float(bar["low" if is_ce else "high"]), 2)
+            cur_sl = float(getattr(pos, "candle_sl_level", 0.0) or 0.0)
+            if cur_sl <= 0:
+                pos.candle_sl_level = candidate
+                pos.candle_sl_source = "5M_CANDLE_LOW" if is_ce else "5M_CANDLE_HIGH"
+                updated = True
+            elif is_ce and candidate > cur_sl:
+                pos.candle_sl_level = candidate
+                pos.candle_sl_source = "5M_CANDLE_LOW"
+                updated = True
+            elif (not is_ce) and candidate < cur_sl:
+                pos.candle_sl_level = candidate
+                pos.candle_sl_source = "5M_CANDLE_HIGH"
+                updated = True
+            latest_ts = bar_ts
+
+        pos.candle_sl_bar_ts = latest_ts
+        self._save_active_pos(pos)
+
+        if updated:
+            now_ist_s = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+            action_tag = "SET" if old_sl <= 0 else "TRAILED"
+            msg = (
+                f"[{now_ist_s}] 🛡 [DYNAMIC 5M CANDLE SL {action_tag}] "
+                f"{pos.symbol} {pos.strike} {pos.option_type} | "
+                f"{pos.candle_sl_source}: ₹{pos.candle_sl_level:,.2f}"
+                + (f" (prev ₹{old_sl:,.2f})" if old_sl > 0 else "")
+            )
+            self._append_log(msg)
+            logger.info(msg)
+            try:
+                from nifty_trader.notifications.telegram_service import get_telegram_service
+                tele = get_telegram_service(self.root_dir)
+                if tele.is_configured:
+                    tele.send_message(
+                        f"🛡 <b>[DYNAMIC 5M CANDLE SL {action_tag}]</b>\n"
+                        f"{pos.symbol} {pos.strike} {pos.option_type}\n"
+                        f"📍 Trigger: <b>{pos.candle_sl_source}</b>\n"
+                        f"🔒 Underlying SL: <b>₹{pos.candle_sl_level:,.2f}</b>"
+                        + (f" (prev ₹{old_sl:,.2f})" if old_sl > 0 else "")
+                    )
+            except Exception:
+                pass
+            return True, msg
+
+        return False, f"sl_held_at_{pos.candle_sl_level:.2f}"
+
     def update_active_position_with_spot(
         self,
         symbol: str,
         spot_price: float,
         high: Optional[float] = None,
         low: Optional[float] = None,
+        futures_price: Optional[float] = None,
+        candles_5m: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[TradeResult]:
         """
         Updates live MTM P&L, current premium, and evaluates Stop Loss / Target
@@ -1037,12 +1161,39 @@ class SimulatorBackgroundService:
                     round(opt_high - self.active_position.trail_step, 2)
                 )
 
-        # Evaluate Exit: Conservative SL-first check against option low/high
+        # Update dynamic 5-minute candle-close SL if candles provided (CE: low, PE: high)
+        if candles_5m:
+            try:
+                self.update_dynamic_candle_sl(candles_5m)
+            except Exception as csl_err:
+                logger.debug("Dynamic 5m candle SL update error: %s", csl_err)
+
+        # Evaluate Exit: Conservative SL-first check against option low/high and dynamic 5m candle SL
         exit_reason = None
         exit_price = current_prem
+        c_sl_enabled = bool(getattr(self.active_position, "candle_sl_enabled", False))
+        c_sl_level = float(getattr(self.active_position, "candle_sl_level", 0.0) or 0.0)
+        c_sl_check_px = float(futures_price or 0.0) if (futures_price is not None and float(futures_price or 0.0) > 0) else live_spot
+        c_sl_hit = False
+        if c_sl_enabled and c_sl_level > 0 and c_sl_check_px > 0:
+            if self.active_position.option_type == "CE" and c_sl_check_px <= c_sl_level:
+                c_sl_hit = True
+            elif self.active_position.option_type == "PE" and c_sl_check_px >= c_sl_level:
+                c_sl_hit = True
+
         if opt_low <= self.active_position.sl_price:
             exit_reason = ExitReason.STOP_LOSS
             exit_price = self.active_position.sl_price
+        elif c_sl_hit:
+            exit_reason = ExitReason.TRAILING_SL
+            exit_price = current_prem
+            now_ist_s = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST")
+            self._append_log(
+                f"[{now_ist_s}] 🛑 [DYNAMIC 5M CANDLE SL HIT] "
+                f"{self.active_position.symbol} {self.active_position.strike} {self.active_position.option_type} | "
+                f"Price ₹{c_sl_check_px:,.2f} breached {getattr(self.active_position, 'candle_sl_source', '5M_CANDLE_SL')} "
+                f"₹{c_sl_level:,.2f} -> Exiting at ₹{exit_price:.2f}"
+            )
         elif opt_high >= self.active_position.target_price:
             should_ext, ext_pts, ext_reason = self._should_extend_target(self.active_position, current_prem)
             if should_ext:

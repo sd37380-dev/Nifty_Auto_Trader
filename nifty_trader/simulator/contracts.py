@@ -68,6 +68,10 @@ class OptionPosition:
     futures_symbol: str = ""     # e.g. "NIFTY_FUT"
     initial_target_price: float = 0.0  # Original 1:2 target before dynamic extensions
     target_extensions: int = 0         # Number of +25/+50 target extensions applied
+    candle_sl_enabled: bool = True     # Dynamic 5m candle-close SL (CE: candle low, PE: candle high)
+    candle_sl_level: float = 0.0       # Active underlying/futures SL level from closed 5m candle
+    candle_sl_bar_ts: int = 0          # Epoch timestamp of last closed 5m candle used for SL
+    candle_sl_source: str = ""         # e.g. "5M_CANDLE_LOW" or "5M_CANDLE_HIGH"
 
 
 @dataclass

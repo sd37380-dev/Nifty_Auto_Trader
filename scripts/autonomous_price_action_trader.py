@@ -2524,6 +2524,7 @@ class HermesTraderV2:
             entry_futures=fut_px,
             futures_symbol=self.futures_symbol,
             security_id=str(decision.get("security_id") or ""),
+            candle_sl_enabled=True,
         )
 
         trade_id = res.get("trade_id", "N/A")
@@ -2547,6 +2548,7 @@ class HermesTraderV2:
                 f"📅 Expiry: <b>{expiry_label} (Next Weekly Expiry)</b>\n"
                 f"💵 Entry: ₹{decision['premium']:.2f} | Lots: {self.lots} ({qty_val} Qty)\n"
                 f"🛡 Dynamic SL: ₹{res.get('sl_price',0):.2f} (-{sl_points} pts | {sl_barrier_lbl} ₹{sl_fut_lvl:,.1f})\n"
+                f"🕯 5M Candle SL: Active ({'Low of closed 5M candle' if decision['option_type'] == 'CE' else 'High of closed 5M candle'})\n"
                 f"🚀 Target: ₹{res.get('target_price',0):.2f} (+{tgt_points} pts Focus)\n"
                 f"⚖ <b>Mode:</b> {rr_label} | 🆔 <code>{trade_id}</code>\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -3046,9 +3048,13 @@ class HermesTraderV2:
                     if self.sim.active_position is not None:
                         pos = self.sim.active_position
                         live_spot = self.ocs.get_current_spot(self.symbol)
+                        fut_5m_candles = fetch_candles(self.futures_symbol, "5m", 30)
+                        live_fut_px = float(fut_5m_candles[-1]["close"]) if fut_5m_candles else 0.0
                         res = self.sim.update_active_position_with_spot(
                             pos.symbol,
                             live_spot,
+                            futures_price=live_fut_px if live_fut_px > 0 else None,
+                            candles_5m=fut_5m_candles or None,
                         )
                         if res is not None or self.sim.active_position is None:
                             logger.info(f"🎯 Position closed ({getattr(res, 'exit_reason', 'EXIT')}) at premium ₹{getattr(res, 'exit_premium', 0):.2f}! Resuming market scan.")
@@ -3096,10 +3102,13 @@ class HermesTraderV2:
                             time.sleep(scan_interval)
                             continue
 
+                        c_sl = float(getattr(pos, "candle_sl_level", 0.0) or 0.0)
+                        c_sl_src = getattr(pos, "candle_sl_source", "") or ("5M_LOW" if pos.option_type == "CE" else "5M_HIGH")
+                        c_sl_txt = f" | Candle SL ({c_sl_src}): ₹{c_sl:,.2f}" if c_sl > 0 else " | Candle SL: awaiting 5M close"
                         logger.info(
                             f"📊 Active: {pos.symbol} {pos.strike} {pos.option_type} | "
                             f"Entry: ₹{pos.entry_premium:.2f} | Current: ₹{pos.current_premium:.2f} | "
-                            f"MTM: ₹{pos.mtm_pnl:+.2f} | Trailing SL: ₹{pos.sl_price:.2f}"
+                            f"MTM: ₹{pos.mtm_pnl:+.2f} | Trailing SL: ₹{pos.sl_price:.2f}{c_sl_txt}"
                         )
                         time.sleep(scan_interval)
                         continue
