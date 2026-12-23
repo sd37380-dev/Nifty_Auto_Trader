@@ -892,6 +892,8 @@ class PendingTradeManager:
                 premium=trade["premium"],
                 sl_points=trade["sl_points"],
                 target_points=trade["target_points"],
+                trade_source="MANUAL",
+                rule_name="MANUAL_TELEGRAM",
             )
             if res.get("status") == "ok":
                 trade["trade_id"] = res.get("trade_id", pending_id)

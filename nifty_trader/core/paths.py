@@ -24,6 +24,7 @@ REPORT_CATEGORIES = (
     "5m_reports",
     "15m_reports",
     "trade_reports",
+    "manual_trade_reports",
     "swing_trade_reports",
     "charts",
     "research_reports",

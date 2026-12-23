@@ -2095,16 +2095,44 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </div>
 
   <div class="card" style="margin-bottom: 20px;">
-    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center;">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
       <span>Live Real-Time Simulator Trade Log (Full Statutory Tax &amp; Brokerage Deductions)</span>
       <button onclick="clearAllSimTrades()" class="btn" style="background: rgba(239, 68, 68, 0.1); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.25); padding: 4px 10px; font-size: 0.78rem; cursor: pointer;">🧹 Clear All Fake Logs</button>
     </div>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 0 12px 0; border-bottom: 1px solid var(--border); margin-bottom: 10px;">
+      <div style="display: inline-flex; align-items: center; gap: 6px;">
+        <label style="font-size: 0.78rem; color: var(--text-secondary);">Source:</label>
+        <select id="sim-filter-source" onchange="renderSimTradesFiltered()" style="background: var(--bg-main); color: var(--text-primary); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;">
+          <option value="ALL">All (Manual + Auto)</option>
+          <option value="MANUAL">Manual Only (Option Chain)</option>
+          <option value="AUTO">Agent / Auto Only</option>
+        </select>
+      </div>
+      <div style="display: inline-flex; align-items: center; gap: 6px;">
+        <label style="font-size: 0.78rem; color: var(--text-secondary);">Period:</label>
+        <select id="sim-filter-period" onchange="onSimPeriodFilterChange()" style="background: var(--bg-main); color: var(--text-primary); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;">
+          <option value="ALL">All Time</option>
+          <option value="DAILY">Date Wise (Daily)</option>
+          <option value="WEEKLY">Weekly</option>
+          <option value="MONTHLY">Monthly</option>
+        </select>
+      </div>
+      <div id="sim-filter-date-wrap" style="display: none; align-items: center; gap: 6px;">
+        <label id="sim-filter-date-label" style="font-size: 0.78rem; color: var(--text-secondary);">Date:</label>
+        <input type="date" id="sim-filter-date" onchange="renderSimTradesFiltered()" style="background: var(--bg-main); color: var(--text-primary); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;">
+      </div>
+      <div id="sim-filter-month-wrap" style="display: none; align-items: center; gap: 6px;">
+        <label style="font-size: 0.78rem; color: var(--text-secondary);">Month:</label>
+        <input type="month" id="sim-filter-month" onchange="renderSimTradesFiltered()" style="background: var(--bg-main); color: var(--text-primary); border: 1px solid var(--border); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;">
+      </div>
+      <div id="sim-filter-summary" style="margin-left: auto; font-size: 0.78rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 10px; align-items: center;"></div>
+    </div>
     <table>
       <thead>
-        <tr><th>Trade ID</th><th>Option Contract</th><th>Entry Time</th><th>Exit Time</th><th>Buy Premium</th><th>Exit Premium</th><th>Exit Reason</th><th>Gross P&amp;L</th><th>Taxes &amp; Brokerage</th><th>Real Net P&amp;L</th><th>Action</th></tr>
+        <tr><th>Trade ID</th><th>Source</th><th>Option Contract</th><th>Entry Time</th><th>Exit Time</th><th>Buy Premium</th><th>Exit Premium</th><th>Exit Reason</th><th>Gross P&amp;L</th><th>Taxes &amp; Brokerage</th><th>Real Net P&amp;L</th><th>Action</th></tr>
       </thead>
       <tbody id="sim-trades-table-body">
-        <tr><td colspan="11" style="text-align: center; color: var(--text-secondary);">Waiting for trade signals...</td></tr>
+        <tr><td colspan="12" style="text-align: center; color: var(--text-secondary);">Waiting for trade signals...</td></tr>
       </tbody>
     </table>
   </div>
@@ -6559,26 +6587,137 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const ss = String(ist.getUTCSeconds()).padStart(2, '0');
         return `${y}-${m}-${day} ${hh}:${mm}:${ss} IST`;
       };
-      const simTable = document.getElementById('sim-trades-table-body');
-      if (sim.recent_trades && sim.recent_trades.length > 0) {
-        simTable.innerHTML = sim.recent_trades.map(t => `
-          <tr>
-            <td><code>${t.trade_id}</code></td>
-            <td><strong>NIFTY ${t.strike} ${t.option_type}</strong></td>
-            <td>${formatSimTimeIST(t.entry_time)}</td>
-            <td>${formatSimTimeIST(t.exit_time)}</td>
-            <td>₹${t.entry_premium.toFixed(2)}</td>
-            <td>₹${t.exit_premium.toFixed(2)}</td>
-            <td><span class="badge ${t.net_pnl >= 0 ? 'badge-green' : 'badge-red'}">${t.exit_reason}</span></td>
-            <td>₹${t.gross_pnl.toFixed(2)}</td>
-            <td style="color: var(--yellow);">₹${t.charges.toFixed(2)}</td>
-            <td class="${t.net_pnl >= 0 ? 'score-pos' : 'score-neg'}"><strong>${t.net_pnl >= 0 ? '+' : ''}₹${t.net_pnl.toFixed(2)}</strong> (${t.pnl_pct > 0 ? '+' : ''}${t.pnl_pct.toFixed(1)}%)</td>
-            <td>
-              <button onclick="deleteSimTrade('${t.trade_id}')" class="btn" style="background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.3); padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; cursor: pointer;" title="Delete this fake/test trade log">🗑️ Delete</button>
-            </td>
-          </tr>
-        `).join('');
+      window._simAllTrades = sim.recent_trades || [];
+      window._formatSimTimeIST = formatSimTimeIST;
+
+      // Ensure date/month filter defaults are initialized once to today (IST)
+      const dateInput = document.getElementById('sim-filter-date');
+      const monthInput = document.getElementById('sim-filter-month');
+      if (dateInput && !dateInput.value) {
+        const nowIst = new Date(Date.now() + 5.5 * 3600 * 1000);
+        const y = nowIst.getUTCFullYear();
+        const m = String(nowIst.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(nowIst.getUTCDate()).padStart(2, '0');
+        dateInput.value = `${y}-${m}-${d}`;
+        if (monthInput && !monthInput.value) monthInput.value = `${y}-${m}`;
       }
+
+      if (typeof window.onSimPeriodFilterChange !== 'function') {
+        window.onSimPeriodFilterChange = function() {
+          const period = document.getElementById('sim-filter-period')?.value || 'ALL';
+          const dateWrap = document.getElementById('sim-filter-date-wrap');
+          const dateLbl = document.getElementById('sim-filter-date-label');
+          const monthWrap = document.getElementById('sim-filter-month-wrap');
+          if (dateWrap) dateWrap.style.display = (period === 'DAILY' || period === 'WEEKLY') ? 'inline-flex' : 'none';
+          if (dateLbl) dateLbl.innerText = period === 'WEEKLY' ? 'Week of:' : 'Date:';
+          if (monthWrap) monthWrap.style.display = (period === 'MONTHLY') ? 'inline-flex' : 'none';
+          window.renderSimTradesFiltered();
+        };
+      }
+
+      if (typeof window.renderSimTradesFiltered !== 'function') {
+        window.renderSimTradesFiltered = function() {
+          const fmt = window._formatSimTimeIST || ((x) => x || '-');
+          const all = Array.isArray(window._simAllTrades) ? window._simAllTrades : [];
+          const srcFilter = document.getElementById('sim-filter-source')?.value || 'ALL';
+          const period = document.getElementById('sim-filter-period')?.value || 'ALL';
+          const selDate = document.getElementById('sim-filter-date')?.value || '';
+          const selMonth = document.getElementById('sim-filter-month')?.value || '';
+
+          const getTradeSource = (t) => {
+            if (t.trade_source) return String(t.trade_source).toUpperCase();
+            const tid = String(t.trade_id || '').toLowerCase();
+            const rn = String(t.rule_name || '').toLowerCase();
+            if (tid.startsWith('manual_') || tid.startsWith('man_') || rn.includes('manual')) {
+              return 'MANUAL';
+            }
+            return 'AUTO';
+          };
+
+          const getTradeDateStr = (t) => {
+            const raw = fmt(t.entry_time || t.exit_time || '');
+            return (raw && raw.length >= 10) ? raw.slice(0, 10) : '';
+          };
+
+          let weekStart = '', weekEnd = '';
+          if (period === 'WEEKLY' && selDate) {
+            const dt = new Date(selDate + 'T00:00:00Z');
+            const dow = dt.getUTCDay(); // 0=Sun..6=Sat
+            const diffToMon = (dow === 0 ? -6 : 1 - dow);
+            const mon = new Date(dt.getTime() + diffToMon * 86400000);
+            const sun = new Date(mon.getTime() + 6 * 86400000);
+            weekStart = mon.toISOString().slice(0, 10);
+            weekEnd = sun.toISOString().slice(0, 10);
+          }
+
+          const filtered = all.filter(t => {
+            const src = getTradeSource(t);
+            if (srcFilter !== 'ALL' && src !== srcFilter) return false;
+            const dStr = getTradeDateStr(t);
+            if (period === 'DAILY' && selDate && dStr !== selDate) return false;
+            if (period === 'WEEKLY' && weekStart && weekEnd && (dStr < weekStart || dStr > weekEnd)) return false;
+            if (period === 'MONTHLY' && selMonth && !dStr.startsWith(selMonth)) return false;
+            return true;
+          });
+
+          const manCnt = filtered.filter(t => getTradeSource(t) === 'MANUAL').length;
+          const autoCnt = filtered.length - manCnt;
+          const wins = filtered.filter(t => (t.net_pnl || 0) > 0).length;
+          const losses = filtered.filter(t => (t.net_pnl || 0) < 0).length;
+          const wr = filtered.length > 0 ? ((wins / filtered.length) * 100).toFixed(1) : '0.0';
+          const gross = filtered.reduce((s, t) => s + Number(t.gross_pnl || 0), 0);
+          const chg = filtered.reduce((s, t) => s + Number(t.charges || 0), 0);
+          const net = filtered.reduce((s, t) => s + Number(t.net_pnl || 0), 0);
+          const netCol = net >= 0 ? 'var(--green)' : 'var(--red)';
+
+          const sumEl = document.getElementById('sim-filter-summary');
+          if (sumEl) {
+            const wkTxt = (period === 'WEEKLY' && weekStart) ? `<span>${weekStart} → ${weekEnd}</span>` : '';
+            sumEl.innerHTML = `
+              ${wkTxt}
+              <span><strong>${filtered.length}</strong> Trades (Manual: <strong style="color:#38bdf8;">${manCnt}</strong> | Auto: <strong style="color:#c084fc;">${autoCnt}</strong>)</span>
+              <span>${wins}W/${losses}L (${wr}%)</span>
+              <span>Gross: ₹${gross.toFixed(2)}</span>
+              <span>Chg: ₹${chg.toFixed(2)}</span>
+              <span style="color:${netCol};"><strong>Net: ${net >= 0 ? '+' : ''}₹${net.toFixed(2)}</strong></span>
+            `;
+          }
+
+          const tbl = document.getElementById('sim-trades-table-body');
+          if (!tbl) return;
+          if (filtered.length === 0) {
+            tbl.innerHTML = `<tr><td colspan="12" style="text-align: center; color: var(--text-secondary); padding: 14px;">No trades match the selected filter.</td></tr>`;
+            return;
+          }
+          tbl.innerHTML = filtered.map(t => {
+            const src = getTradeSource(t);
+            const srcBadge = src === 'MANUAL'
+              ? `<span class="badge" style="background:rgba(56,189,248,0.16);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);">MANUAL</span>`
+              : `<span class="badge" style="background:rgba(192,132,252,0.16);color:#c084fc;border:1px solid rgba(192,132,252,0.35);">AUTO / AGENT</span>`;
+            const sym = t.symbol || 'NIFTY';
+            return `
+              <tr>
+                <td><code>${t.trade_id}</code></td>
+                <td>${srcBadge}</td>
+                <td><strong>${sym} ${t.strike} ${t.option_type}</strong></td>
+                <td>${fmt(t.entry_time)}</td>
+                <td>${fmt(t.exit_time)}</td>
+                <td>₹${Number(t.entry_premium).toFixed(2)}</td>
+                <td>₹${Number(t.exit_premium).toFixed(2)}</td>
+                <td><span class="badge ${t.net_pnl >= 0 ? 'badge-green' : 'badge-red'}">${t.exit_reason}</span></td>
+                <td>₹${Number(t.gross_pnl).toFixed(2)}</td>
+                <td style="color: var(--yellow);">₹${Number(t.charges).toFixed(2)}</td>
+                <td class="${t.net_pnl >= 0 ? 'score-pos' : 'score-neg'}"><strong>${t.net_pnl >= 0 ? '+' : ''}₹${Number(t.net_pnl).toFixed(2)}</strong> (${t.pnl_pct > 0 ? '+' : ''}${Number(t.pnl_pct).toFixed(1)}%)</td>
+                <td>
+                  <button onclick="deleteSimTrade('${t.trade_id}')" class="btn" style="background: rgba(239, 68, 68, 0.15); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.3); padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; cursor: pointer;" title="Delete this fake/test trade log">🗑️ Delete</button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        };
+      }
+
+      window.renderSimTradesFiltered();
 
       // Update Report Preview
       const repEl = document.getElementById('sim-report-preview');
@@ -23338,6 +23477,8 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     trailing_sl=bool(data.get("trailing_sl", True)),
                     trail_step=float(data.get("trail_step", 15.0)),
                     action=data.get("action", "BUY"),
+                    trade_source="MANUAL",
+                    rule_name="MANUAL_OPTION_CHAIN",
                 )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -24137,6 +24278,15 @@ def run_dashboard_server(
         print("📈 NSE 5-Minute Spot Data Auto-Fetcher Online (DB: data/market/nse_spot_data.db).")
     except Exception as spot_err:
         logger.warning("Could not auto-start spot service: %s", spot_err)
+
+    # AUTO-ACTIVATE 3-Second Live Active Position MTM Monitor (real Option Chain LTP updates)
+    try:
+        from nifty_trader.simulator.service import get_simulator_service
+        sim_service = get_simulator_service()
+        sim_service.start_active_position_monitor(interval_seconds=3.0)
+        print("💹 Live Active Position MTM Monitor Online (3s Option Chain LTP Refresh).")
+    except Exception as mtm_err:
+        logger.warning("Could not auto-start active position MTM monitor: %s", mtm_err)
 
     # AUTO-ACTIVATE Live Market News & Sentiment Auto-Fetcher
     try:

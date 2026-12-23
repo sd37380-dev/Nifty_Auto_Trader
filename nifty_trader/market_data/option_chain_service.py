@@ -1342,6 +1342,8 @@ class NSEOptionChainService:
         futures_symbol: str = "",
         security_id: str = "",
         candle_sl_enabled: bool = True,
+        trade_source: str = "MANUAL",
+        rule_name: str = "",
     ) -> Dict[str, Any]:
         """
         Executes a direct paper trade from the Option Chain into SimulatorBackgroundService.
@@ -1388,7 +1390,11 @@ class NSEOptionChainService:
         spot_price = float(snap["spot_price"]) if (snap and snap.get("spot_price", 0) > 0) else self.get_current_spot(symbol)
         now_ist = datetime.now(IST)
         now_str = now_ist.strftime("%Y-%m-%d %H:%M:%S IST")
-        trade_id = f"oc_{int(time.time() * 1000) % 1000000}"
+        src_upper = str(trade_source or "MANUAL").strip().upper()
+        is_auto = src_upper in ("AUTO", "AGENT", "BOT")
+        id_prefix = "auto" if is_auto else "man"
+        trade_id = f"{id_prefix}_{int(time.time() * 1000) % 1000000}"
+        resolved_rule = str(rule_name or ("AUTO_AGENT" if is_auto else "MANUAL_OPTION_CHAIN")).strip()
 
         if act == "SELL":
             sl_price = round(premium + sl_points, 2)
@@ -1430,17 +1436,35 @@ class NSEOptionChainService:
             candle_sl_source="",
         )
 
+        pos.rule_name = resolved_rule
         # Place into simulator
         sim_service.active_position = pos
         sim_service._save_active_pos(pos)
 
         exp_tag = f" | Expiry: {expiry}" if expiry else ""
+        src_tag = "AUTO AGENT TRADE" if is_auto else "MANUAL OPTION CHAIN TRADE"
         log_msg = (
-            f"[{now_str}] ⚡ [OPTION CHAIN PAPER TRADE] Placed: {inst_name} {strike} {opt_type} ({moneyness}{exp_tag}) | "
+            f"[{now_str}] ⚡ [{src_tag}] Placed: {inst_name} {strike} {opt_type} ({moneyness}{exp_tag}) | "
             f"Lots: {lots} ({qty} Qty) | Entry: ₹{premium:.2f} | SL: ₹{sl_price:.2f} | Tgt: ₹{target_price:.2f} | Spot: ₹{spot_price:.2f}"
         )
         sim_service._append_log(log_msg)
         sim_service.update_report_files()
+
+        # Archive manual entry report ONLY for manual trades (auto trades write to trade_reports/)
+        if not is_auto:
+            try:
+                import threading as _threading
+                from nifty_trader.simulator.manual_trade_report_service import generate_manual_trade_report
+                _pos_snapshot = dict(pos.__dict__)
+                _pos_snapshot["rule_name"] = resolved_rule
+                _threading.Thread(
+                    target=generate_manual_trade_report,
+                    args=(_pos_snapshot, "ENTRY"),
+                    daemon=True,
+                    name=f"manual-entry-report-{trade_id}",
+                ).start()
+            except Exception as rep_err:
+                logger.warning("Manual entry report trigger error: %s", rep_err)
 
         # Send Telegram notification if configured
         try:

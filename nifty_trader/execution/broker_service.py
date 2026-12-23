@@ -685,6 +685,8 @@ class BrokerService:
                     trailing_sl=True,
                     trail_step=round(opt_sl_pts * 0.5, 1),
                     action="BUY",
+                    trade_source="MANUAL",
+                    rule_name="MANUAL_CHART",
                 )
                 if sim_res.get("status") == "ok":
                     trade_id = sim_res.get("trade_id", trade_id)

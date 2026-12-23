@@ -1275,12 +1275,17 @@ class SimulatorBackgroundService:
                 "date": ist_now.strftime("%Y-%m-%d"),
                 "spot_close": live_spot,
             })
+            from nifty_trader.simulator.manual_trade_report_service import classify_trade_source
+            tid_s = str(self.active_position.trade_id)
+            raw_rn = str(getattr(self.active_position, "rule_name", "") or "")
+            src_s = classify_trade_source(tid_s, raw_rn)
+            default_rule = "MANUAL_OPTION_CHAIN" if src_s == "MANUAL" else "AUTO_AGENT"
             exit_res = sim._execute_exit(
                 self.active_position,
                 candle_series,
                 exit_price,
                 exit_reason,
-                getattr(self.active_position, "rule_name", "Level_Strategy"),
+                raw_rn if raw_rn else default_rule,
             )
             self._save_trade(exit_res)
             self.active_position = None
@@ -1291,6 +1296,42 @@ class SimulatorBackgroundService:
         else:
             self._save_active_pos(self.active_position)
             return None
+
+    def start_active_position_monitor(self, interval_seconds: float = 3.0) -> None:
+        """Starts a lightweight daemon thread that refreshes active position LTP/MTM every few seconds."""
+        if getattr(self, "_mtm_monitor_started", False):
+            return
+        self._mtm_monitor_started = True
+        self._mtm_monitor_stop = threading.Event()
+        poll_s = max(2.0, float(interval_seconds))
+
+        def _loop():
+            while not self._mtm_monitor_stop.is_set():
+                try:
+                    self._sync_active_pos_from_db()
+                    if self.active_position is not None:
+                        pos = self.active_position
+                        # Only update using live Option Chain LTP; pass entry_spot only as a fallback guard
+                        spot_hint = 0.0
+                        try:
+                            from nifty_trader.market_data.spot_service import get_spot_service
+                            ss = get_spot_service()
+                            rec = ss.latest_spots.get(pos.symbol) or ss.latest_spots.get("NIFTY 50")
+                            if rec and float(rec.get("spot_price") or 0) > 0:
+                                spot_hint = float(rec["spot_price"])
+                        except Exception:
+                            pass
+                        self.update_active_position_with_spot(
+                            symbol=pos.symbol,
+                            spot_price=spot_hint or float(pos.entry_spot or 0.0),
+                        )
+                except Exception as mon_err:
+                    logger.debug("Active position MTM monitor tick error: %s", mon_err)
+                self._mtm_monitor_stop.wait(poll_s)
+
+        t = threading.Thread(target=_loop, name="sim-mtm-monitor", daemon=True)
+        t.start()
+        logger.info("Active position MTM monitor started (interval=%.1fs).", poll_s)
 
     def _save_trade(self, t: TradeResult):
         """Persists completed trade to SQLite, appends to log, and updates markdown report."""
@@ -1326,6 +1367,45 @@ class SimulatorBackgroundService:
             f"[{t.exit_time}] 🏁 EXIT {t.exit_reason.value} | NIFTY {t.strike} {t.option_type} | Buy: Rs. {t.entry_premium:.2f} | Exit: Rs. {t.exit_premium:.2f} | Gross: Rs. {t.gross_pnl:+,.2f} | Charges: Rs. {t.total_charges:.2f} | Net: Rs. {t.net_pnl:+,.2f} ({t.pnl_pct:+.1f}%) | Rule: {t.rule_name}"
         )
         self.update_report_files()
+
+        # Archive manual trade exit report ONLY for manual trades into reports/<YYYY-MM-DD>/manual_trade_reports/
+        try:
+            from nifty_trader.simulator.manual_trade_report_service import (
+                classify_trade_source,
+                generate_manual_trade_report,
+            )
+            if classify_trade_source(str(t.trade_id), str(t.rule_name or "")) == "MANUAL":
+                _trade_dict = {
+                    "trade_id": str(t.trade_id),
+                    "symbol": t.symbol,
+                    "option_type": t.option_type,
+                    "strike": t.strike,
+                    "lots": t.lots,
+                    "qty": t.qty,
+                    "entry_time": t.entry_time,
+                    "exit_time": t.exit_time,
+                    "entry_spot": t.entry_spot,
+                    "exit_spot": t.exit_spot,
+                    "entry_premium": t.entry_premium,
+                    "exit_premium": t.exit_premium,
+                    "exit_reason": t.exit_reason.value if hasattr(t.exit_reason, "value") else str(t.exit_reason),
+                    "gross_pnl": t.gross_pnl,
+                    "brokerage": t.brokerage,
+                    "taxes": t.taxes,
+                    "total_charges": t.total_charges,
+                    "net_pnl": t.net_pnl,
+                    "pnl_pct": t.pnl_pct,
+                    "duration_minutes": t.duration_minutes,
+                    "rule_name": "MANUAL_OPTION_CHAIN",
+                }
+                threading.Thread(
+                    target=generate_manual_trade_report,
+                    args=(_trade_dict, "EXIT"),
+                    daemon=True,
+                    name=f"manual-exit-report-{t.trade_id}",
+                ).start()
+        except Exception as rep_err:
+            logger.warning("Manual exit report trigger error: %s", rep_err)
 
         # Instant Telegram Alert on Trade Exit (Stop Loss / Target Hit)
         try:
@@ -1515,8 +1595,8 @@ class SimulatorBackgroundService:
                 conn.row_factory = sqlite3.Row
                 self._sync_active_pos_from_db()
 
-                # Deduplicate and sync recent trades from SQLite
-                rows = conn.execute("SELECT * FROM sim_trades ORDER BY exit_time DESC LIMIT 50").fetchall()
+                # Deduplicate and sync full trade history from SQLite (for daily/weekly/monthly filters)
+                rows = conn.execute("SELECT * FROM sim_trades ORDER BY exit_time DESC LIMIT 500").fetchall()
                 if rows:
                     seen = set()
                     loaded = []
@@ -1590,6 +1670,8 @@ class SimulatorBackgroundService:
         report_md_path = self.data_dir / "SIMULATOR_REPORT.md"
         report_preview = report_md_path.read_text(encoding="utf-8") if report_md_path.exists() else ""
 
+        from nifty_trader.simulator.manual_trade_report_service import classify_trade_source as _classify_src
+
         return {
             "status": f"WAITING_{getattr(self, 'active_entry_timeframe', '15M')}_CHART" if self.is_running else "PAUSED",
             "active_bias_1h": getattr(self, "active_bias_1h", "NEUTRAL"),
@@ -1628,10 +1710,13 @@ class SimulatorBackgroundService:
             },
             "presets": {k: v["name"] for k, v in self.PRESETS.items()},
             "recent_trades": [
-                {
+                (lambda _src, _rn: {
                     "trade_id": t.trade_id,
+                    "symbol": t.symbol,
                     "option_type": t.option_type,
                     "strike": t.strike,
+                    "lots": t.lots,
+                    "qty": t.qty,
                     "entry_time": t.entry_time,
                     "exit_time": t.exit_time,
                     "entry_premium": t.entry_premium,
@@ -1642,8 +1727,17 @@ class SimulatorBackgroundService:
                     "net_pnl": t.net_pnl,
                     "pnl_pct": t.pnl_pct,
                     "duration_minutes": t.duration_minutes,
-                }
-                for t in self.recent_trades[:15]
+                    "rule_name": _rn,
+                    "trade_source": _src,
+                })(
+                    _classify_src(t.trade_id, t.rule_name),
+                    (
+                        "MANUAL_OPTION_CHAIN"
+                        if _classify_src(t.trade_id, t.rule_name) == "MANUAL" and (not t.rule_name or t.rule_name == "Level_Strategy")
+                        else ("AUTO_AGENT" if _classify_src(t.trade_id, t.rule_name) == "AUTO" and (not t.rule_name or t.rule_name == "Level_Strategy") else (t.rule_name or "AUTO_AGENT"))
+                    ),
+                )
+                for t in self.recent_trades
             ],
         }
 

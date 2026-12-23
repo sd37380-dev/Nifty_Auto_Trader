@@ -2525,6 +2525,8 @@ class HermesTraderV2:
             futures_symbol=self.futures_symbol,
             security_id=str(decision.get("security_id") or ""),
             candle_sl_enabled=True,
+            trade_source="AUTO",
+            rule_name=f"AUTO_{setup_type}",
         )
 
         trade_id = res.get("trade_id", "N/A")
