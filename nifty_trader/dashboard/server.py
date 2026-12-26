@@ -1292,6 +1292,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <button type="button" id="theme-toggle-btn" class="btn" onclick="toggleDashboardTheme()" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700;" title="Switch between Dark and Light Theme">☀️ Light</button>
     <button class="btn" id="btn-header-refresh" onclick="manualRefreshDashboard()">🔄 Refresh</button>
     <button type="button" id="btn-header-commentary" onclick="toggleCommentaryPanel()" class="btn" style="display: inline-flex; align-items: center; gap: 5px; background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); padding: 4px 10px; border-radius: 4px; font-weight: 800; font-size: 0.72rem; cursor: pointer;" title="Open Live Market Commentary &amp; Voice Narrator (ON/OFF, 5m/15m timer, Q&amp;A)">🎙️ Commentary: <span id="header-commentary-state">OFF</span></button>
+    <button type="button" id="btn-toggle-show-commentary" onclick="toggleFloatingWidget('commentary')" class="btn" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(245, 158, 11, 0.12); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); padding: 4px 8px; border-radius: 4px; font-weight: 700; font-size: 0.70rem; cursor: pointer;" title="Show / Hide floating Market Commentary widget">👁️ Comm</button>
+    <button type="button" id="btn-toggle-show-copilot" onclick="toggleFloatingWidget('copilot')" class="btn" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); padding: 4px 8px; border-radius: 4px; font-weight: 700; font-size: 0.70rem; cursor: pointer;" title="Show / Hide floating AI Copilot widget">👁️ Copilot</button>
     <a href="/report" target="_blank" class="btn" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 10px; border-radius: 4px; font-weight: 700; font-size: 0.72rem;" title="Open Latest 15-Minute Trade Intelligence Report in new tab">📄 15M Report</a>
   </div>
 </header>
@@ -2923,6 +2925,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" class="btn" id="btn-toggle-order-flow" onclick="toggleOrderFlowDelta()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Show/Hide Order Flow Delta (Only shown on volume candles)">
           <span>⚖️ Order Flow Delta</span>
           <span id="nc-delta-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
+        </button>
+        <button type="button" class="btn" id="btn-toggle-smart-money" onclick="toggleSmartMoney()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #14b8a6; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Smart Money Movement Detector (Auto-adapts: FII+Vol on 1D/1W, Delta Absorption+Divergence+FII Bias on Intraday)">
+          <span>🧠 Smart Money</span>
+          <span id="nc-smart-money-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
         <button type="button" class="btn" id="btn-toggle-liquidity-radar" onclick="toggleLiquidityRadar()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #6b21a8; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Liquidity Hunt Identifier: Auto PDH/PDL, 2D Ceiling/Floor, 50% Wick Retest, Gap Box &amp; Sweep Detection">
           <span>🎯 Liquidity Radar</span>
@@ -5755,6 +5761,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const netCntr = fii.fii_net_contracts !== undefined ? fii.fii_net_contracts : (m.fii_net_index_contracts || 0);
         if (fiiNetEl) fiiNetEl.textContent = (netCntr >= 0 ? '+' : '') + netCntr.toLocaleString() + ' cntr';
 
+        // Cache FII/DII snapshot for the Smart Money Movement Detector
+        _cachedFiiDii = {
+          fii_status: fii.fii_status || m.fii_futures_stance || '--',
+          fii_futures_long_pct: Number(fii.fii_futures_long_pct !== undefined ? fii.fii_futures_long_pct : (m.fii_long_percentage || 0)),
+          fii_net_contracts: Number(netCntr || 0),
+        };
+        if (typeof _smartMoneyEnabled !== 'undefined' && _smartMoneyEnabled && typeof updateVolumeMarkers === 'function') {
+          updateVolumeMarkers();
+        }
+
         const verdictEl = document.getElementById('swing-global-verdict');
         const verdictStr = m.global_verdict || m.composite_risk_verdict || '--';
         if (verdictEl) {
@@ -8186,6 +8202,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   let _lwRsiChart = null;
   let _lwRsiSeries = null;
+  let _cachedRsiMap = new Map();
+  let _lastValidRsiValue = null;
+  let _isSyncingCrosshair = false;
+
+  function cacheRsiLookup(rsiData) {
+    _cachedRsiMap = new Map();
+    _lastValidRsiValue = null;
+    if (!Array.isArray(rsiData)) return;
+    for (let i = 0; i < rsiData.length; i++) {
+      const p = rsiData[i];
+      if (p && typeof p.value === 'number' && !Number.isNaN(p.value)) {
+        _cachedRsiMap.set(getUnixSec(p.time), p.value);
+        _lastValidRsiValue = p.value;
+      }
+    }
+  }
 
   // Standard Floor Pivot Points
   let _lwPivotPpSeries = null;
@@ -8264,6 +8296,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lastCandle = null;
   let _currentChartType = 'candles';
   let _orderFlowDeltaEnabled = false;
+  let _smartMoneyEnabled = false;
+  let _cachedFiiDii = null;
+  let _cachedSmartMoney = null;
+  let _smartMoneyFetchInFlight = false;
   let _liquidityRadarEnabled = false;
   let _pocEngineEnabled = false;
   let _oiScaleBarEnabled = false;
@@ -8423,6 +8459,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function calculateRSI(data, period = 14) {
     if (!data || data.length <= period) return [];
     let rsiArray = [];
+    // Pad warmup bars with whitespace points ({ time }) so logical index k
+    // on the RSI chart aligns 1-to-1 with candle k and timestamp on the main chart.
+    for (let i = 0; i < period; i++) {
+      rsiArray.push({ time: data[i].time });
+    }
     let gains = 0, losses = 0;
     for (let i = 1; i <= period; i++) {
       const change = data[i].close - data[i - 1].close;
@@ -9124,6 +9165,247 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     return { markers, matches: res.matches, byTimeMap: res.byTimeMap };
   }
 
+  // --- Smart Money Movement Detector (Auto-Adapts: 1D/1W FII+Vol vs Intraday Flow+Divergence) ---
+  function detectSmartMoneyMovement(candles, interval = '5m', fiiData = null) {
+    if (!candles || candles.length < 10) {
+      return {
+        mode: 'INTRADAY',
+        score: 50,
+        verdict: 'NEUTRAL',
+        shortBadge: 'NEUT',
+        color: '#94a3b8',
+        fiiPct: null,
+        fiiNet: null,
+        fiiStatus: '--',
+        lastEvent: 'Need more bars',
+        markers: [],
+      };
+    }
+
+    const iv = String(interval || '').trim().toLowerCase();
+    const isDailyOrHigher = iv === '1d' || iv === 'd' || iv === '1w' || iv === 'w' || iv === 'day' || iv === 'week';
+    const mode = isDailyOrHigher ? '1D/1W (FII+VOL)' : 'INTRADAY (FLOW)';
+
+    const len = candles.length;
+    const vols = new Array(len);
+    const deltas = new Array(len);
+    const cvd = new Array(len);
+    let runningCvd = 0;
+
+    for (let i = 0; i < len; i++) {
+      const c = candles[i];
+      const o = Number(c.open) || 0;
+      const h = Number(c.high) || 0;
+      const l = Number(c.low) || 0;
+      const cl = Number(c.close) || 0;
+      const v = Math.max(0, Number(c.volume) || 0);
+      const sp = Math.max(1e-6, h - l);
+      const dirRatio = Math.max(-1, Math.min(1, (cl - o) / sp));
+      // Use tick-range proxy delta when explicit volume is 0 (e.g., index spot)
+      const effectiveVol = v > 0 ? v : sp;
+      const d = effectiveVol * dirRatio;
+      vols[i] = effectiveVol;
+      deltas[i] = d;
+      runningCvd += d;
+      cvd[i] = runningCvd;
+    }
+
+    const markers = [];
+    let lastBullIdx = -99;
+    let lastBearIdx = -99;
+    let recentBullScore = 0;
+    let recentBearScore = 0;
+    let lastEvent = 'Balanced flow';
+    let lastEventBarAge = 999;
+
+    const startIdx = Math.max(5, len - 120);
+    for (let i = startIdx; i < len; i++) {
+      const c = candles[i];
+      const o = Number(c.open) || 0;
+      const h = Number(c.high) || 0;
+      const l = Number(c.low) || 0;
+      const cl = Number(c.close) || 0;
+      const sp = Math.max(1e-6, h - l);
+      const upperWick = Math.max(0, h - Math.max(o, cl));
+      const lowerWick = Math.max(0, Math.min(o, cl) - l);
+
+      // 20-bar average volume (prior bars)
+      const wStart = Math.max(0, i - 20);
+      let vSum = 0, vCnt = 0;
+      for (let j = wStart; j < i; j++) {
+        if (vols[j] > 0) { vSum += vols[j]; vCnt++; }
+      }
+      const avgVol = vCnt > 0 ? vSum / vCnt : vols[i];
+      const isVolSurge = avgVol > 0 && vols[i] >= avgVol * (isDailyOrHigher ? 1.2 : 1.35);
+
+      const closePos = (cl - l) / sp; // 0 = low, 1 = high
+      const age = (len - 1) - i;
+
+      // 1. Absorption / Institutional Accumulation (SM IN)
+      if (isVolSurge && (lowerWick / sp >= 0.42) && closePos >= 0.50 && (i - lastBullIdx) >= 2) {
+        markers.push({
+          time: c.time,
+          position: 'belowBar',
+          color: '#10b981',
+          shape: 'arrowUp',
+          text: isDailyOrHigher ? '🟢 SM IN (Accum)' : '🟢 SM IN',
+        });
+        lastBullIdx = i;
+        if (age <= 6) recentBullScore += 8;
+        if (age <= lastEventBarAge) { lastEvent = 'Bullish Absorption (SM IN)'; lastEventBarAge = age; }
+      }
+      // 2. Absorption / Institutional Distribution (SM OUT)
+      else if (isVolSurge && (upperWick / sp >= 0.42) && closePos <= 0.50 && (i - lastBearIdx) >= 2) {
+        markers.push({
+          time: c.time,
+          position: 'aboveBar',
+          color: '#ef4444',
+          shape: 'arrowDown',
+          text: isDailyOrHigher ? '🔴 SM OUT (Dist)' : '🔴 SM OUT',
+        });
+        lastBearIdx = i;
+        if (age <= 6) recentBearScore += 8;
+        if (age <= lastEventBarAge) { lastEvent = 'Bearish Absorption (SM OUT)'; lastEventBarAge = age; }
+      }
+
+      // 3. Delta Divergence (Trapped Sellers / Trapped Buyers) over 6-bar lookback
+      if (i >= 6) {
+        let minLow = Infinity, minLowCvd = Infinity;
+        let maxHigh = -Infinity, maxHighCvd = -Infinity;
+        for (let j = i - 6; j < i; j++) {
+          const jl = Number(candles[j].low) || 0;
+          const jh = Number(candles[j].high) || 0;
+          if (jl < minLow) { minLow = jl; minLowCvd = cvd[j]; }
+          if (jh > maxHigh) { maxHigh = jh; maxHighCvd = cvd[j]; }
+        }
+        if (l < minLow && cvd[i] > minLowCvd && cl >= o && (i - lastBullIdx) >= 2) {
+          markers.push({
+            time: c.time,
+            position: 'belowBar',
+            color: '#22d3ee',
+            shape: 'circle',
+            text: 'SM DIV▲',
+          });
+          lastBullIdx = i;
+          if (age <= 6) recentBullScore += 6;
+          if (age <= lastEventBarAge) { lastEvent = 'Trapped Sellers (Bull Div)'; lastEventBarAge = age; }
+        } else if (h > maxHigh && cvd[i] < maxHighCvd && cl <= o && (i - lastBearIdx) >= 2) {
+          markers.push({
+            time: c.time,
+            position: 'aboveBar',
+            color: '#f59e0b',
+            shape: 'circle',
+            text: 'SM DIV▼',
+          });
+          lastBearIdx = i;
+          if (age <= 6) recentBearScore += 6;
+          if (age <= lastEventBarAge) { lastEvent = 'Trapped Buyers (Bear Div)'; lastEventBarAge = age; }
+        }
+      }
+    }
+
+    // Recent 5-bar delta momentum score
+    let netDelta5 = 0, volSum5 = 0;
+    for (let i = Math.max(0, len - 5); i < len; i++) {
+      netDelta5 += deltas[i];
+      volSum5 += vols[i];
+    }
+    const deltaRatio = volSum5 > 0 ? netDelta5 / volSum5 : 0; // [-1, +1]
+    let score = 50 + (deltaRatio * 20) + Math.max(-15, Math.min(15, recentBullScore - recentBearScore));
+
+    // FII/DII positioning weight (higher on 1D/1W, background bias on Intraday)
+    let fiiPct = null, fiiNet = null, fiiStatus = '--';
+    if (fiiData && typeof fiiData === 'object') {
+      fiiPct = Number(fiiData.fii_futures_long_pct);
+      fiiNet = Number(fiiData.fii_net_contracts);
+      fiiStatus = String(fiiData.fii_status || '--');
+      const fiiWeight = isDailyOrHigher ? 20 : 8;
+      if (!Number.isNaN(fiiPct) && fiiPct > 0) {
+        // Centered at 50% long
+        const pctTilt = Math.max(-1, Math.min(1, (fiiPct - 50) / 18));
+        score += pctTilt * fiiWeight;
+      }
+    }
+
+    score = Math.round(Math.max(0, Math.min(100, score)));
+
+    let verdict = 'NEUTRAL';
+    let shortBadge = `${score} NEUT`;
+    let color = '#94a3b8';
+    if (score >= 62) {
+      verdict = 'SMART MONEY IN';
+      shortBadge = `${score} IN`;
+      color = '#10b981';
+    } else if (score <= 38) {
+      verdict = 'SMART MONEY OUT';
+      shortBadge = `${score} OUT`;
+      color = '#ef4444';
+    } else if (lastEventBarAge <= 2) {
+      verdict = 'ABSORPTION WATCH';
+      shortBadge = `${score} ABS`;
+      color = '#f59e0b';
+    }
+
+    return { mode, score, verdict, shortBadge, color, fiiPct, fiiNet, fiiStatus, lastEvent, markers };
+  }
+
+  function syncSmartMoneyBadge(res) {
+    const btn = document.getElementById('btn-toggle-smart-money');
+    const badge = document.getElementById('nc-smart-money-status-badge');
+    if (btn) {
+      btn.style.background = _smartMoneyEnabled ? 'rgba(20, 184, 166, 0.20)' : 'var(--btn-muted-bg)';
+      btn.style.color = _smartMoneyEnabled ? '#2dd4bf' : 'var(--text-secondary)';
+      btn.style.borderColor = _smartMoneyEnabled ? '#14b8a6' : '#64748b';
+      if (_smartMoneyEnabled && res) {
+        const fiiStr = res.fiiPct !== null && !Number.isNaN(res.fiiPct)
+          ? ` | FII Long: ${res.fiiPct.toFixed(1)}% (${res.fiiNet >= 0 ? '+' : ''}${res.fiiNet.toLocaleString()})`
+          : '';
+        btn.title = `${res.mode} — ${res.verdict} (${res.score}/100) | Last: ${res.lastEvent}${fiiStr}`;
+      }
+    }
+    if (badge) {
+      if (!_smartMoneyEnabled) {
+        badge.textContent = 'OFF';
+        badge.style.background = 'rgba(148, 163, 184, 0.2)';
+        badge.style.color = '#94a3b8';
+      } else if (res) {
+        badge.textContent = res.shortBadge;
+        badge.style.background = `${res.color}33`;
+        badge.style.color = res.color;
+      } else {
+        badge.textContent = 'ON';
+        badge.style.background = 'rgba(20, 184, 166, 0.25)';
+        badge.style.color = '#2dd4bf';
+      }
+    }
+  }
+
+  function toggleSmartMoney(forceState) {
+    _smartMoneyEnabled = typeof forceState === 'boolean' ? forceState : !_smartMoneyEnabled;
+    if (_smartMoneyEnabled && !_cachedFiiDii && !_smartMoneyFetchInFlight) {
+      _smartMoneyFetchInFlight = true;
+      fetch('/api/swing/data')
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data && data.macro) {
+            const m = data.macro;
+            const fii = m.fii_dii || {};
+            const netCntr = fii.fii_net_contracts !== undefined ? fii.fii_net_contracts : (m.fii_net_index_contracts || 0);
+            _cachedFiiDii = {
+              fii_status: fii.fii_status || m.fii_futures_stance || '--',
+              fii_futures_long_pct: Number(fii.fii_futures_long_pct !== undefined ? fii.fii_futures_long_pct : (m.fii_long_percentage || 0)),
+              fii_net_contracts: Number(netCntr || 0),
+            };
+            if (_smartMoneyEnabled) updateVolumeMarkers();
+          }
+        })
+        .catch(() => {})
+        .finally(() => { _smartMoneyFetchInFlight = false; });
+    }
+    syncSmartMoneyBadge(_cachedSmartMoney);
+    updateVolumeMarkers();
+  }
+
   function updateVolumeMarkers() {
     if (!_lwCandleSeries) return;
     const chk = document.getElementById('nc-toggle-volsignals');
@@ -9175,6 +9457,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     if (_dowEnabled && _cachedDowData && Array.isArray(_cachedDowData.swings)) {
       merged = merged.concat(buildDowSwingMarkers(_cachedDowData.swings));
+    }
+
+    if (_smartMoneyEnabled && _cachedCandles && _cachedCandles.length >= 10) {
+      const smRes = detectSmartMoneyMovement(_cachedCandles, _lwInterval, _cachedFiiDii);
+      _cachedSmartMoney = smRes;
+      syncSmartMoneyBadge(smRes);
+      if (Array.isArray(smRes.markers) && smRes.markers.length > 0) {
+        merged = merged.concat(smRes.markers);
+      }
+    } else if (!_smartMoneyEnabled) {
+      syncSmartMoneyBadge(null);
     }
 
     merged.sort((a, b) => getUnixSec(a.time) - getUnixSec(b.time));
@@ -10136,6 +10429,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       grid: atrTheme.grid,
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
+        vertLine: {
+          visible: true,
+          width: 1,
+          style: LightweightCharts.LineStyle.Dotted,
+          color: 'rgba(168, 85, 247, 0.9)',
+          labelVisible: true,
+        },
+        horzLine: {
+          visible: true,
+          width: 1,
+          style: LightweightCharts.LineStyle.Dotted,
+          color: 'rgba(148, 163, 184, 0.55)',
+          labelVisible: true,
+        },
       },
       rightPriceScale: {
         ...atrTheme.rightPriceScale,
@@ -10899,8 +11206,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           if (!_lwRsiChart) initRsiChart();
           if (_cachedCandles && _cachedCandles.length > 0) {
             const rsiData = calculateRSI(_cachedCandles, 14);
+            cacheRsiLookup(rsiData);
             if (_lwRsiSeries) _lwRsiSeries.setData(rsiData);
+            const rsiEl = document.getElementById('nc-rsi-val');
+            if (_lastValidRsiValue !== null && rsiEl) rsiEl.innerText = _lastValidRsiValue.toFixed(1);
           }
+          setTimeout(() => {
+            resizeCharts();
+            if (typeof syncRsiTimeScaleWithMain === 'function') syncRsiTimeScaleWithMain();
+          }, 50);
+          return;
         }
         setTimeout(resizeCharts, 50);
       }
@@ -15022,11 +15337,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     setTimeout(resizeCharts, 100);
   });
 
+  function syncRsiTimeScaleWithMain() {
+    if (!_lwChart || !_lwRsiChart) return;
+    const iv = String(_lwInterval || '').trim().toLowerCase();
+    const showIntradayTime = !(iv === '1d' || iv === 'd' || iv === '1w' || iv === 'w' || iv === 'day' || iv === 'week');
+    try {
+      _lwRsiChart.timeScale().applyOptions({ timeVisible: showIntradayTime, secondsVisible: false });
+      const range = _lwChart.timeScale().getVisibleLogicalRange();
+      if (range) _lwRsiChart.timeScale().setVisibleLogicalRange(range);
+    } catch (_) {}
+  }
+
   function initRsiChart() {
     const container = document.getElementById('tv-rsi-chart-canvas');
     if (!container || _lwRsiChart) return;
     if (typeof LightweightCharts === 'undefined') return;
 
+    const iv = String(_lwInterval || '').trim().toLowerCase();
+    const showIntradayTime = !(iv === '1d' || iv === 'd' || iv === '1w' || iv === 'w' || iv === 'day' || iv === 'week');
     const rsiTheme = getChartThemeOptions('sub');
     _lwRsiChart = LightweightCharts.createChart(container, {
       width: container.clientWidth || 1000,
@@ -15038,6 +15366,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       grid: rsiTheme.grid,
       crosshair: {
         mode: LightweightCharts.CrosshairMode.Normal,
+        vertLine: {
+          visible: true,
+          width: 1,
+          style: LightweightCharts.LineStyle.Dotted,
+          color: 'rgba(168, 85, 247, 0.9)',
+          labelVisible: true,
+        },
+        horzLine: {
+          visible: true,
+          width: 1,
+          style: LightweightCharts.LineStyle.Dotted,
+          color: 'rgba(148, 163, 184, 0.55)',
+          labelVisible: true,
+        },
       },
       rightPriceScale: {
         ...rsiTheme.rightPriceScale,
@@ -15046,7 +15388,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       localization: IST_CHART_LOCALIZATION,
       timeScale: {
         ...rsiTheme.timeScale,
-        timeVisible: true,
+        timeVisible: showIntradayTime,
         secondsVisible: false,
         tickMarkFormatter: formatIstTickMark,
       },
@@ -15093,8 +15435,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       });
       _lwRsiChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
         if (_isSyncingTimeScale || !_lwChart || !range) return;
-        // Guard against uninitialized / hidden RSI chart yanking main chart viewport
-        const rsiContainer = document.getElementById('tv-native-rsi-canvas');
+        // Guard against hidden RSI container yanking main chart viewport
+        const rsiContainer = document.getElementById('tv-rsi-container');
         if (!rsiContainer || rsiContainer.offsetParent === null) return;
         _isSyncingTimeScale = true;
         try { _lwChart.timeScale().setVisibleLogicalRange(range); } finally { _isSyncingTimeScale = false; }
@@ -15102,11 +15444,27 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     _lwRsiChart.subscribeCrosshairMove(param => {
-      if (!param || !param.time || !param.seriesData) return;
-      const val = param.seriesData.get(_lwRsiSeries);
       const valEl = document.getElementById('nc-rsi-val');
-      if (val && valEl) {
-        valEl.innerText = (val.value || val).toFixed(1);
+      if (!param || !param.time || !param.seriesData) {
+        if (valEl && _lastValidRsiValue !== null) valEl.innerText = _lastValidRsiValue.toFixed(1);
+        if (!_isSyncingCrosshair && _lwChart && typeof _lwChart.clearCrosshairPosition === 'function') {
+          _isSyncingCrosshair = true;
+          try { _lwChart.clearCrosshairPosition(); } finally { _isSyncingCrosshair = false; }
+        }
+        return;
+      }
+      const val = param.seriesData.get(_lwRsiSeries);
+      const numVal = val && typeof val === 'object' ? val.value : val;
+      if (typeof numVal === 'number' && !Number.isNaN(numVal) && valEl) {
+        valEl.innerText = numVal.toFixed(1);
+      }
+      if (!_isSyncingCrosshair && _lwChart && _lwCandleSeries && typeof _lwChart.setCrosshairPosition === 'function') {
+        const tKey = getUnixSec(param.time);
+        const matchCandle = Array.isArray(_cachedCandles) ? _cachedCandles.find(c => getUnixSec(c.time) === tKey) : null;
+        if (matchCandle) {
+          _isSyncingCrosshair = true;
+          try { _lwChart.setCrosshairPosition(matchCandle.close, param.time, _lwCandleSeries); } finally { _isSyncingCrosshair = false; }
+        }
       }
     });
   }
@@ -15476,9 +15834,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       initChartLayoutsManager();
 
       _lwChart.subscribeCrosshairMove(param => {
+        const rsiEl = document.getElementById('nc-rsi-val');
+        const rsiContainer = document.getElementById('tv-rsi-container');
+        const isRsiVisible = rsiContainer && rsiContainer.offsetParent !== null;
+
         if (!param || !param.time || !param.seriesData) {
           if (_lastCandle) {
             updateOhlcvDisplay(_lastCandle.open, _lastCandle.high, _lastCandle.low, _lastCandle.close, _lastCandle.volume || 0, _lastCandle.time);
+          }
+          if (rsiEl && _lastValidRsiValue !== null) rsiEl.innerText = _lastValidRsiValue.toFixed(1);
+          if (!_isSyncingCrosshair && _lwRsiChart && typeof _lwRsiChart.clearCrosshairPosition === 'function') {
+            _isSyncingCrosshair = true;
+            try { _lwRsiChart.clearCrosshairPosition(); } finally { _isSyncingCrosshair = false; }
           }
           return;
         }
@@ -15493,6 +15860,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         } else if (line || area) {
           const val = (line ? line.value : (area ? area.value : 0));
           updateOhlcvDisplay(val, val, val, val, vol ? vol.value : 0, param.time);
+        }
+
+        // Mirror vertical dotted crosshair line & live RSI value into the RSI panel
+        if (!_isSyncingCrosshair && isRsiVisible && _lwRsiChart && _lwRsiSeries && typeof _lwRsiChart.setCrosshairPosition === 'function') {
+          const tKey = getUnixSec(param.time);
+          const rsiVal = _cachedRsiMap.get(tKey);
+          const plotPrice = (typeof rsiVal === 'number' && !Number.isNaN(rsiVal)) ? rsiVal : (_lastValidRsiValue !== null ? _lastValidRsiValue : 50);
+          if (typeof rsiVal === 'number' && !Number.isNaN(rsiVal) && rsiEl) {
+            rsiEl.innerText = rsiVal.toFixed(1);
+          }
+          _isSyncingCrosshair = true;
+          try { _lwRsiChart.setCrosshairPosition(plotPrice, param.time, _lwRsiSeries); } finally { _isSyncingCrosshair = false; }
         }
       });
 
@@ -15636,12 +16015,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     if (_lwRsiSeries) {
       const rsiData = calculateRSI(standardCandles, 14);
+      cacheRsiLookup(rsiData);
       _lwRsiSeries.setData(rsiData);
-      if (rsiData.length > 0) {
-        const lastRsi = rsiData[rsiData.length - 1].value;
+      if (_lastValidRsiValue !== null) {
         const rsiEl = document.getElementById('nc-rsi-val');
-        if (rsiEl) rsiEl.innerText = lastRsi.toFixed(1);
+        if (rsiEl) rsiEl.innerText = _lastValidRsiValue.toFixed(1);
       }
+      if (typeof syncRsiTimeScaleWithMain === 'function') syncRsiTimeScaleWithMain();
     }
 
     // 1. Standard Floor Pivot Points
@@ -21463,6 +21843,55 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 </script>
 
   <!-- Floating AI Copilot Chat Widget for Render Web Dashboard -->
+  <script>
+    (function() {
+      const WIDGET_LS_KEY = 'nifty_floating_widgets_vis_v1';
+      function loadWidgetVis() {
+        try {
+          const raw = localStorage.getItem(WIDGET_LS_KEY);
+          if (raw) return { copilot: true, commentary: true, ...JSON.parse(raw) };
+        } catch (_) {}
+        return { copilot: true, commentary: true };
+      }
+      function saveWidgetVis(vis) {
+        try { localStorage.setItem(WIDGET_LS_KEY, JSON.stringify(vis)); } catch (_) {}
+      }
+      function applyWidgetVis(vis) {
+        const aiBubble = document.getElementById('ai-chat-bubble');
+        const aiWin = document.getElementById('ai-chat-window');
+        const aiBtn = document.getElementById('btn-toggle-show-copilot');
+        if (aiBubble) aiBubble.style.display = vis.copilot ? 'flex' : 'none';
+        if (!vis.copilot && aiWin) aiWin.style.display = 'none';
+        if (aiBtn) {
+          aiBtn.innerHTML = vis.copilot ? '👁️ Copilot' : '🙈 Copilot';
+          aiBtn.style.opacity = vis.copilot ? '1' : '0.6';
+          aiBtn.style.borderColor = vis.copilot ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.35)';
+          aiBtn.style.color = vis.copilot ? '#38bdf8' : '#94a3b8';
+        }
+
+        const mcBubble = document.getElementById('mc-bubble');
+        const mcPanel = document.getElementById('mc-panel');
+        const mcBtn = document.getElementById('btn-toggle-show-commentary');
+        if (mcBubble) mcBubble.style.display = vis.commentary ? 'flex' : 'none';
+        if (!vis.commentary && mcPanel) mcPanel.style.display = 'none';
+        if (mcBtn) {
+          mcBtn.innerHTML = vis.commentary ? '👁️ Comm' : '🙈 Comm';
+          mcBtn.style.opacity = vis.commentary ? '1' : '0.6';
+          mcBtn.style.borderColor = vis.commentary ? 'rgba(245, 158, 11, 0.45)' : 'rgba(148, 163, 184, 0.35)';
+          mcBtn.style.color = vis.commentary ? '#fbbf24' : '#94a3b8';
+        }
+      }
+      window.toggleFloatingWidget = function(which, forceShow) {
+        const vis = loadWidgetVis();
+        if (which !== 'copilot' && which !== 'commentary') return;
+        vis[which] = typeof forceShow === 'boolean' ? forceShow : !vis[which];
+        saveWidgetVis(vis);
+        applyWidgetVis(vis);
+      };
+      document.addEventListener('DOMContentLoaded', () => applyWidgetVis(loadWidgetVis()));
+      setTimeout(() => applyWidgetVis(loadWidgetVis()), 200);
+    })();
+  </script>
   <div id="ai-chat-bubble" onclick="toggleAiChatWindow()" style="position: fixed; bottom: 22px; right: 24px; z-index: 9999; display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 9999px; background: linear-gradient(135deg, #0284c7 0%, #2563eb 50%, #7c3aed 100%); color: white; font-weight: 800; font-size: 0.85rem; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; box-shadow: 0 8px 30px rgba(2, 132, 199, 0.5); cursor: pointer; transition: all 0.25s ease; border: 1px solid rgba(255, 255, 255, 0.25); user-select: none;">
     <span style="font-size: 1.15rem;">🤖</span>
     <span>AI Copilot</span>
