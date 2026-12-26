@@ -21892,15 +21892,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       setTimeout(() => applyWidgetVis(loadWidgetVis()), 200);
     })();
   </script>
-  <div id="ai-chat-bubble" onclick="toggleAiChatWindow()" style="position: fixed; bottom: 22px; right: 24px; z-index: 9999; display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 9999px; background: linear-gradient(135deg, #0284c7 0%, #2563eb 50%, #7c3aed 100%); color: white; font-weight: 800; font-size: 0.85rem; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; box-shadow: 0 8px 30px rgba(2, 132, 199, 0.5); cursor: pointer; transition: all 0.25s ease; border: 1px solid rgba(255, 255, 255, 0.25); user-select: none;">
+  <div id="ai-chat-bubble" style="position: fixed; bottom: 22px; right: 24px; z-index: 9999; display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 9999px; background: linear-gradient(135deg, #0284c7 0%, #2563eb 50%, #7c3aed 100%); color: white; font-weight: 800; font-size: 0.85rem; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; box-shadow: 0 8px 30px rgba(2, 132, 199, 0.5); cursor: grab; transition: box-shadow 0.2s ease; border: 1px solid rgba(255, 255, 255, 0.25); user-select: none; touch-action: none;" title="Click to open AI Copilot • Drag to move anywhere">
     <span style="font-size: 1.15rem;">🤖</span>
     <span>AI Copilot</span>
     <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 10px #10b981;"></span>
   </div>
 
   <div id="ai-chat-window" style="display: none; position: fixed; bottom: 84px; right: 24px; z-index: 10000; width: 395px; max-width: calc(100vw - 32px); height: 560px; max-height: calc(100vh - 105px); background: #090e1a; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 12px; box-shadow: 0 16px 50px rgba(0, 0, 0, 0.85); flex-direction: column; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-    <!-- Chat Header -->
-    <div style="background: linear-gradient(135deg, rgba(15, 23, 42, 0.98) 0%, rgba(30, 41, 59, 0.95) 100%); padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; align-items: center;">
+    <!-- Chat Header (drag handle) -->
+    <div id="ai-chat-window-header" style="background: linear-gradient(135deg, rgba(15, 23, 42, 0.98) 0%, rgba(30, 41, 59, 0.95) 100%); padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: space-between; align-items: center; cursor: grab; user-select: none; touch-action: none;" title="Drag header to move AI Copilot window">
       <div style="display: flex; align-items: center; gap: 8px;">
         <span style="font-size: 1.3rem;">🤖</span>
         <div>
@@ -21948,6 +21948,99 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button type="button" id="ai-chat-btn-send" onclick="sendAiChatMessage()" style="background: #0284c7; color: white; border: none; border-radius: 6px; width: 34px; height: 34px; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s; flex-shrink: 0;" title="Send Message">➤</button>
     </div>
   </div>
+  <script>
+    (function() {
+      const POS_KEY = 'nifty_ai_copilot_pos_v1';
+      function loadPos() {
+        try { return JSON.parse(localStorage.getItem(POS_KEY) || '{}') || {}; } catch (_) { return {}; }
+      }
+      function savePos(pos) {
+        try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (_) {}
+      }
+      function clampAndApply(el, left, top) {
+        const w = el.offsetWidth || 120;
+        const h = el.offsetHeight || 44;
+        const maxL = Math.max(8, window.innerWidth - w - 8);
+        const maxT = Math.max(8, window.innerHeight - h - 8);
+        const cL = Math.max(8, Math.min(maxL, left));
+        const cT = Math.max(8, Math.min(maxT, top));
+        el.style.left = cL + 'px';
+        el.style.top = cT + 'px';
+        el.style.right = 'auto';
+        el.style.bottom = 'auto';
+        return { left: cL, top: cT };
+      }
+      function makeDraggable(el, handle, key, onClick) {
+        if (!el || !handle) return;
+        const saved = loadPos()[key];
+        if (saved && typeof saved.left === 'number' && typeof saved.top === 'number') {
+          clampAndApply(el, saved.left, saved.top);
+        }
+        let dragging = false, moved = false, startX = 0, startY = 0, origL = 0, origT = 0;
+        const getPt = (e) => (e.touches && e.touches[0]) ? e.touches[0] : e;
+        const onStart = (e) => {
+          if (e.target && e.target.closest && e.target.closest('button, input, select, textarea, a')) return;
+          const pt = getPt(e);
+          const rect = el.getBoundingClientRect();
+          dragging = true;
+          moved = false;
+          startX = pt.clientX;
+          startY = pt.clientY;
+          origL = rect.left;
+          origT = rect.top;
+          handle.style.cursor = 'grabbing';
+        };
+        const onMove = (e) => {
+          if (!dragging) return;
+          const pt = getPt(e);
+          const dx = pt.clientX - startX;
+          const dy = pt.clientY - startY;
+          if (!moved && Math.hypot(dx, dy) < 6) return;
+          moved = true;
+          if (e.cancelable) e.preventDefault();
+          clampAndApply(el, origL + dx, origT + dy);
+        };
+        const onEnd = () => {
+          if (!dragging) return;
+          dragging = false;
+          handle.style.cursor = 'grab';
+          if (moved) {
+            const rect = el.getBoundingClientRect();
+            const pos = loadPos();
+            pos[key] = clampAndApply(el, rect.left, rect.top);
+            savePos(pos);
+          } else if (typeof onClick === 'function') {
+            onClick();
+          }
+        };
+        handle.addEventListener('mousedown', onStart);
+        handle.addEventListener('touchstart', onStart, { passive: true });
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('touchmove', onMove, { passive: false });
+        document.addEventListener('mouseup', onEnd);
+        document.addEventListener('touchend', onEnd);
+      }
+      function initCopilotDrag() {
+        const bubble = document.getElementById('ai-chat-bubble');
+        const win = document.getElementById('ai-chat-window');
+        const hdr = document.getElementById('ai-chat-window-header');
+        makeDraggable(bubble, bubble, 'bubble', () => {
+          if (typeof toggleAiChatWindow === 'function') toggleAiChatWindow();
+        });
+        makeDraggable(win, hdr, 'window', null);
+        window.addEventListener('resize', () => {
+          const p = loadPos();
+          if (bubble && p.bubble) clampAndApply(bubble, p.bubble.left, p.bubble.top);
+          if (win && p.window && win.style.display !== 'none') clampAndApply(win, p.window.left, p.window.top);
+        });
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCopilotDrag);
+      } else {
+        initCopilotDrag();
+      }
+    })();
+  </script>
 
   <!-- Live Market Commentary & Voice Narrator Studio (bottom-left dock) -->
   <div id="mc-bubble" onclick="toggleCommentaryPanel()" style="position: fixed; bottom: 22px; left: 24px; z-index: 9998; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 9999px; background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #78350f 100%); color: #fef3c7; font-weight: 800; font-size: 0.82rem; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); cursor: pointer; border: 1px solid rgba(251, 191, 36, 0.45); user-select: none;">
