@@ -2945,6 +2945,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <span>📊 Fair Value POC</span>
           <span id="nc-poc-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
         </button>
+        <button type="button" class="btn" id="btn-toggle-frvp" onclick="toggleFrvpMode()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #0284c7; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Fixed Range Volume Profile: Click start &amp; end candle on chart to apply Volume Profile to that exact range (Esc to cancel)">
+          <span>📐 Range VP</span>
+          <span id="nc-frvp-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
+        </button>
+        <button type="button" class="btn" id="btn-clear-frvp" onclick="clearFrvpRanges()" style="display: none; background: rgba(239, 68, 68, 0.16); color: #fca5a5; padding: 3px 7px; font-size: 0.68rem; font-weight: 700; border-radius: 4px; border: 1px solid rgba(239, 68, 68, 0.45); cursor: pointer;" title="Clear all Fixed Range Volume Profile overlays">
+          ✕ Clear VP
+        </button>
         <button type="button" class="btn" id="btn-toggle-candle-id" onclick="toggleCandleIdentifierSwitch()" style="background: var(--btn-muted-bg); color: var(--text-secondary); padding: 3px 9px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; border: 1px solid #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;" title="Candle Pattern Identifier across all timeframes (Single, Double &amp; Triple Stick patterns)">
           <span>🕯️ Candle ID</span>
           <span id="nc-candleid-status-badge" style="background: rgba(148, 163, 184, 0.2); color: #94a3b8; font-size: 0.62rem; padding: 1px 4px; border-radius: 3px; font-weight: 800;">OFF</span>
@@ -8315,6 +8322,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _cachedLiquidityRadar = null;
   let _liqRadarFetchSeq = 0;
   let _cachedVolumeProfile = null;
+  // --- FIXED RANGE VOLUME PROFILE (FRVP) STATE ---
+  let _frvpPickMode = false;
+  let _frvpStartTime = null;
+  let _frvpHoverTime = null;
+  let _frvpRanges = []; // Array of { id, startTime, endTime }
   let _reactionZoneEnabled = false;
   let _cachedReactionZones = null;
   let _rzAnimRafId = null;
@@ -13759,6 +13771,340 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  // --- FIXED RANGE VOLUME PROFILE (FRVP) TOOL ---
+  function updateFrvpUi() {
+    const btn = document.getElementById('btn-toggle-frvp');
+    const badge = document.getElementById('nc-frvp-status-badge');
+    const clearBtn = document.getElementById('btn-clear-frvp');
+    const chartBox = document.getElementById('tv-main-chart-box');
+
+    if (badge) {
+      if (_frvpPickMode) {
+        badge.innerText = _frvpStartTime !== null ? 'END?' : 'START?';
+        badge.style.background = 'rgba(56, 189, 248, 0.28)';
+        badge.style.color = '#7dd3fc';
+      } else if (_frvpRanges.length > 0) {
+        badge.innerText = String(_frvpRanges.length);
+        badge.style.background = 'rgba(34, 197, 94, 0.25)';
+        badge.style.color = '#4ade80';
+      } else {
+        badge.innerText = 'OFF';
+        badge.style.background = 'rgba(148, 163, 184, 0.2)';
+        badge.style.color = '#94a3b8';
+      }
+    }
+    if (btn) {
+      btn.style.background = _frvpPickMode ? 'rgba(2, 132, 199, 0.30)' : (_frvpRanges.length > 0 ? 'rgba(22, 163, 74, 0.18)' : 'var(--btn-muted-bg)');
+      btn.style.borderColor = _frvpPickMode ? '#38bdf8' : (_frvpRanges.length > 0 ? '#22c55e' : '#0284c7');
+      btn.style.color = _frvpPickMode ? '#bae6fd' : (_frvpRanges.length > 0 ? '#86efac' : 'var(--text-secondary)');
+    }
+    if (clearBtn) {
+      clearBtn.style.display = (_frvpRanges.length > 0 || _frvpStartTime !== null) ? 'inline-flex' : 'none';
+    }
+    if (chartBox) {
+      chartBox.style.cursor = _frvpPickMode ? 'crosshair' : '';
+    }
+  }
+
+  function toggleFrvpMode(forceState) {
+    _frvpPickMode = typeof forceState === 'boolean' ? forceState : !_frvpPickMode;
+    if (_frvpPickMode) {
+      _frvpStartTime = null;
+      _frvpHoverTime = null;
+      if (typeof _clickToDrawSrMode !== 'undefined' && _clickToDrawSrMode) toggleClickToDrawMode(false);
+    } else {
+      _frvpStartTime = null;
+      _frvpHoverTime = null;
+    }
+    updateFrvpUi();
+    renderCustomZones();
+  }
+
+  function clearFrvpRanges() {
+    _frvpRanges = [];
+    _frvpStartTime = null;
+    _frvpHoverTime = null;
+    _frvpPickMode = false;
+    updateFrvpUi();
+    renderCustomZones();
+  }
+
+  function normalizeChartTimeSec(t) {
+    if (t === null || t === undefined) return null;
+    if (typeof t === 'object') {
+      if (t.year && t.month && t.day) {
+        return Math.floor(Date.UTC(t.year, t.month - 1, t.day) / 1000);
+      }
+      return null;
+    }
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function calculateFixedRangeVolumeProfile(candles, startTimeSec, endTimeSec, numBins = 28) {
+    if (!candles || candles.length === 0) return null;
+    const tMin = Math.min(startTimeSec, endTimeSec);
+    const tMax = Math.max(startTimeSec, endTimeSec);
+
+    const avgSpread = (candles.reduce((acc, c) => acc + Math.abs(c.high - c.low), 0) / candles.length) || 10.0;
+    const subset = candles.filter(c => {
+      const sec = getUnixSec(c.time);
+      return sec >= tMin && sec <= tMax;
+    });
+    if (subset.length === 0) return null;
+
+    let minP = Infinity;
+    let maxP = -Infinity;
+    for (let i = 0; i < subset.length; i++) {
+      if (subset[i].low < minP) minP = subset[i].low;
+      if (subset[i].high > maxP) maxP = subset[i].high;
+    }
+    if (!Number.isFinite(minP) || !Number.isFinite(maxP) || maxP <= minP) {
+      const p = Number.isFinite(minP) ? minP : subset[0].close;
+      return {
+        bars: subset.length,
+        startSec: getUnixSec(subset[0].time),
+        endSec: getUnixSec(subset[subset.length - 1].time),
+        minP: p, maxP: p, step: 1, poc: p, vah: p, val: p, vwap: p,
+        totalVol: 0, netDelta: 0, maxBinVol: 1, bins: [],
+      };
+    }
+
+    const binsCount = Math.max(8, Math.min(60, numBins));
+    const step = (maxP - minP) / binsCount;
+    const totHist = new Float64Array(binsCount);
+    const buyHist = new Float64Array(binsCount);
+    const sellHist = new Float64Array(binsCount);
+    let totalVol = 0, totalBuy = 0, totalSell = 0, cumPv = 0;
+
+    for (let i = 0; i < subset.length; i++) {
+      const c = subset[i];
+      const v = getCandleVolume(c, avgSpread);
+      const rng = Math.max(0, c.high - c.low);
+      const clv = rng > 1e-9 ? (c.close - c.low) / rng : 0.5;
+      const dirBonus = c.close > c.open ? 0.15 : (c.close < c.open ? -0.15 : 0);
+      const buyRatio = Math.max(0.1, Math.min(0.9, 0.5 + (clv - 0.5) * 0.7 + dirBonus));
+      const bVol = v * buyRatio;
+      const sVol = v - bVol;
+
+      const tp = (c.high + c.low + c.close) / 3.0;
+      cumPv += tp * v;
+      totalVol += v;
+      totalBuy += bVol;
+      totalSell += sVol;
+
+      if (rng <= 1e-9) {
+        const idx = Math.max(0, Math.min(binsCount - 1, Math.floor((tp - minP) / step)));
+        totHist[idx] += v;
+        buyHist[idx] += bVol;
+        sellHist[idx] += sVol;
+      } else {
+        const bStart = Math.max(0, Math.min(binsCount - 1, Math.floor((c.low - minP) / step)));
+        const bEnd = Math.max(0, Math.min(binsCount - 1, Math.floor((c.high - minP) / step)));
+        let wSum = 0;
+        const weights = [];
+        for (let b = bStart; b <= bEnd; b++) {
+          const edgeLo = minP + b * step;
+          const edgeHi = edgeLo + step;
+          const ov = Math.max(0, Math.min(c.high, edgeHi) - Math.max(c.low, edgeLo));
+          weights.push(ov);
+          wSum += ov;
+        }
+        if (wSum > 0) {
+          for (let k = 0; k < weights.length; k++) {
+            const b = bStart + k;
+            const w = weights[k] / wSum;
+            totHist[b] += v * w;
+            buyHist[b] += bVol * w;
+            sellHist[b] += sVol * w;
+          }
+        }
+      }
+    }
+
+    let pocIdx = 0;
+    let maxBinVol = 0;
+    for (let b = 0; b < binsCount; b++) {
+      if (totHist[b] > maxBinVol) {
+        maxBinVol = totHist[b];
+        pocIdx = b;
+      }
+    }
+
+    // 70% Value Area expansion
+    const targetVa = totalVol * 0.70;
+    let covered = totHist[pocIdx];
+    let lowI = pocIdx;
+    let highI = pocIdx;
+    while (covered < targetVa && (lowI > 0 || highI < binsCount - 1)) {
+      const upV = highI + 1 < binsCount ? totHist[highI + 1] : -1;
+      const dnV = lowI - 1 >= 0 ? totHist[lowI - 1] : -1;
+      if (upV >= dnV) {
+        highI++;
+        covered += Math.max(0, upV);
+      } else {
+        lowI--;
+        covered += Math.max(0, dnV);
+      }
+    }
+
+    const bins = [];
+    for (let b = 0; b < binsCount; b++) {
+      const pLo = minP + b * step;
+      const pHi = pLo + step;
+      bins.push({
+        priceLow: pLo,
+        priceHigh: pHi,
+        priceMid: (pLo + pHi) / 2.0,
+        totalVol: totHist[b],
+        buyVol: buyHist[b],
+        sellVol: sellHist[b],
+        inValueArea: b >= lowI && b <= highI,
+        isPoc: b === pocIdx,
+      });
+    }
+
+    return {
+      bars: subset.length,
+      startSec: getUnixSec(subset[0].time),
+      endSec: getUnixSec(subset[subset.length - 1].time),
+      minP,
+      maxP,
+      step,
+      poc: Math.round((minP + (pocIdx + 0.5) * step) * 100) / 100,
+      vah: Math.round((minP + (highI + 1) * step) * 100) / 100,
+      val: Math.round((minP + lowI * step) * 100) / 100,
+      vwap: Math.round((cumPv / (totalVol || 1)) * 100) / 100,
+      totalVol,
+      netDelta: totalBuy - totalSell,
+      maxBinVol: maxBinVol || 1,
+      bins,
+    };
+  }
+
+  function findCandleTimeObjForSec(candles, targetSec) {
+    if (!candles || candles.length === 0 || targetSec === null) return null;
+    let best = candles[0].time;
+    let bestDiff = Infinity;
+    for (let i = 0; i < candles.length; i++) {
+      const d = Math.abs(getUnixSec(candles[i].time) - targetSec);
+      if (d < bestDiff) {
+        bestDiff = d;
+        best = candles[i].time;
+      }
+    }
+    return best;
+  }
+
+  function drawFrvpRangeOnCanvas(ctx, vp, chartWidth, canvasHeight, isPreview = false) {
+    if (!vp || !_lwChart || !_lwCandleSeries || !_cachedCandles) return;
+    const tObj1 = findCandleTimeObjForSec(_cachedCandles, vp.startSec);
+    const tObj2 = findCandleTimeObjForSec(_cachedCandles, vp.endSec);
+    const x1 = _lwChart.timeScale().timeToCoordinate(tObj1);
+    const x2 = _lwChart.timeScale().timeToCoordinate(tObj2);
+    const yHigh = _lwCandleSeries.priceToCoordinate(vp.maxP);
+    const yLow = _lwCandleSeries.priceToCoordinate(vp.minP);
+    if (x1 === null || x2 === null || yHigh === null || yLow === null) return;
+
+    const leftX = Math.max(0, Math.min(x1, x2));
+    const rightX = Math.min(chartWidth, Math.max(x1, x2));
+    const boxW = Math.max(12, rightX - leftX);
+    if (rightX < 0 || leftX > chartWidth) return;
+
+    const topY = Math.min(yHigh, yLow);
+    const boxH = Math.max(8, Math.abs(yLow - yHigh));
+
+    ctx.save();
+    // 1. Range bounding box
+    ctx.fillStyle = isPreview ? 'rgba(56, 189, 248, 0.08)' : 'rgba(56, 189, 248, 0.05)';
+    ctx.fillRect(leftX, topY, boxW, boxH);
+    ctx.strokeStyle = isPreview ? 'rgba(56, 189, 248, 0.85)' : 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = isPreview ? 1.4 : 1.0;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(leftX, topY);
+    ctx.lineTo(leftX, topY + boxH);
+    ctx.moveTo(rightX, topY);
+    ctx.lineTo(rightX, topY + boxH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2. Horizontal volume profile histogram (Buy/Sell split) anchored to left edge of range
+    const maxBarW = Math.max(24, Math.min(boxW * 0.48, 190));
+    for (let i = 0; i < vp.bins.length; i++) {
+      const b = vp.bins[i];
+      const byTop = _lwCandleSeries.priceToCoordinate(b.priceHigh);
+      const byBot = _lwCandleSeries.priceToCoordinate(b.priceLow);
+      if (byTop === null || byBot === null) continue;
+      const yT = Math.min(byTop, byBot);
+      const bH = Math.max(1, Math.abs(byBot - byTop) - 0.8);
+      if (yT + bH < 0 || yT > canvasHeight) continue;
+
+      const totW = Math.max(1, (b.totalVol / vp.maxBinVol) * maxBarW);
+      const buyW = b.totalVol > 0 ? totW * (b.buyVol / b.totalVol) : 0;
+      const sellW = Math.max(0, totW - buyW);
+
+      if (b.isPoc) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.88)';
+        ctx.fillRect(leftX, yT, buyW, bH);
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.82)';
+        ctx.fillRect(leftX + buyW, yT, sellW, bH);
+      } else if (b.inValueArea) {
+        ctx.fillStyle = 'rgba(34, 197, 94, 0.46)';
+        ctx.fillRect(leftX, yT, buyW, bH);
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.44)';
+        ctx.fillRect(leftX + buyW, yT, sellW, bH);
+      } else {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.fillRect(leftX, yT, totW, bH);
+      }
+    }
+
+    // 3. POC, VAH, VAL & VWAP lines confined to the selected range
+    const drawLevel = (price, color, width, dash, label, labelBg) => {
+      const y = _lwCandleSeries.priceToCoordinate(price);
+      if (y === null || y < 0 || y > canvasHeight) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(leftX, y);
+      ctx.lineTo(rightX, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (label && boxW >= 90) {
+        ctx.font = 'bold 9px Inter, sans-serif';
+        const tw = ctx.measureText(label).width;
+        const lx = Math.max(leftX + 2, rightX - tw - 10);
+        ctx.fillStyle = labelBg || 'rgba(15, 23, 42, 0.90)';
+        ctx.fillRect(lx, y - 7, tw + 8, 13);
+        ctx.fillStyle = color;
+        ctx.fillText(label, lx + 4, y + 3);
+      }
+    };
+
+    drawLevel(vp.vah, '#38bdf8', 1.1, [3, 3], `VAH ${vp.vah}`);
+    drawLevel(vp.val, '#38bdf8', 1.1, [3, 3], `VAL ${vp.val}`);
+    drawLevel(vp.vwap, '#c084fc', 1.2, [2, 2], `VWAP ${vp.vwap}`);
+    drawLevel(vp.poc, '#facc15', 1.9, [], `★ POC ${vp.poc}`, 'rgba(15, 23, 42, 0.95)');
+
+    // 4. Compact telemetry header pill above range
+    const dSign = vp.netDelta >= 0 ? '+' : '';
+    const hdr = `${isPreview ? 'PREVIEW · ' : ''}FRVP · ${vp.bars}b | Vol ${Math.round(vp.totalVol).toLocaleString()} | Δ ${dSign}${Math.round(vp.netDelta).toLocaleString()}`;
+    ctx.font = 'bold 9.5px Inter, sans-serif';
+    const hw = ctx.measureText(hdr).width;
+    const hy = Math.max(4, topY - 18);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fillRect(leftX, hy, hw + 12, 16);
+    ctx.strokeStyle = isPreview ? '#38bdf8' : '#22c55e';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(leftX, hy, hw + 12, 16);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(hdr, leftX + 6, hy + 11);
+
+    ctx.restore();
+  }
+
   function toggleDrawingPanel(forceState) {
     const p = document.getElementById('chart-drawing-panel');
     const b = document.getElementById('btn-toggle-draw-tools');
@@ -13852,6 +14198,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const clickedPrice = activeSeries.coordinateToPrice(param.point.y);
         if (clickedPrice && !isNaN(clickedPrice)) {
           applyPickedChartPrice(clickedPrice);
+          return;
+        }
+      }
+    }
+
+    if (_frvpPickMode && param && param.time) {
+      const clickSec = normalizeChartTimeSec(param.time);
+      if (clickSec !== null) {
+        if (_frvpStartTime === null) {
+          _frvpStartTime = clickSec;
+          _frvpHoverTime = clickSec;
+          updateFrvpUi();
+          renderCustomZones();
+          return;
+        } else {
+          const s = Math.min(_frvpStartTime, clickSec);
+          const e = Math.max(_frvpStartTime, clickSec);
+          if (e >= s) {
+            _frvpRanges.push({ id: 'frvp_' + Date.now(), startTime: s, endTime: e });
+          }
+          _frvpStartTime = null;
+          _frvpHoverTime = null;
+          _frvpPickMode = false;
+          updateFrvpUi();
+          renderCustomZones();
           return;
         }
       }
@@ -14638,6 +15009,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           }
           ctx.restore();
         }
+      }
+    }
+
+    // Render Fixed Range Volume Profile (FRVP) pinned ranges & live selection preview
+    if (_cachedCandles && _cachedCandles.length > 0 && _lwCandleSeries && _lwChart) {
+      if (_frvpRanges && _frvpRanges.length > 0) {
+        for (let r = 0; r < _frvpRanges.length; r++) {
+          const rng = _frvpRanges[r];
+          const vp = calculateFixedRangeVolumeProfile(_cachedCandles, rng.startTime, rng.endTime);
+          if (vp) drawFrvpRangeOnCanvas(ctx, vp, chartWidth, rect.height, false);
+        }
+      }
+      if (_frvpPickMode && _frvpStartTime !== null && _frvpHoverTime !== null) {
+        const previewVp = calculateFixedRangeVolumeProfile(_cachedCandles, _frvpStartTime, _frvpHoverTime);
+        if (previewVp) drawFrvpRangeOnCanvas(ctx, previewVp, chartWidth, rect.height, true);
       }
     }
 
@@ -15863,6 +16249,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         }
 
         // Mirror vertical dotted crosshair line & live RSI value into the RSI panel
+        if (_frvpPickMode && _frvpStartTime !== null && param.time) {
+          const hSec = normalizeChartTimeSec(param.time);
+          if (hSec !== null) {
+            _frvpHoverTime = hSec;
+            requestAnimationFrame(renderCustomZones);
+          }
+        }
+
         if (!_isSyncingCrosshair && isRsiVisible && _lwRsiChart && _lwRsiSeries && typeof _lwRsiChart.setCrosshairPosition === 'function') {
           const tKey = getUnixSec(param.time);
           const rsiVal = _cachedRsiMap.get(tKey);
@@ -15886,6 +16280,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
 
       window.addEventListener('resize', resizeCharts);
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && _frvpPickMode) {
+          toggleFrvpMode(false);
+        }
+      });
       loadDrawingsFromStorage(_lwSymbol);
     } else {
       resizeCharts();
