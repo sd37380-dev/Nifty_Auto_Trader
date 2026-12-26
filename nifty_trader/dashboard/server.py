@@ -8283,6 +8283,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   let _lwSymbol = 'NIFTY_FUT';
   let _lwInterval = '5m';
+  let _lwExtendedRange = '';
   let _lwRefreshTimer = null;
   let _lwShouldFitOnLoad = true;
   let _lwFetchSeq = 0;
@@ -14970,11 +14971,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     });
 
     if (_lwChart) {
+      let _isSyncingTimeScale = false;
       _lwChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
-        if (_lwRsiChart && range) _lwRsiChart.timeScale().setVisibleLogicalRange(range);
+        if (_isSyncingTimeScale || !_lwRsiChart || !range) return;
+        _isSyncingTimeScale = true;
+        try { _lwRsiChart.timeScale().setVisibleLogicalRange(range); } finally { _isSyncingTimeScale = false; }
       });
       _lwRsiChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
-        if (_lwChart && range) _lwChart.timeScale().setVisibleLogicalRange(range);
+        if (_isSyncingTimeScale || !_lwChart || !range) return;
+        // Guard against uninitialized / hidden RSI chart yanking main chart viewport
+        const rsiContainer = document.getElementById('tv-native-rsi-canvas');
+        if (!rsiContainer || rsiContainer.offsetParent === null) return;
+        _isSyncingTimeScale = true;
+        try { _lwChart.timeScale().setVisibleLogicalRange(range); } finally { _isSyncingTimeScale = false; }
       });
     }
 
@@ -15610,7 +15619,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
     if (_isReplayActive) {
       try {
-        const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(_lwInterval)}`);
+        const rangeParam = _lwExtendedRange ? `&range=${encodeURIComponent(_lwExtendedRange)}` : '';
+        const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(_lwInterval)}${rangeParam}`);
         if (res.ok) {
           const data = await res.json();
           if (data.status === 'ok' && data.candles && data.candles.length > 0) {
@@ -15626,7 +15636,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const reqSeq = ++_lwFetchSeq;
     const reqInterval = _lwInterval;
     try {
-      const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(reqInterval)}`);
+      const rangeParam = _lwExtendedRange ? `&range=${encodeURIComponent(_lwExtendedRange)}` : '';
+      const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(reqInterval)}${rangeParam}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (reqSeq !== _lwFetchSeq) return;
@@ -16186,7 +16197,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (_lwInterval === '1d' || _lwInterval === '1w') {
         neededRange = diffDays > 730 ? '5y' : (diffDays > 365 ? '2y' : '1y');
       } else {
-        neededRange = diffDays > 30 ? '60d' : '1mo';
+        neededRange = diffDays > 30 ? '90d' : '1mo';
       }
 
       try {
@@ -16194,6 +16205,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (data.status === 'ok' && data.candles && data.candles.length > 0) {
+          _lwExtendedRange = neededRange;
           _cachedCandles = data.candles;
           _replayFullCandles = [...data.candles];
           _lastCandle = _cachedCandles[_cachedCandles.length - 1];
@@ -16242,14 +16254,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         renderReplayFrame();
         showGotoToast(`⏪ Jumped to ${formattedTime} (₹${matchedCandle.close.toFixed(2)})`);
       } else {
-        // Live view: center time scale on the matched candle
+        // Live view: center time scale on the matched candle (defer 1 frame after setData so chart length is committed)
         const halfWindow = 35;
-        if (_lwChart) {
-          _lwChart.timeScale().setVisibleLogicalRange({
-            from: Math.max(0, matchedIdx - halfWindow),
-            to: Math.min(pool.length - 1, matchedIdx + halfWindow)
-          });
-        }
+        const fromIdx = Math.max(0, matchedIdx - halfWindow);
+        const toIdx = Math.min(pool.length - 1, matchedIdx + halfWindow);
+        const applyJumpRange = () => {
+          if (!_lwChart) return;
+          try {
+            _lwChart.timeScale().setVisibleRange({
+              from: pool[fromIdx].time,
+              to: pool[toIdx].time,
+            });
+          } catch (e) {
+            _lwChart.timeScale().setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+          }
+        };
+        applyJumpRange();
+        requestAnimationFrame(applyJumpRange);
+        setTimeout(applyJumpRange, 120);
         updateOhlcvDisplay(matchedCandle.open, matchedCandle.high, matchedCandle.low, matchedCandle.close, matchedCandle.volume || 0, matchedCandle.time);
         showGotoToast(`📍 Centered on ${formattedTime} (₹${matchedCandle.close.toFixed(2)})`);
       }
@@ -17293,6 +17315,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function selectChartSymbol(sym, btn) {
     if (_isReplayActive) exitReplayMode();
     _lwSymbol = sym;
+    _lwExtendedRange = '';
     _lwShouldFitOnLoad = true;
     document.querySelectorAll('.nc-sym-btn').forEach(b => {
       b.style.background = 'var(--btn-muted-bg)';
@@ -17389,6 +17412,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   function selectChartInterval(intv, btn) {
     if (_isReplayActive) exitReplayMode();
     _lwInterval = intv;
+    _lwExtendedRange = '';
     _lwShouldFitOnLoad = true;
     document.querySelectorAll('.nc-int-btn').forEach(b => {
       b.style.background = 'var(--btn-muted-bg)';
@@ -22371,11 +22395,9 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     yahoo_intv = intv
 
                 if not rng:
-                    if intv in {"1m", "2m", "3m", "5m", "15m", "30m"}:
+                    if intv in {"1m", "2m", "3m", "5m"}:
                         rng = "5d"
-                    elif intv in {"60m", "1h"}:
-                        rng = "1mo"
-                    elif intv == "4h":
+                    elif intv in {"15m", "30m", "60m", "1h", "4h"}:
                         rng = "3mo"
                     elif intv == "1d":
                         rng = "2y"

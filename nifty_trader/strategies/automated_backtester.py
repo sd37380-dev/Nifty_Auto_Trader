@@ -80,7 +80,7 @@ class AutomatedBacktester:
             cur.execute("""
                 SELECT symbol, timeframe, COUNT(*), MIN(timestamp), MAX(timestamp)
                 FROM normalized_bars
-                WHERE symbol IN ('NIFTY', 'BANKNIFTY')
+                WHERE symbol IN ('NIFTY', 'BANKNIFTY', 'NIFTY_FUT', 'BANKNIFTY_FUT', 'FINNIFTY_FUT', 'MIDCPNIFTY_FUT')
                 GROUP BY symbol, timeframe
                 ORDER BY symbol, timeframe
             """)
@@ -138,7 +138,21 @@ class AutomatedBacktester:
 
         conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=10.0)
         # Check if the requested timeframe is directly in DB
-        db_tf = "5M" if timeframe in ("5M", "5m") else ("15M" if timeframe in ("15M", "15m") else "5M")
+        tf_alias_map = {
+            "1M": "1M",
+            "5M": "5M",
+            "15M": "15M",
+            "25M": "25M",
+            "30M": "30M",
+            "60M": "1H",
+            "1H": "1H",
+            "4H": "4H",
+            "DAILY": "1D",
+            "1D": "1D",
+            "1W": "1W",
+            "1WK": "1W",
+        }
+        db_tf = tf_alias_map.get(timeframe, timeframe)
         
         query = "SELECT timestamp, open, high, low, close, volume FROM normalized_bars WHERE symbol = ? AND timeframe = ?"
         params = [symbol, db_tf]
