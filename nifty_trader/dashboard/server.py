@@ -2804,9 +2804,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <input type="checkbox" id="nc-toggle-supertrend" onchange="toggleIndicator('supertrend')">
                   <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
-                  <span style="font-size: 0.74rem; font-weight: 700; color: #10b981;">Supertrend ST (10, 3)</span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #10b981;">Supertrend ST (10, 3) Pro</span>
                 </div>
-                <span style="font-size: 0.64rem; color: var(--text-secondary);">ATR Trend Bands</span>
+                <span style="font-size: 0.64rem; color: var(--text-secondary);">Clean Bands &amp; Flip Signals</span>
               </label>
 
               <!-- ATR (Average True Range) -->
@@ -3229,6 +3229,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#ef4444;"><input type="checkbox" class="cp-filter-chk" value="BEARISH_KICKER" checked onchange="toggleSingleCandlePattern('BEARISH_KICKER', this.checked)"> 💥 Bearish Kicker</label>
             <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#2dd4bf;"><input type="checkbox" class="cp-filter-chk" value="TWEEZER_BOTTOM" checked onchange="toggleSingleCandlePattern('TWEEZER_BOTTOM', this.checked)"> 🔧 Tweezer Bottom</label>
             <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#fb923c;"><input type="checkbox" class="cp-filter-chk" value="TWEEZER_TOP" checked onchange="toggleSingleCandlePattern('TWEEZER_TOP', this.checked)"> 🔧 Tweezer Top</label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#10b981;"><input type="checkbox" class="cp-filter-chk" value="DOUBLE_LEG_BULL" checked onchange="toggleSingleCandlePattern('DOUBLE_LEG_BULL', this.checked)"> 🦵 Double Leg Bull <span style="font-size:0.60rem; opacity:0.75;">(Low ±5pt)</span></label>
+            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; color:#ef4444;"><input type="checkbox" class="cp-filter-chk" value="DOUBLE_LEG_BEAR" checked onchange="toggleSingleCandlePattern('DOUBLE_LEG_BEAR', this.checked)"> 🦵 Double Leg Bear <span style="font-size:0.60rem; opacity:0.75;">(High ±5pt)</span></label>
           </div>
         </div>
 
@@ -8241,6 +8243,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   // Supertrend (ST Point)
   let _lwSupertrendBullSeries = null;
   let _lwSupertrendBearSeries = null;
+  let _stCurrentDir = null;
+
+  function applySupertrendVisibility(forceShow) {
+    const toggleEl = document.getElementById('nc-toggle-supertrend');
+    const show = typeof forceShow === 'boolean' ? forceShow : Boolean(toggleEl && toggleEl.checked);
+    const showBull = show && _stCurrentDir === 'BULL';
+    const showBear = show && _stCurrentDir === 'BEAR';
+    if (_lwSupertrendBullSeries) _lwSupertrendBullSeries.applyOptions({ visible: showBull });
+    if (_lwSupertrendBearSeries) _lwSupertrendBearSeries.applyOptions({ visible: showBear });
+    const stLeg = document.getElementById('nc-legend-st-box');
+    if (stLeg) stLeg.style.display = show ? 'inline' : 'none';
+  }
 
   // ATR Sub-Chart
   let _lwAtrChart = null;
@@ -8822,6 +8836,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     BEARISH_KICKER:   { name: 'Bearish Kicker',   short: 'Bear Kicker', category: 'double', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '💥' },
     TWEEZER_BOTTOM:   { name: 'Tweezer Bottom',   short: 'Tweezer Bot', category: 'double', bias: 'BULLISH', color: '#2dd4bf', shape: 'arrowUp',   position: 'belowBar', icon: '🔧' },
     TWEEZER_TOP:      { name: 'Tweezer Top',      short: 'Tweezer Top', category: 'double', bias: 'BEARISH', color: '#fb923c', shape: 'arrowDown', position: 'aboveBar', icon: '🔧' },
+    DOUBLE_LEG_BULL:  { name: 'Double Leg Bull',  short: 'Dbl Leg Bull',category: 'double', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🦵' },
+    DOUBLE_LEG_BEAR:  { name: 'Double Leg Bear',  short: 'Dbl Leg Bear',category: 'double', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '🦵' },
     MORNING_STAR:     { name: 'Morning Star',     short: 'Morning Star',category: 'triple', bias: 'BULLISH', color: '#10b981', shape: 'arrowUp',   position: 'belowBar', icon: '🌅' },
     EVENING_STAR:     { name: 'Evening Star',     short: 'Evening Star',category: 'triple', bias: 'BEARISH', color: '#ef4444', shape: 'arrowDown', position: 'aboveBar', icon: '🌆' },
   };
@@ -8995,6 +9011,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             ) {
               pushMatch(i, c, 'TWEEZER_TOP');
             }
+          }
+
+          // Double Leg Bull / Bear:
+          // - Bull: 2 consecutive candles with approx same LOW (±5 pts); highs may differ.
+          // - Bear: 2 consecutive candles with approx same HIGH (±5 pts); lows may differ.
+          const dblLegTol = 5.0;
+          const dblLowDiff = Math.abs(m.low - prev.low);
+          const dblHighDiff = Math.abs(m.high - prev.high);
+          const sameLow5 = dblLowDiff <= dblLegTol;
+          const sameHigh5 = dblHighDiff <= dblLegTol;
+          if (sameLow5 && (!sameHigh5 || dblLowDiff < dblHighDiff)) {
+            pushMatch(i, c, 'DOUBLE_LEG_BULL');
+          } else if (sameHigh5 && (!sameLow5 || dblHighDiff < dblLowDiff)) {
+            pushMatch(i, c, 'DOUBLE_LEG_BEAR');
           }
 
           const substantialPrev = prev.bodyRatio >= 0.45 && (avgSpread <= 0 || prev.spread >= avgSpread * 0.60);
@@ -9909,41 +9939,68 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     });
   }
 
-  // --- Supertrend / ST Point (Period 10, Multiplier 3) ---
+  // --- Advanced Supertrend / ST Point (Period 10, Multiplier 3) ---
+  // Inserts whitespace breaks ({ time }) on the inactive side so the downtrend
+  // line stops immediately on an uptrend flip and vice versa (no diagonal bridges).
+  // Also tracks flip markers, trend duration, distance from line, and trend strength.
   function calculateSupertrend(candles, period = 10, multiplier = 3) {
-    if (!candles || candles.length < period) return { bull: [], bear: [] };
-    let tr = [];
-    tr.push(candles[0].high - candles[0].low);
-    for (let i = 1; i < candles.length; i++) {
+    if (!candles || candles.length < period) {
+      return {
+        bull: [],
+        bear: [],
+        bullMarkers: [],
+        bearMarkers: [],
+        signals: [],
+        lastDir: null,
+        lastValue: null,
+        barsInTrend: 0,
+        distancePts: 0,
+        distancePct: 0,
+        lastFlipTime: null,
+      };
+    }
+
+    const len = candles.length;
+    const tr = new Array(len);
+    tr[0] = candles[0].high - candles[0].low;
+    for (let i = 1; i < len; i++) {
       const h = candles[i].high;
       const l = candles[i].low;
       const prevClose = candles[i - 1].close;
-      tr.push(Math.max(h - l, Math.abs(h - prevClose), Math.abs(l - prevClose)));
+      tr[i] = Math.max(h - l, Math.abs(h - prevClose), Math.abs(l - prevClose));
     }
 
-    let atr = new Array(candles.length);
+    const atr = new Array(len);
     let sum = 0;
     for (let i = 0; i < period; i++) sum += tr[i];
     atr[period - 1] = sum / period;
-    for (let i = period; i < candles.length; i++) {
+    for (let i = period; i < len; i++) {
       atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
     }
 
-    let upperBand = new Array(candles.length);
-    let lowerBand = new Array(candles.length);
+    const upperBand = new Array(len);
+    const lowerBand = new Array(len);
     let isUpTrend = true;
-    let bull = [];
-    let bear = [];
+    let barsInTrend = 0;
+    let lastFlipTime = null;
+    const bull = [];
+    const bear = [];
+    const bullMarkers = [];
+    const bearMarkers = [];
+    const signals = [];
 
-    for (let i = period - 1; i < candles.length; i++) {
+    for (let i = period - 1; i < len; i++) {
       const hl2 = (candles[i].high + candles[i].low) / 2;
       const basicUpper = hl2 + multiplier * atr[i];
       const basicLower = hl2 - multiplier * atr[i];
+      const prevUpTrend = isUpTrend;
+      let flipped = false;
 
       if (i === period - 1) {
         upperBand[i] = basicUpper;
         lowerBand[i] = basicLower;
         isUpTrend = candles[i].close >= lowerBand[i];
+        barsInTrend = 1;
       } else {
         if (basicUpper < upperBand[i - 1] || candles[i - 1].close > upperBand[i - 1]) {
           upperBand[i] = basicUpper;
@@ -9960,22 +10017,82 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (isUpTrend) {
           if (candles[i].close < lowerBand[i]) {
             isUpTrend = false;
+            flipped = true;
           }
         } else {
           if (candles[i].close > upperBand[i]) {
             isUpTrend = true;
+            flipped = true;
           }
+        }
+
+        if (flipped) {
+          barsInTrend = 1;
+          lastFlipTime = candles[i].time;
+        } else {
+          barsInTrend += 1;
         }
       }
 
       const t = candles[i].time;
+      const bullVal = Math.round(lowerBand[i] * 100) / 100;
+      const bearVal = Math.round(upperBand[i] * 100) / 100;
+
       if (isUpTrend) {
-        bull.push({ time: t, value: Math.round(lowerBand[i] * 100) / 100 });
+        // Active uptrend: plot green support line, STOP red downtrend line via whitespace break
+        bull.push({ time: t, value: bullVal });
+        bear.push({ time: t });
+        if (flipped && !prevUpTrend) {
+          const sig = { time: t, dir: 'BULL', price: candles[i].close, stop: bullVal, atr: Math.round(atr[i] * 100) / 100 };
+          signals.push(sig);
+          bullMarkers.push({
+            time: t,
+            position: 'belowBar',
+            color: '#10b981',
+            shape: 'arrowUp',
+            text: `ST▲ ${bullVal.toFixed(0)}`,
+          });
+        }
       } else {
-        bear.push({ time: t, value: Math.round(upperBand[i] * 100) / 100 });
+        // Active downtrend: plot red resistance line, STOP green uptrend line via whitespace break
+        bear.push({ time: t, value: bearVal });
+        bull.push({ time: t });
+        if (flipped && prevUpTrend) {
+          const sig = { time: t, dir: 'BEAR', price: candles[i].close, stop: bearVal, atr: Math.round(atr[i] * 100) / 100 };
+          signals.push(sig);
+          bearMarkers.push({
+            time: t,
+            position: 'aboveBar',
+            color: '#ef4444',
+            shape: 'arrowDown',
+            text: `ST▼ ${bearVal.toFixed(0)}`,
+          });
+        }
       }
     }
-    return { bull, bear };
+
+    const lastIdx = len - 1;
+    const lastClose = candles[lastIdx].close;
+    const lastDir = isUpTrend ? 'BULL' : 'BEAR';
+    const lastValue = isUpTrend
+      ? Math.round(lowerBand[lastIdx] * 100) / 100
+      : Math.round(upperBand[lastIdx] * 100) / 100;
+    const distancePts = Math.round((lastClose - lastValue) * 100) / 100;
+    const distancePct = lastValue > 0 ? Math.round(((lastClose - lastValue) / lastValue) * 10000) / 100 : 0;
+
+    return {
+      bull,
+      bear,
+      bullMarkers,
+      bearMarkers,
+      signals,
+      lastDir,
+      lastValue,
+      barsInTrend,
+      distancePts,
+      distancePct,
+      lastFlipTime,
+    };
   }
 
   // --- ATR (Average True Range: Period 14) ---
@@ -10747,10 +10864,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     if (ind === 'supertrend' || ind === 'st') {
-      if (_lwSupertrendBullSeries) _lwSupertrendBullSeries.applyOptions({ visible: show });
-      if (_lwSupertrendBearSeries) _lwSupertrendBearSeries.applyOptions({ visible: show });
-      const stLeg = document.getElementById('nc-legend-st-box');
-      if (stLeg) stLeg.style.display = show ? 'inline' : 'none';
+      applySupertrendVisibility(show);
     }
 
     if (ind === 'atr') {
@@ -15339,18 +15453,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         priceLineVisible: false,
       });
 
-      // Supertrend (ST Point)
+      // Supertrend (ST Point Pro — non-connecting bands with flip markers)
       const isStVisible = document.getElementById('nc-toggle-supertrend') ? document.getElementById('nc-toggle-supertrend').checked : false;
       _lwSupertrendBullSeries = _lwChart.addLineSeries({
         color: '#10b981',
         lineWidth: 2,
         title: 'ST Bull',
+        priceLineVisible: false,
+        lastValueVisible: true,
         visible: isStVisible,
       });
       _lwSupertrendBearSeries = _lwChart.addLineSeries({
         color: '#ef4444',
         lineWidth: 2,
         title: 'ST Bear',
+        priceLineVisible: false,
+        lastValueVisible: true,
         visible: isStVisible,
       });
 
@@ -15580,20 +15698,32 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_reactionZoneEnabled) fetchServerReactionZones();
     if (_liquidityRadarEnabled) fetchServerLiquidityRadar();
 
-    // 3. Supertrend (ST Point)
+    // 3. Advanced Supertrend (ST Point Pro — show ONLY the confirmed trend line)
     const stData = calculateSupertrend(standardCandles, 10, 3);
-    if (_lwSupertrendBullSeries) _lwSupertrendBullSeries.setData(stData.bull);
-    if (_lwSupertrendBearSeries) _lwSupertrendBearSeries.setData(stData.bear);
-    if (stData.bull.length > 0 || stData.bear.length > 0) {
-      const lastBull = stData.bull.length > 0 ? stData.bull[stData.bull.length - 1] : null;
-      const lastBear = stData.bear.length > 0 ? stData.bear[stData.bear.length - 1] : null;
+    _stCurrentDir = stData.lastDir || null;
+    if (_lwSupertrendBullSeries) {
+      _lwSupertrendBullSeries.setData(stData.lastDir === 'BULL' ? stData.bull : []);
+      if (typeof _lwSupertrendBullSeries.setMarkers === 'function') {
+        _lwSupertrendBullSeries.setMarkers(stData.lastDir === 'BULL' ? (stData.bullMarkers || []) : []);
+      }
+    }
+    if (_lwSupertrendBearSeries) {
+      _lwSupertrendBearSeries.setData(stData.lastDir === 'BEAR' ? stData.bear : []);
+      if (typeof _lwSupertrendBearSeries.setMarkers === 'function') {
+        _lwSupertrendBearSeries.setMarkers(stData.lastDir === 'BEAR' ? (stData.bearMarkers || []) : []);
+      }
+    }
+    applySupertrendVisibility();
+    if (stData.lastDir && stData.lastValue !== null) {
       const stEl = document.getElementById('nc-st-legend');
       if (stEl) {
-        if (lastBull && (!lastBear || lastBull.time >= lastBear.time)) {
-          stEl.innerText = `▲ ${lastBull.value.toFixed(1)} Bull`;
+        const flipTag = stData.barsInTrend === 1 ? ' FLIP!' : ` · ${stData.barsInTrend}b`;
+        const distSign = stData.distancePts >= 0 ? '+' : '';
+        if (stData.lastDir === 'BULL') {
+          stEl.innerText = `▲ ${stData.lastValue.toFixed(1)} Bull${flipTag} (${distSign}${stData.distancePts.toFixed(1)})`;
           stEl.style.color = '#10b981';
-        } else if (lastBear) {
-          stEl.innerText = `▼ ${lastBear.value.toFixed(1)} Bear`;
+        } else {
+          stEl.innerText = `▼ ${stData.lastValue.toFixed(1)} Bear${flipTag} (${distSign}${stData.distancePts.toFixed(1)})`;
           stEl.style.color = '#ef4444';
         }
       }
@@ -20841,12 +20971,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
           if (typeof calculateSupertrend === 'function') {
             const st = calculateSupertrend(candles, 10, 3);
-            const lastBull = st.bull.length > 0 ? st.bull[st.bull.length - 1] : null;
-            const lastBear = st.bear.length > 0 ? st.bear[st.bear.length - 1] : null;
-            if (lastBull && lastBull.time === last.time) {
-              setIndDelta('top-vix-supertrend', lastBull.value, 'SuperTrend (BULL)');
-            } else if (lastBear && lastBear.time === last.time) {
-              setIndDelta('top-vix-supertrend', lastBear.value, 'SuperTrend (BEAR)');
+            if (st.lastDir === 'BULL' && st.lastValue !== null) {
+              setIndDelta('top-vix-supertrend', st.lastValue, `SuperTrend (BULL · ${st.barsInTrend}b)`);
+            } else if (st.lastDir === 'BEAR' && st.lastValue !== null) {
+              setIndDelta('top-vix-supertrend', st.lastValue, `SuperTrend (BEAR · ${st.barsInTrend}b)`);
             }
           }
           if (typeof calculateEMA === 'function') {
