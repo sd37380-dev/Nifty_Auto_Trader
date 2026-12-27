@@ -1122,7 +1122,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   html[data-theme="light"] #chart-drawing-panel,
   html[data-theme="light"] #indicators-dropdown-menu,
   html[data-theme="light"] #chart-contributor-pills-bar,
-  html[data-theme="light"] #chart-goto-date-modal .card {
+  html[data-theme="light"] #chart-goto-date-modal .card,
+  html[data-theme="light"] #ichimoku-settings-modal .card {
     background: #ffffff !important;
     color: #0f172a !important;
     box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1) !important;
@@ -2841,6 +2842,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
                 <span style="font-size: 0.64rem; color: var(--text-secondary);">Volatility Envelope</span>
               </label>
 
+              <!-- Ichimoku Cloud (Ichimoku Kinko Hyo) with Settings Button -->
+              <div class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; gap: 6px;">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1;">
+                  <input type="checkbox" id="nc-toggle-ichimoku" onchange="toggleIndicator('ichimoku')">
+                  <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #10b981 50%, #ef4444 50%);"></span>
+                  <span style="font-size: 0.74rem; font-weight: 700; color: #2dd4bf;">Ichimoku Cloud <span id="nc-ichimoku-menu-params" style="font-weight: 600; color: var(--text-secondary); font-size: 0.66rem;">(9,26,52,26)</span></span>
+                </label>
+                <button type="button" id="btn-ichimoku-settings-menu" onclick="event.preventDefault(); event.stopPropagation(); openIchimokuSettingsModal();" title="Ichimoku Cloud Settings" style="background: rgba(45, 212, 191, 0.14); color: #2dd4bf; border: 1px solid rgba(45, 212, 191, 0.4); border-radius: 4px; padding: 1px 6px; font-size: 0.68rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;">⚙️ Settings</button>
+              </div>
+
               <!-- Volume -->
               <label class="ind-item-label" style="display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-radius: 4px; cursor: pointer;">
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -3730,6 +3741,107 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       ⏳ Fetching Real-Time Candlestick Feed...
     </div>
   </div>
+
+    <!-- Ichimoku Cloud Settings Modal Dialog -->
+    <div id="ichimoku-settings-modal" onclick="onIchimokuModalBackdropClick(event)" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.72); z-index: 10001; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+      <div class="card" style="width: 92%; max-width: 460px; background: #0f172a; border: 1px solid #2dd4bf; box-shadow: 0 12px 36px rgba(45, 212, 191, 0.22); border-radius: 10px; padding: 18px; position: relative;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid rgba(148,163,184,0.18); padding-bottom: 8px;">
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 1.02rem; font-weight: 800; color: #2dd4bf;">⚙️ Ichimoku Cloud Settings</span>
+            <span style="font-size: 0.64rem; color: var(--text-secondary); background: rgba(45, 212, 191, 0.12); border: 1px solid rgba(45, 212, 191, 0.3); padding: 1px 6px; border-radius: 10px;">Kinko Hyo</span>
+          </div>
+          <button type="button" onclick="closeIchimokuSettingsModal()" style="background: transparent; border: none; color: var(--text-secondary); font-size: 1.25rem; cursor: pointer; line-height: 1; padding: 0 4px;" title="Close">&times;</button>
+        </div>
+
+        <!-- Inputs Section -->
+        <div style="font-size: 0.66rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Inputs (Periods)</div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-secondary);">
+            <span>Conversion Line (Tenkan-sen)</span>
+            <input type="number" id="ichi-inp-conversion" value="9" min="1" max="200" step="1" style="background: #1e293b; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.3); border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; font-weight: 700;">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-secondary);">
+            <span>Base Line (Kijun-sen)</span>
+            <input type="number" id="ichi-inp-base" value="26" min="1" max="300" step="1" style="background: #1e293b; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.3); border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; font-weight: 700;">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-secondary);">
+            <span>Leading Span B Length</span>
+            <input type="number" id="ichi-inp-spanb" value="52" min="1" max="500" step="1" style="background: #1e293b; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.3); border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; font-weight: 700;">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-secondary);">
+            <span>Displacement (Lag &amp; Cloud)</span>
+            <input type="number" id="ichi-inp-displacement" value="26" min="1" max="200" step="1" style="background: #1e293b; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.3); border-radius: 5px; padding: 5px 8px; font-size: 0.78rem; font-weight: 700;">
+          </label>
+        </div>
+
+        <!-- Style & Visibility Section -->
+        <div style="font-size: 0.66rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; border-top: 1px solid rgba(148,163,184,0.14); padding-top: 10px;">Lines &amp; Colors</div>
+        <div style="display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem;">
+            <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+              <input type="checkbox" id="ichi-show-tenkan" checked>
+              <span>Conversion Line (Tenkan-sen)</span>
+            </label>
+            <input type="color" id="ichi-col-tenkan" value="#2962ff" style="width: 34px; height: 22px; border: 1px solid rgba(148,163,184,0.35); border-radius: 4px; background: transparent; cursor: pointer;">
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem;">
+            <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+              <input type="checkbox" id="ichi-show-kijun" checked>
+              <span>Base Line (Kijun-sen)</span>
+            </label>
+            <input type="color" id="ichi-col-kijun" value="#ef4444" style="width: 34px; height: 22px; border: 1px solid rgba(148,163,184,0.35); border-radius: 4px; background: transparent; cursor: pointer;">
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem;">
+            <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+              <input type="checkbox" id="ichi-show-chikou" checked>
+              <span>Lagging Span (Chikou Span)</span>
+            </label>
+            <input type="color" id="ichi-col-chikou" value="#22c55e" style="width: 34px; height: 22px; border: 1px solid rgba(148,163,184,0.35); border-radius: 4px; background: transparent; cursor: pointer;">
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem;">
+            <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+              <input type="checkbox" id="ichi-show-spana" checked>
+              <span>Leading Span A (Senkou A)</span>
+            </label>
+            <input type="color" id="ichi-col-spana" value="#10b981" style="width: 34px; height: 22px; border: 1px solid rgba(148,163,184,0.35); border-radius: 4px; background: transparent; cursor: pointer;">
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem;">
+            <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+              <input type="checkbox" id="ichi-show-spanb" checked>
+              <span>Leading Span B (Senkou B)</span>
+            </label>
+            <input type="color" id="ichi-col-spanb" value="#f43f5e" style="width: 34px; height: 22px; border: 1px solid rgba(148,163,184,0.35); border-radius: 4px; background: transparent; cursor: pointer;">
+          </div>
+        </div>
+
+        <!-- Cloud Fill Section -->
+        <div style="font-size: 0.66rem; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; border-top: 1px solid rgba(148,163,184,0.14); padding-top: 10px;">Cloud Fill (Kumo)</div>
+        <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem; margin-bottom: 8px;">
+          <label style="display: flex; align-items: center; gap: 7px; cursor: pointer;">
+            <input type="checkbox" id="ichi-show-cloud" checked>
+            <span>Enable Shaded Cloud Fill</span>
+          </label>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.68rem; color: var(--text-secondary);">Bull <input type="color" id="ichi-col-bull" value="#10b981" style="width: 26px; height: 20px; border: 1px solid rgba(148,163,184,0.35); border-radius: 3px; background: transparent; cursor: pointer;"></label>
+            <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.68rem; color: var(--text-secondary);">Bear <input type="color" id="ichi-col-bear" value="#ef4444" style="width: 26px; height: 20px; border: 1px solid rgba(148,163,184,0.35); border-radius: 3px; background: transparent; cursor: pointer;"></label>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.72rem; color: var(--text-secondary); margin-bottom: 14px;">
+          <span>Cloud Opacity</span>
+          <input type="range" id="ichi-cloud-opacity" min="0" max="60" step="1" value="18" oninput="const el=document.getElementById('ichi-cloud-opacity-val'); if(el) el.innerText=this.value+'%';" style="flex: 1; accent-color: #2dd4bf;">
+          <span id="ichi-cloud-opacity-val" style="min-width: 34px; text-align: right; font-weight: 700; color: var(--text-primary);">18%</span>
+        </div>
+
+        <!-- Actions -->
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid rgba(148,163,184,0.16); padding-top: 12px;">
+          <button type="button" onclick="resetIchimokuDefaults()" class="btn" style="background: rgba(148, 163, 184, 0.14); color: var(--text-secondary); border: 1px solid rgba(148, 163, 184, 0.3); font-size: 0.72rem; font-weight: 700; padding: 5px 10px; border-radius: 5px; cursor: pointer;">Reset Defaults</button>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" onclick="closeIchimokuSettingsModal()" class="btn" style="background: transparent; color: var(--text-secondary); border: 1px solid rgba(148, 163, 184, 0.3); font-size: 0.72rem; font-weight: 700; padding: 5px 12px; border-radius: 5px; cursor: pointer;">Cancel</button>
+            <button type="button" onclick="applyIchimokuSettingsFromModal()" class="btn" style="background: #14b8a6; color: #042f2e; border: none; font-size: 0.74rem; font-weight: 800; padding: 5px 14px; border-radius: 5px; cursor: pointer;">Apply &amp; Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Go to Date & Time Modal Dialog -->
     <div id="chart-goto-date-modal" onclick="onGotoModalBackdropClick(event)" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.75); z-index: 10000; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
@@ -8207,6 +8319,35 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   let _lwBbMidSeries = null;
   let _lwBbLowerSeries = null;
 
+  // Ichimoku Cloud (Ichimoku Kinko Hyo)
+  let _lwIchimokuTenkanSeries = null;
+  let _lwIchimokuKijunSeries = null;
+  let _lwIchimokuChikouSeries = null;
+  let _lwIchimokuSpanASeries = null;
+  let _lwIchimokuSpanBSeries = null;
+  let _cachedIchimokuCloudPoints = [];
+  const ICHIMOKU_DEFAULTS = {
+    conversionPeriod: 9,
+    basePeriod: 26,
+    spanBPeriod: 52,
+    displacement: 26,
+    showTenkan: true,
+    showKijun: true,
+    showChikou: true,
+    showSpanA: true,
+    showSpanB: true,
+    showCloud: true,
+    tenkanColor: '#2962ff',
+    kijunColor: '#ef4444',
+    chikouColor: '#22c55e',
+    spanAColor: '#10b981',
+    spanBColor: '#f43f5e',
+    bullFillColor: '#10b981',
+    bearFillColor: '#ef4444',
+    cloudOpacity: 18,
+  };
+  let _ichimokuConfig = { ...ICHIMOKU_DEFAULTS };
+
   let _lwRsiChart = null;
   let _lwRsiSeries = null;
   let _cachedRsiMap = new Map();
@@ -8466,6 +8607,283 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       lower.push({ time: data[i].time, value: Math.round((mean - mult * stdDev) * 100) / 100 });
     }
     return { upper, middle, lower };
+  }
+
+  function _ichiHexToRgba(hex, alpha) {
+    const clean = String(hex || '#10b981').replace('#', '');
+    if (clean.length !== 6) return `rgba(16, 185, 129, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function _ichiStepSeconds(data) {
+    if (!Array.isArray(data) || data.length < 2) return 300;
+    const deltas = [];
+    for (let i = Math.max(1, data.length - 20); i < data.length; i++) {
+      const t0 = getUnixSec(data[i - 1].time);
+      const t1 = getUnixSec(data[i].time);
+      if (t0 && t1 && t1 > t0) deltas.push(t1 - t0);
+    }
+    if (!deltas.length) return 300;
+    deltas.sort((a, b) => a - b);
+    return deltas[Math.floor(deltas.length / 2)] || 300;
+  }
+
+  function _ichiDonchianMid(data, endIdx, period) {
+    if (endIdx < period - 1) return null;
+    let hi = -Infinity, lo = Infinity;
+    for (let j = endIdx - period + 1; j <= endIdx; j++) {
+      const c = data[j];
+      if (!c) continue;
+      if (c.high > hi) hi = c.high;
+      if (c.low < lo) lo = c.low;
+    }
+    if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null;
+    return Math.round(((hi + lo) / 2) * 100) / 100;
+  }
+
+  function calculateIchimoku(data, cfg = _ichimokuConfig) {
+    if (!Array.isArray(data) || data.length === 0) {
+      return { tenkan: [], kijun: [], chikou: [], spanA: [], spanB: [], cloudPoints: [] };
+    }
+    const convP = Math.max(1, parseInt(cfg.conversionPeriod, 10) || 9);
+    const baseP = Math.max(1, parseInt(cfg.basePeriod, 10) || 26);
+    const spanBP = Math.max(1, parseInt(cfg.spanBPeriod, 10) || 52);
+    const disp = Math.max(1, parseInt(cfg.displacement, 10) || 26);
+    const shift = Math.max(0, disp - 1);
+
+    const n = data.length;
+    const isNumericTime = typeof data[0].time === 'number';
+    const stepSec = _ichiStepSeconds(data);
+    const lastSec = getUnixSec(data[n - 1].time) || 0;
+
+    function timeAtIndex(idx) {
+      if (idx >= 0 && idx < n) return data[idx].time;
+      if (idx >= n) {
+        if (isNumericTime) return Math.round(lastSec + (idx - (n - 1)) * stepSec);
+        const d = new Date((lastSec + (idx - (n - 1)) * stepSec) * 1000);
+        return d.toISOString().slice(0, 10);
+      }
+      return null;
+    }
+
+    const tenkan = [];
+    const kijun = [];
+    const chikou = [];
+    const spanAMap = new Map();
+    const spanBMap = new Map();
+    const spanA = [];
+    const spanB = [];
+
+    for (let i = 0; i < n; i++) {
+      const tVal = _ichiDonchianMid(data, i, convP);
+      const kVal = _ichiDonchianMid(data, i, baseP);
+      const sbVal = _ichiDonchianMid(data, i, spanBP);
+
+      if (tVal !== null) tenkan.push({ time: data[i].time, value: tVal });
+      if (kVal !== null) kijun.push({ time: data[i].time, value: kVal });
+
+      // Lagging Span (Chikou) shifted backward by (displacement - 1)
+      const backIdx = i - shift;
+      if (backIdx >= 0) {
+        chikou.push({ time: data[backIdx].time, value: Math.round(data[i].close * 100) / 100 });
+      }
+
+      // Leading Spans shifted forward by (displacement - 1)
+      const fwdIdx = i + shift;
+      const fwdTime = timeAtIndex(fwdIdx);
+      if (fwdTime !== null) {
+        const key = String(fwdTime);
+        if (tVal !== null && kVal !== null) {
+          const saVal = Math.round(((tVal + kVal) / 2) * 100) / 100;
+          spanA.push({ time: fwdTime, value: saVal });
+          spanAMap.set(key, saVal);
+        }
+        if (sbVal !== null) {
+          spanB.push({ time: fwdTime, value: sbVal });
+          spanBMap.set(key, sbVal);
+        }
+      }
+    }
+
+    // Build cloudPoints sorted by time where both Span A and Span B exist
+    const cloudPoints = [];
+    const seen = new Set();
+    for (let i = 0; i < spanA.length; i++) {
+      const p = spanA[i];
+      const key = String(p.time);
+      if (seen.has(key)) continue;
+      if (spanBMap.has(key)) {
+        seen.add(key);
+        cloudPoints.push({
+          time: p.time,
+          spanA: p.value,
+          spanB: spanBMap.get(key),
+          isFuture: getUnixSec(p.time) > lastSec
+        });
+      }
+    }
+
+    return { tenkan, kijun, chikou, spanA, spanB, cloudPoints };
+  }
+
+  function saveIchimokuPreferences() {
+    try {
+      sessionStorage.setItem('nt_tab_ichimoku_prefs', JSON.stringify(_ichimokuConfig));
+      localStorage.setItem('nifty_trader_ichimoku_prefs', JSON.stringify(_ichimokuConfig));
+    } catch (e) {}
+  }
+
+  function loadIchimokuPreferences() {
+    try {
+      const raw = sessionStorage.getItem('nt_tab_ichimoku_prefs') || localStorage.getItem('nifty_trader_ichimoku_prefs');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          _ichimokuConfig = { ...ICHIMOKU_DEFAULTS, ...parsed };
+        }
+      }
+    } catch (e) {}
+    syncIchimokuMenuLabel();
+  }
+
+  function syncIchimokuMenuLabel() {
+    const lbl = document.getElementById('nc-ichimoku-menu-params');
+    if (lbl) {
+      lbl.innerText = `(${_ichimokuConfig.conversionPeriod},${_ichimokuConfig.basePeriod},${_ichimokuConfig.spanBPeriod},${_ichimokuConfig.displacement})`;
+    }
+  }
+
+  function isIchimokuEnabled() {
+    const chk = document.getElementById('nc-toggle-ichimoku');
+    return !!(chk && chk.checked);
+  }
+
+  function applyIchimokuSeriesOptions() {
+    const on = isIchimokuEnabled();
+    if (_lwIchimokuTenkanSeries) _lwIchimokuTenkanSeries.applyOptions({ color: _ichimokuConfig.tenkanColor, visible: on && !!_ichimokuConfig.showTenkan });
+    if (_lwIchimokuKijunSeries) _lwIchimokuKijunSeries.applyOptions({ color: _ichimokuConfig.kijunColor, visible: on && !!_ichimokuConfig.showKijun });
+    if (_lwIchimokuChikouSeries) _lwIchimokuChikouSeries.applyOptions({ color: _ichimokuConfig.chikouColor, visible: on && !!_ichimokuConfig.showChikou });
+    if (_lwIchimokuSpanASeries) _lwIchimokuSpanASeries.applyOptions({ color: _ichimokuConfig.spanAColor, visible: on && !!_ichimokuConfig.showSpanA });
+    if (_lwIchimokuSpanBSeries) _lwIchimokuSpanBSeries.applyOptions({ color: _ichimokuConfig.spanBColor, visible: on && !!_ichimokuConfig.showSpanB });
+  }
+
+  function refreshIchimokuData() {
+    if (!Array.isArray(_cachedCandles) || _cachedCandles.length === 0) {
+      _cachedIchimokuCloudPoints = [];
+      return;
+    }
+    const std = _cachedCandles.map(c => ({
+      time: c.time,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close
+    }));
+    const ichi = calculateIchimoku(std, _ichimokuConfig);
+    _cachedIchimokuCloudPoints = ichi.cloudPoints || [];
+    if (_lwIchimokuTenkanSeries) _lwIchimokuTenkanSeries.setData(ichi.tenkan);
+    if (_lwIchimokuKijunSeries) _lwIchimokuKijunSeries.setData(ichi.kijun);
+    if (_lwIchimokuChikouSeries) _lwIchimokuChikouSeries.setData(ichi.chikou);
+    if (_lwIchimokuSpanASeries) _lwIchimokuSpanASeries.setData(ichi.spanA);
+    if (_lwIchimokuSpanBSeries) _lwIchimokuSpanBSeries.setData(ichi.spanB);
+    applyIchimokuSeriesOptions();
+    if (typeof renderCustomZones === 'function') renderCustomZones();
+  }
+
+  function openIchimokuSettingsModal() {
+    const modal = document.getElementById('ichimoku-settings-modal');
+    if (!modal) return;
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    setVal('ichi-inp-conversion', _ichimokuConfig.conversionPeriod);
+    setVal('ichi-inp-base', _ichimokuConfig.basePeriod);
+    setVal('ichi-inp-spanb', _ichimokuConfig.spanBPeriod);
+    setVal('ichi-inp-displacement', _ichimokuConfig.displacement);
+    setChk('ichi-show-tenkan', _ichimokuConfig.showTenkan);
+    setChk('ichi-show-kijun', _ichimokuConfig.showKijun);
+    setChk('ichi-show-chikou', _ichimokuConfig.showChikou);
+    setChk('ichi-show-spana', _ichimokuConfig.showSpanA);
+    setChk('ichi-show-spanb', _ichimokuConfig.showSpanB);
+    setChk('ichi-show-cloud', _ichimokuConfig.showCloud);
+    setVal('ichi-col-tenkan', _ichimokuConfig.tenkanColor);
+    setVal('ichi-col-kijun', _ichimokuConfig.kijunColor);
+    setVal('ichi-col-chikou', _ichimokuConfig.chikouColor);
+    setVal('ichi-col-spana', _ichimokuConfig.spanAColor);
+    setVal('ichi-col-spanb', _ichimokuConfig.spanBColor);
+    setVal('ichi-col-bull', _ichimokuConfig.bullFillColor);
+    setVal('ichi-col-bear', _ichimokuConfig.bearFillColor);
+    setVal('ichi-cloud-opacity', _ichimokuConfig.cloudOpacity);
+    const opLbl = document.getElementById('ichi-cloud-opacity-val');
+    if (opLbl) opLbl.innerText = `${_ichimokuConfig.cloudOpacity}%`;
+    modal.style.display = 'flex';
+  }
+
+  function closeIchimokuSettingsModal() {
+    const modal = document.getElementById('ichimoku-settings-modal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  function onIchimokuModalBackdropClick(e) {
+    if (e && e.target && e.target.id === 'ichimoku-settings-modal') {
+      closeIchimokuSettingsModal();
+    }
+  }
+
+  function resetIchimokuDefaults() {
+    _ichimokuConfig = { ...ICHIMOKU_DEFAULTS };
+    openIchimokuSettingsModal();
+  }
+
+  function applyIchimokuSettingsFromModal() {
+    const num = (id, fallback, minV, maxV) => {
+      const el = document.getElementById(id);
+      const v = el ? parseInt(el.value, 10) : fallback;
+      if (!Number.isFinite(v)) return fallback;
+      return Math.min(maxV, Math.max(minV, v));
+    };
+    const chk = (id, fallback) => {
+      const el = document.getElementById(id);
+      return el ? !!el.checked : fallback;
+    };
+    const col = (id, fallback) => {
+      const el = document.getElementById(id);
+      return el && el.value ? el.value : fallback;
+    };
+    _ichimokuConfig = {
+      conversionPeriod: num('ichi-inp-conversion', 9, 1, 200),
+      basePeriod: num('ichi-inp-base', 26, 1, 300),
+      spanBPeriod: num('ichi-inp-spanb', 52, 1, 500),
+      displacement: num('ichi-inp-displacement', 26, 1, 200),
+      showTenkan: chk('ichi-show-tenkan', true),
+      showKijun: chk('ichi-show-kijun', true),
+      showChikou: chk('ichi-show-chikou', true),
+      showSpanA: chk('ichi-show-spana', true),
+      showSpanB: chk('ichi-show-spanb', true),
+      showCloud: chk('ichi-show-cloud', true),
+      tenkanColor: col('ichi-col-tenkan', '#2962ff'),
+      kijunColor: col('ichi-col-kijun', '#ef4444'),
+      chikouColor: col('ichi-col-chikou', '#22c55e'),
+      spanAColor: col('ichi-col-spana', '#10b981'),
+      spanBColor: col('ichi-col-spanb', '#f43f5e'),
+      bullFillColor: col('ichi-col-bull', '#10b981'),
+      bearFillColor: col('ichi-col-bear', '#ef4444'),
+      cloudOpacity: num('ichi-cloud-opacity', 18, 0, 60),
+    };
+    saveIchimokuPreferences();
+    syncIchimokuMenuLabel();
+    // Auto-enable Ichimoku if user applies settings while it was off
+    const toggle = document.getElementById('nc-toggle-ichimoku');
+    if (toggle && !toggle.checked) {
+      toggle.checked = true;
+    }
+    refreshIchimokuData();
+    updateActiveIndicatorCount();
+    saveIndicatorPreferences();
+    autoSaveChartWorkspace();
+    closeIchimokuSettingsModal();
   }
 
   function calculateRSI(data, period = 14) {
@@ -10486,8 +10904,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (caret) caret.innerText = isHidden ? '▲' : '▼';
   }
 
-  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr', 'reactionzone'];
-  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'reactionzone', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
+  const INDICATOR_PILL_IDS = ['vol', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'ichimoku', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr', 'reactionzone'];
+  const ALL_INDICATOR_IDS = ['vol', 'volsignals', 'candleid', 'reactionzone', 'ema9', 'ema20', 'ema50', 'ema200', 'emacustom', 'sma200', 'vwap', 'bb', 'ichimoku', 'rsi', 'pivot', 'cpr', 'nextcpr', 'dow', 'dowpredict', 'trendline', 'oiscale', 'supertrend', 'atr'];
   const QUICK_EMA_META = {
     ema9: { color: '#facc15', bg: 'rgba(250, 204, 21, 0.16)' },
     ema20: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
@@ -10583,6 +11001,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         else if (id === 'sma200') label = 'SMA200';
         else if (id === 'vwap') label = 'VWAP';
         else if (id === 'bb') label = 'BB';
+        else if (id === 'ichimoku') label = `Ichimoku (${_ichimokuConfig.conversionPeriod},${_ichimokuConfig.basePeriod},${_ichimokuConfig.spanBPeriod})`;
         else if (id === 'rsi') label = 'RSI';
         activePills.push({ id: id, label: label });
       }
@@ -10608,6 +11027,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'vwap') col = '#06b6d4';
           else if (item.id === 'atr') col = '#f43f5e';
           else if (item.id === 'bb') col = '#60a5fa';
+          else if (item.id === 'ichimoku') col = '#2dd4bf';
           else if (item.id === 'rsi') col = '#a855f7';
           else if (item.id === 'nextcpr') col = '#f59e0b';
           else if (item.id === 'dow') col = '#e879f9';
@@ -10616,8 +11036,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           else if (item.id === 'oiscale') col = '#fb923c';
           else if (item.id === 'reactionzone') col = '#f472b6';
           else if (item.id === 'supertrend' || item.id === 'vol') col = '#10b981';
+          const settingsBtn = item.id === 'ichimoku'
+            ? ` <span onclick="event.stopPropagation(); openIchimokuSettingsModal();" style="cursor: pointer; opacity: 0.9; margin-left: 2px;" title="Ichimoku Settings">⚙️</span>`
+            : '';
           return `<span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(30, 41, 59, 0.85); border: 1px solid ${col}; color: ${col}; font-size: 0.64rem; font-weight: 700; padding: 1px 7px; border-radius: 4px;">` +
                  item.label +
+                 settingsBtn +
                  ` <span onclick="event.stopPropagation(); uncheckIndicator('${item.id}');" style="cursor: pointer; opacity: 0.75; font-weight: 900; margin-left: 3px;" title="Turn off ${item.label}">×</span>` +
                  `</span>`;
         }).join('');
@@ -10776,6 +11200,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     loadCprPreferences();
     loadDowPreferences();
     loadTrendlinePreferences();
+    loadIchimokuPreferences();
     turnOffAllChartSwitches();
   }
 
@@ -11123,6 +11548,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (_lwBbUpperSeries) _lwBbUpperSeries.applyOptions({ visible: show });
       if (_lwBbMidSeries) _lwBbMidSeries.applyOptions({ visible: show });
       if (_lwBbLowerSeries) _lwBbLowerSeries.applyOptions({ visible: show });
+    }
+
+    if (ind === 'ichimoku') {
+      if (show) {
+        refreshIchimokuData();
+      } else {
+        applyIchimokuSeriesOptions();
+        renderCustomZones();
+      }
     }
 
     if (ind === 'pivot') {
@@ -15027,6 +15461,90 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    // Render Ichimoku Cloud (Kumo) Shaded Polygons on Canvas
+    if (isIchimokuEnabled() && _ichimokuConfig.showCloud && Array.isArray(_cachedIchimokuCloudPoints) && _cachedIchimokuCloudPoints.length > 1 && _lwCandleSeries && _lwChart) {
+      const alpha = Math.max(0, Math.min(0.6, (Number(_ichimokuConfig.cloudOpacity) || 0) / 100));
+      if (alpha > 0) {
+        const bullFill = _ichiHexToRgba(_ichimokuConfig.bullFillColor, alpha);
+        const bearFill = _ichiHexToRgba(_ichimokuConfig.bearFillColor, alpha);
+        const ts = _lwChart.timeScale();
+        let lastKnownX = null;
+        let lastKnownIdx = -1;
+        let avgBarPx = 8;
+        if (_cachedCandles && _cachedCandles.length >= 2) {
+          const xLast = ts.timeToCoordinate(_cachedCandles[_cachedCandles.length - 1].time);
+          const xPrev = ts.timeToCoordinate(_cachedCandles[Math.max(0, _cachedCandles.length - 2)].time);
+          if (xLast !== null && xPrev !== null && !isNaN(xLast) && !isNaN(xPrev) && xLast > xPrev) {
+            avgBarPx = xLast - xPrev;
+            lastKnownX = xLast;
+            lastKnownIdx = _cachedCandles.length - 1;
+          }
+        }
+        const stepSec = _ichiStepSeconds(_cachedCandles);
+        const lastSec = (_cachedCandles && _cachedCandles.length) ? (getUnixSec(_cachedCandles[_cachedCandles.length - 1].time) || 0) : 0;
+
+        const pts = [];
+        for (let i = 0; i < _cachedIchimokuCloudPoints.length; i++) {
+          const cp = _cachedIchimokuCloudPoints[i];
+          let x = ts.timeToCoordinate(cp.time);
+          if ((x === null || isNaN(x)) && cp.isFuture && lastKnownX !== null && stepSec > 0) {
+            const diffBars = (getUnixSec(cp.time) - lastSec) / stepSec;
+            x = lastKnownX + diffBars * avgBarPx;
+          }
+          const yA = _lwCandleSeries.priceToCoordinate(cp.spanA);
+          const yB = _lwCandleSeries.priceToCoordinate(cp.spanB);
+          if (x === null || isNaN(x) || yA === null || yB === null) continue;
+          pts.push({ x, yA, yB, bull: cp.spanA >= cp.spanB });
+        }
+
+        if (pts.length >= 2) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(0, 0, chartWidth, rect.height);
+          ctx.clip();
+          for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[i];
+            const p1 = pts[i + 1];
+            if (p0.x > chartWidth + 20 || p1.x < -20) continue;
+            if (p0.bull === p1.bull) {
+              ctx.fillStyle = p0.bull ? bullFill : bearFill;
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.yA);
+              ctx.lineTo(p1.x, p1.yA);
+              ctx.lineTo(p1.x, p1.yB);
+              ctx.lineTo(p0.x, p0.yB);
+              ctx.closePath();
+              ctx.fill();
+            } else {
+              // Handle crossover cleanly with linear intersection
+              const d0 = p0.yB - p0.yA;
+              const d1 = p1.yB - p1.yA;
+              const denom = d0 - d1;
+              const t = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, d0 / denom)) : 0.5;
+              const ix = p0.x + (p1.x - p0.x) * t;
+              const iy = p0.yA + (p1.yA - p0.yA) * t;
+              ctx.fillStyle = p0.bull ? bullFill : bearFill;
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.yA);
+              ctx.lineTo(ix, iy);
+              ctx.lineTo(p0.x, p0.yB);
+              ctx.closePath();
+              ctx.fill();
+
+              ctx.fillStyle = p1.bull ? bullFill : bearFill;
+              ctx.beginPath();
+              ctx.moveTo(ix, iy);
+              ctx.lineTo(p1.x, p1.yA);
+              ctx.lineTo(p1.x, p1.yB);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+      }
+    }
+
     // Render Multi-Timeframe CPR Shaded Band [BC .. TC] on Canvas
     const isLightTheme = getDashboardTheme() === 'light';
     if (_cprEnabled && _cprShowBand && _cachedCprData && _cachedCprData.current && _lwCandleSeries) {
@@ -16001,6 +16519,48 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         visible: false,
       });
 
+      // Ichimoku Cloud (Ichimoku Kinko Hyo)
+      _lwIchimokuTenkanSeries = _lwChart.addLineSeries({
+        color: _ichimokuConfig.tenkanColor,
+        lineWidth: 1.5,
+        title: 'Tenkan',
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: false,
+      });
+      _lwIchimokuKijunSeries = _lwChart.addLineSeries({
+        color: _ichimokuConfig.kijunColor,
+        lineWidth: 1.5,
+        title: 'Kijun',
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: false,
+      });
+      _lwIchimokuChikouSeries = _lwChart.addLineSeries({
+        color: _ichimokuConfig.chikouColor,
+        lineWidth: 1.5,
+        title: 'Chikou',
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: false,
+      });
+      _lwIchimokuSpanASeries = _lwChart.addLineSeries({
+        color: _ichimokuConfig.spanAColor,
+        lineWidth: 1,
+        title: 'Span A',
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: false,
+      });
+      _lwIchimokuSpanBSeries = _lwChart.addLineSeries({
+        color: _ichimokuConfig.spanBColor,
+        lineWidth: 1,
+        title: 'Span B',
+        priceLineVisible: false,
+        lastValueVisible: false,
+        visible: false,
+      });
+
       // Standard Pivot Points
       const isPivotVisible = document.getElementById('nc-toggle-pivot') ? document.getElementById('nc-toggle-pivot').checked : false;
       _lwPivotPpSeries = _lwChart.addLineSeries({
@@ -16410,6 +16970,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     if (_lwBbUpperSeries) _lwBbUpperSeries.setData(bb.upper);
     if (_lwBbMidSeries) _lwBbMidSeries.setData(bb.middle);
     if (_lwBbLowerSeries) _lwBbLowerSeries.setData(bb.lower);
+    if (typeof refreshIchimokuData === 'function') refreshIchimokuData();
     if (typeof window.renderFibRetracementOverlay === 'function') window.renderFibRetracementOverlay();
 
     if (_lwRsiSeries) {
@@ -18673,6 +19234,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       quadSymbols: Array.isArray(_quadSymbols) ? [..._quadSymbols] : ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'],
       quadIntervals: Array.isArray(_quadIntervals) ? [..._quadIntervals] : ['5m', '5m', '5m', '5m'],
       indicators,
+      ichimokuPrefs: { ..._ichimokuConfig },
       cprPrefs: {
         periodMode: _cprPeriodMode,
         showBand: _cprShowBand,
@@ -19061,6 +19623,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (typeof ind.oiScale === 'boolean') toggleOiScaleBar(ind.oiScale);
         if (typeof ind.reactionZone === 'boolean') toggleReactionZone(ind.reactionZone);
         saveIndicatorPreferences();
+      }
+
+      // 2. Ichimoku Preferences
+      if (layout.ichimokuPrefs && typeof layout.ichimokuPrefs === 'object') {
+        _ichimokuConfig = { ...ICHIMOKU_DEFAULTS, ...layout.ichimokuPrefs };
+        saveIchimokuPreferences();
+        syncIchimokuMenuLabel();
+        if (typeof refreshIchimokuData === 'function') refreshIchimokuData();
       }
 
       // 2. CPR Preferences
