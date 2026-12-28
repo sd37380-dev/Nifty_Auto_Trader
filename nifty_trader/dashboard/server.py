@@ -6694,13 +6694,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const p = sim.active_position;
         const pnlCol = p.mtm_pnl >= 0 ? 'score-pos' : 'score-neg';
         posBox.innerHTML = `
-          <div style="display: flex; gap: 20px; align-items: center; background: rgba(59, 130, 246, 0.08); padding: 12px 16px; border-radius: 6px; border: 1px solid var(--border);">
+          <div style="display: flex; gap: 16px; align-items: center; flex-wrap: wrap; background: rgba(59, 130, 246, 0.08); padding: 12px 16px; border-radius: 6px; border: 1px solid var(--border);">
             <div><span class="badge ${p.option_type === 'CE' ? 'badge-green' : 'badge-red'}">${p.option_type} BUY</span> <strong>NIFTY ${p.strike} ${p.option_type}</strong> (${p.lots} Lot / ${p.qty} Qty)</div>
             <div>Entry: <strong>₹${p.entry_premium.toFixed(2)}</strong></div>
             <div>LTP: <strong>₹${p.current_premium.toFixed(2)}</strong></div>
             <div>SL: <strong style="color: var(--red);">₹${p.sl_price.toFixed(2)}</strong></div>
             <div>Target: <strong style="color: var(--green);">₹${p.target_price.toFixed(2)}</strong></div>
             <div>MTM P&L: <strong class="${pnlCol}">${p.mtm_pnl >= 0 ? '+' : ''}₹${p.mtm_pnl.toFixed(2)}</strong></div>
+            <button type="button" id="btn-exit-active-trade" onclick="exitActiveSimTrade()" class="btn" style="margin-left: auto; background: #dc2626; color: #ffffff; border: 1px solid #ef4444; padding: 6px 14px; font-size: 0.78rem; font-weight: 800; border-radius: 5px; cursor: pointer;" title="Immediately exit this running trade at live LTP">
+              🛑 Exit Trade
+            </button>
           </div>
         `;
       } else {
@@ -8726,7 +8729,27 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
-    return { tenkan, kijun, chikou, spanA, spanB, cloudPoints };
+    // For 5m and 15m timeframes, restrict displayed Ichimoku lines & cloud to the last 30 days (+ future cloud)
+    const intvNorm = String(typeof _lwInterval === 'string' ? _lwInterval : '').toLowerCase();
+    const is5mOr15m = intvNorm === '5m' || intvNorm === '15m';
+    const cutoffSec = is5mOr15m ? (lastSec - 30 * 86400) : -Infinity;
+    const withinWindow = (t) => !is5mOr15m || (getUnixSec(t) >= cutoffSec);
+
+    const outTenkan = is5mOr15m ? tenkan.filter(p => withinWindow(p.time)) : tenkan;
+    const outKijun = is5mOr15m ? kijun.filter(p => withinWindow(p.time)) : kijun;
+    const outChikou = is5mOr15m ? chikou.filter(p => withinWindow(p.time)) : chikou;
+    const outSpanA = is5mOr15m ? spanA.filter(p => withinWindow(p.time)) : spanA;
+    const outSpanB = is5mOr15m ? spanB.filter(p => withinWindow(p.time)) : spanB;
+    const outCloud = is5mOr15m ? cloudPoints.filter(p => withinWindow(p.time)) : cloudPoints;
+
+    return {
+      tenkan: outTenkan,
+      kijun: outKijun,
+      chikou: outChikou,
+      spanA: outSpanA,
+      spanB: outSpanB,
+      cloudPoints: outCloud,
+    };
   }
 
   function saveIchimokuPreferences() {
@@ -11552,6 +11575,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     if (ind === 'ichimoku') {
       if (show) {
+        // Ensure at least 30 days of candles are loaded on 5m / 15m timeframes
+        const intvNorm = String(_lwInterval || '').toLowerCase();
+        if (intvNorm === '5m' || intvNorm === '15m') {
+          let spanDays = 0;
+          if (Array.isArray(_cachedCandles) && _cachedCandles.length >= 2) {
+            const firstSec = getUnixSec(_cachedCandles[0].time) || 0;
+            const lastSec = getUnixSec(_cachedCandles[_cachedCandles.length - 1].time) || 0;
+            spanDays = (lastSec - firstSec) / 86400;
+          }
+          if (spanDays < 28 && typeof fetchNativeCandles === 'function') {
+            _lwExtendedRange = '1mo';
+            fetchNativeCandles();
+          }
+        }
         refreshIchimokuData();
       } else {
         applyIchimokuSeriesOptions();
@@ -17106,7 +17143,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const reqSeq = ++_lwFetchSeq;
     const reqInterval = _lwInterval;
     try {
-      const rangeParam = _lwExtendedRange ? `&range=${encodeURIComponent(_lwExtendedRange)}` : '';
+      let effRange = _lwExtendedRange;
+      if (!effRange && reqInterval === '5m' && typeof isIchimokuEnabled === 'function' && isIchimokuEnabled()) {
+        effRange = '1mo';
+      }
+      const rangeParam = effRange ? `&range=${encodeURIComponent(effRange)}` : '';
       const res = await fetch(`/api/chart/candles?symbol=${encodeURIComponent(_lwSymbol)}&interval=${encodeURIComponent(reqInterval)}${rangeParam}`);
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
@@ -20897,6 +20938,32 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  async function exitActiveSimTrade() {
+    const btn = document.getElementById('btn-exit-active-trade');
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = '⏳ Exiting...';
+    }
+    try {
+      const res = await fetch('/api/simulator/exit_active');
+      const data = await res.json();
+      if (data.status === 'ok') {
+        const pnl = Number(data.net_pnl || 0);
+        alert(`Trade closed: ${data.symbol} ${data.strike} ${data.option_type}\nExit: ₹${Number(data.exit_premium).toFixed(2)} | Net P&L: ${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)}`);
+      } else {
+        alert(data.message || 'Could not exit active trade.');
+      }
+      if (typeof fetchData === 'function') fetchData();
+    } catch (e) {
+      alert('Exit error: ' + e.message);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = '🛑 Exit Trade';
+      }
+    }
+  }
+
   async function deleteSimTrade(tradeId) {
     if (!confirm(`Delete simulated trade log ${tradeId}? This will remove it from the audit report and recalculate capital.`)) return;
     try {
@@ -24014,8 +24081,10 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     yahoo_intv = intv
 
                 if not rng:
-                    if intv in {"1m", "2m", "3m", "5m"}:
+                    if intv in {"1m", "2m", "3m"}:
                         rng = "5d"
+                    elif intv == "5m":
+                        rng = "1mo"
                     elif intv in {"15m", "30m", "60m", "1h", "4h"}:
                         rng = "3mo"
                     elif intv == "1d":
@@ -24384,6 +24453,19 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     "verdict": details["verdict"],
                     "time": details["timestamp"],
                 }).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+        elif self.path.startswith("/api/simulator/exit_active"):
+            try:
+                from nifty_trader.simulator.service import get_simulator_service
+                res = get_simulator_service().exit_active_position()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(res).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")
@@ -25115,8 +25197,8 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     premium=float(data.get("premium", 0.0)),
                     sl_points=float(data.get("sl_points", 20.0)),
                     target_points=float(data.get("target_points", 40.0)),
-                    trailing_sl=bool(data.get("trailing_sl", True)),
-                    trail_step=float(data.get("trail_step", 15.0)),
+                    trailing_sl=False,
+                    trail_step=0.0,
                     action=data.get("action", "BUY"),
                     trade_source="MANUAL",
                     rule_name="MANUAL_OPTION_CHAIN",

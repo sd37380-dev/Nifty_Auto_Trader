@@ -61,13 +61,13 @@ class SimulatorBackgroundService:
             "trail_step": 5.0,
         },
         "BALANCED_POINTS": {
-            "name": "Balanced 1:2 (20 pts SL, 40 pts Target, 20 pts Trail, 1 Lot)",
+            "name": "Balanced 1:2 (20 pts SL, 40 pts Target, 1 Lot)",
             "lots": 1,
             "sl_mode": "POINTS",
             "sl_val": 20.0,
             "target_mode": "POINTS",
             "target_val": 40.0,
-            "trailing_sl": True,
+            "trailing_sl": False,
             "trail_step": 20.0,
         },
         "RUNNER_POINTS": {
@@ -77,7 +77,7 @@ class SimulatorBackgroundService:
             "sl_val": 25.0,
             "target_mode": "POINTS",
             "target_val": 75.0,
-            "trailing_sl": True,
+            "trailing_sl": False,
             "trail_step": 15.0,
         },
         "PERCENT_15_30": {
@@ -87,7 +87,7 @@ class SimulatorBackgroundService:
             "sl_val": 15.0,
             "target_mode": "PERCENT",
             "target_val": 30.0,
-            "trailing_sl": True,
+            "trailing_sl": False,
             "trail_step": 10.0,
         },
         "PERCENT_20_50": {
@@ -97,7 +97,7 @@ class SimulatorBackgroundService:
             "sl_val": 20.0,
             "target_mode": "PERCENT",
             "target_val": 50.0,
-            "trailing_sl": True,
+            "trailing_sl": False,
             "trail_step": 12.0,
         },
     }
@@ -130,8 +130,8 @@ class SimulatorBackgroundService:
         self.sl_val: float = 20.0          # Value in points or percentage
         self.target_mode: str = "POINTS"   # "POINTS" or "PERCENT"
         self.target_val: float = 40.0      # Value in points or percentage
-        self.trailing_sl: bool = True
-        self.trail_step: float = 10.0
+        self.trailing_sl: bool = False
+        self.trail_step: float = 0.0
         self.preset_name: str = "BALANCED_POINTS"
 
         self.active_position: Optional[OptionPosition] = None
@@ -232,7 +232,7 @@ class SimulatorBackgroundService:
                     self.sl_val = float(set_row["sl_val"])
                     self.target_mode = str(set_row["target_mode"])
                     self.target_val = float(set_row["target_val"])
-                    self.trailing_sl = bool(set_row["trailing_sl"])
+                    self.trailing_sl = False
                     self.trail_step = float(set_row["trail_step"])
                     self.preset_name = str(set_row["preset_name"])
             except Exception as set_err:
@@ -330,10 +330,10 @@ class SimulatorBackgroundService:
             self.target_mode = target_mode
         if target_val is not None:
             self.target_val = max(1.0, float(target_val))
-        if trailing_sl is not None:
-            self.trailing_sl = bool(trailing_sl)
+        # Trailing stop-loss feature removed: always disabled
+        self.trailing_sl = False
         if trail_step is not None:
-            self.trail_step = max(1.0, float(trail_step))
+            self.trail_step = max(0.0, float(trail_step))
 
         self.preset_name = preset_name or "CUSTOM"
         self._save_settings()
@@ -774,12 +774,7 @@ class SimulatorBackgroundService:
             self.active_position.current_premium = opt_close
             self.active_position.mtm_pnl = round((opt_close - self.active_position.entry_premium) * self.active_position.qty, 2)
 
-            # Check trailing SL
-            if self.active_position.trailing_sl and opt_high > self.active_position.highest_premium:
-                gain = opt_high - self.active_position.highest_premium
-                if gain >= self.active_position.trail_step:
-                    self.active_position.highest_premium = opt_high
-                    self.active_position.sl_price = max(self.active_position.sl_price, round(opt_high - self.active_position.trail_step, 2))
+            # Trailing SL removed: stop-loss stays fixed at initial sl_price
 
             # Check exit
             exit_res = None
@@ -1151,15 +1146,7 @@ class SimulatorBackgroundService:
             (current_prem - self.active_position.entry_premium) * self.active_position.qty, 2
         )
 
-        # Check trailing SL using observed option high
-        if self.active_position.trailing_sl and opt_high > self.active_position.highest_premium:
-            gain = opt_high - self.active_position.highest_premium
-            if gain >= self.active_position.trail_step:
-                self.active_position.highest_premium = opt_high
-                self.active_position.sl_price = max(
-                    self.active_position.sl_price,
-                    round(opt_high - self.active_position.trail_step, 2)
-                )
+        # Trailing SL removed: stop-loss stays fixed at initial sl_price
 
         # Update dynamic 5-minute candle-close SL if candles provided (CE: low, PE: high)
         if candles_5m:
@@ -1195,7 +1182,7 @@ class SimulatorBackgroundService:
                 f"₹{c_sl_level:,.2f} -> Exiting at ₹{exit_price:.2f}"
             )
         elif opt_high >= self.active_position.target_price:
-            should_ext, ext_pts, ext_reason = self._should_extend_target(self.active_position, current_prem)
+            should_ext, ext_pts, ext_reason = False, 0.0, "Trailing SL removed"
             if should_ext:
                 old_tgt = self.active_position.target_price
                 if getattr(self.active_position, "initial_target_price", 0.0) <= 0:
@@ -1296,6 +1283,100 @@ class SimulatorBackgroundService:
         else:
             self._save_active_pos(self.active_position)
             return None
+
+    def exit_active_position(self) -> Dict[str, Any]:
+        """Manually exits the currently open simulator position at live Option Chain LTP."""
+        self._sync_active_pos_from_db()
+        pos = self.active_position
+        if pos is None:
+            return {"status": "error", "message": "No active position currently open."}
+
+        live_prem = float(pos.current_premium or pos.entry_premium)
+        live_spot = float(pos.entry_spot or 0.0)
+        try:
+            from nifty_trader.market_data.option_chain_service import get_option_chain_service
+            ocs = get_option_chain_service(self.root_dir)
+            snap = ocs.get_option_strike_snapshot(
+                pos.symbol,
+                int(pos.strike),
+                pos.option_type,
+                expiry=pos.expiry or None,
+            )
+            if snap and float(snap.get("ltp") or 0) > 0:
+                live_prem = round(float(snap["ltp"]), 2)
+                if float(snap.get("spot_price") or 0) > 0:
+                    live_spot = float(snap["spot_price"])
+        except Exception as oc_err:
+            logger.debug("Manual exit LTP lookup fallback: %s", oc_err)
+
+        # Atomic claim in SQLite so the background monitor never double-closes
+        claimed = False
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
+        try:
+            with conn:
+                already = conn.execute(
+                    "SELECT 1 FROM sim_trades WHERE trade_id = ?",
+                    (str(pos.trade_id),),
+                ).fetchone()
+                if already:
+                    conn.execute(
+                        "UPDATE sim_active_position SET data = NULL, updated_at = ? WHERE id = 1",
+                        (datetime.now(timezone.utc).isoformat(),),
+                    )
+                    self.active_position = None
+                    return {"status": "error", "message": "Position already closed."}
+                cur = conn.execute(
+                    "UPDATE sim_active_position SET data = NULL, updated_at = ? WHERE id = 1 AND data IS NOT NULL",
+                    (datetime.now(timezone.utc).isoformat(),),
+                )
+                claimed = cur.rowcount > 0
+        finally:
+            conn.close()
+
+        if not claimed:
+            self.active_position = None
+            return {"status": "error", "message": "Position already closed."}
+
+        ist_now = datetime.now(IST)
+        sim = NiftyOptionSimulator(lot_size=self.lot_size, default_lots=self.lots)
+        candle_series = pd.Series({
+            "time_str": ist_now.strftime("%H:%M:%S IST"),
+            "date": ist_now.strftime("%Y-%m-%d"),
+            "spot_close": live_spot,
+        })
+        from nifty_trader.simulator.manual_trade_report_service import classify_trade_source
+        tid_s = str(pos.trade_id)
+        raw_rn = str(getattr(pos, "rule_name", "") or "")
+        src_s = classify_trade_source(tid_s, raw_rn)
+        default_rule = "MANUAL_OPTION_CHAIN" if src_s == "MANUAL" else "AUTO_AGENT"
+        reason = getattr(ExitReason, "MANUAL_EXIT", None) or getattr(ExitReason, "MANUAL", None) or ExitReason.EOD_SQUAREOFF
+        exit_res = sim._execute_exit(
+            pos,
+            candle_series,
+            live_prem,
+            reason,
+            raw_rn if raw_rn else default_rule,
+        )
+        self._save_trade(exit_res)
+        self.active_position = None
+        self._save_active_pos(None)
+        self.last_chart_verdict = f"POSITION CLOSED: MANUAL EXIT (Net P&L: Rs. {exit_res.net_pnl:+,.2f})"
+        self.update_report_files()
+        return {
+            "status": "ok",
+            "trade_id": exit_res.trade_id,
+            "symbol": exit_res.symbol,
+            "strike": exit_res.strike,
+            "option_type": exit_res.option_type,
+            "entry_premium": exit_res.entry_premium,
+            "exit_premium": exit_res.exit_premium,
+            "gross_pnl": exit_res.gross_pnl,
+            "total_charges": exit_res.total_charges,
+            "net_pnl": exit_res.net_pnl,
+            "pnl_pct": exit_res.pnl_pct,
+            "duration_minutes": exit_res.duration_minutes,
+            "exit_reason": exit_res.exit_reason.value,
+        }
 
     def start_active_position_monitor(self, interval_seconds: float = 3.0) -> None:
         """Starts a lightweight daemon thread that refreshes active position LTP/MTM every few seconds."""

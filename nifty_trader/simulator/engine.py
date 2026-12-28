@@ -374,15 +374,7 @@ class NiftyOptionSimulator:
                     (opt_close - self.active_position.entry_premium) * self.active_position.qty, 2
                 )
 
-                # Trailing SL update
-                if self.active_position.trailing_sl and opt_high > self.active_position.highest_premium:
-                    gain = opt_high - self.active_position.highest_premium
-                    if gain >= self.active_position.trail_step:
-                        self.active_position.highest_premium = opt_high
-                        self.active_position.sl_price = max(
-                            self.active_position.sl_price,
-                            round(opt_high - self.active_position.trail_step, 2)
-                        )
+                # Trailing SL removed: stop-loss stays fixed at initial sl_price
 
                 # Check Exits:
                 # 1. Stop Loss Hit
