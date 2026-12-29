@@ -4050,7 +4050,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </div>
           </div>
           <div id="quad-ind-bar-0" style="display: none; position: absolute; top: 34px; right: 6px; z-index: 25; width: 250px; max-height: 330px; overflow-y: auto; padding: 8px; background: rgba(15, 23, 42, 0.98); backdrop-filter: blur(8px); border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 7px; box-shadow: 0 12px 30px rgba(0,0,0,0.65);"></div>
-          <div id="quad-chart-canvas-0" style="width: 100%; flex: 1; min-height: 250px;"></div>
+          <div style="position: relative; width: 100%; flex: 1; min-height: 250px;">
+            <div id="quad-chart-canvas-0" style="width: 100%; height: 100%;"></div>
+            <canvas id="quad-ichi-canvas-0" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;"></canvas>
+          </div>
           <div id="quad-loading-0" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
         </div>
 
@@ -4119,7 +4122,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </div>
           </div>
           <div id="quad-ind-bar-1" style="display: none; position: absolute; top: 34px; right: 6px; z-index: 25; width: 250px; max-height: 330px; overflow-y: auto; padding: 8px; background: rgba(15, 23, 42, 0.98); backdrop-filter: blur(8px); border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 7px; box-shadow: 0 12px 30px rgba(0,0,0,0.65);"></div>
-          <div id="quad-chart-canvas-1" style="width: 100%; flex: 1; min-height: 250px;"></div>
+          <div style="position: relative; width: 100%; flex: 1; min-height: 250px;">
+            <div id="quad-chart-canvas-1" style="width: 100%; height: 100%;"></div>
+            <canvas id="quad-ichi-canvas-1" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;"></canvas>
+          </div>
           <div id="quad-loading-1" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
         </div>
 
@@ -4188,7 +4194,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </div>
           </div>
           <div id="quad-ind-bar-2" style="display: none; position: absolute; top: 34px; right: 6px; z-index: 25; width: 250px; max-height: 330px; overflow-y: auto; padding: 8px; background: rgba(15, 23, 42, 0.98); backdrop-filter: blur(8px); border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 7px; box-shadow: 0 12px 30px rgba(0,0,0,0.65);"></div>
-          <div id="quad-chart-canvas-2" style="width: 100%; flex: 1; min-height: 250px;"></div>
+          <div style="position: relative; width: 100%; flex: 1; min-height: 250px;">
+            <div id="quad-chart-canvas-2" style="width: 100%; height: 100%;"></div>
+            <canvas id="quad-ichi-canvas-2" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;"></canvas>
+          </div>
           <div id="quad-loading-2" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
         </div>
 
@@ -4257,7 +4266,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </div>
           </div>
           <div id="quad-ind-bar-3" style="display: none; position: absolute; top: 34px; right: 6px; z-index: 25; width: 250px; max-height: 330px; overflow-y: auto; padding: 8px; background: rgba(15, 23, 42, 0.98); backdrop-filter: blur(8px); border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 7px; box-shadow: 0 12px 30px rgba(0,0,0,0.65);"></div>
-          <div id="quad-chart-canvas-3" style="width: 100%; flex: 1; min-height: 250px;"></div>
+          <div style="position: relative; width: 100%; flex: 1; min-height: 250px;">
+            <div id="quad-chart-canvas-3" style="width: 100%; height: 100%;"></div>
+            <canvas id="quad-ichi-canvas-3" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;"></canvas>
+          </div>
           <div id="quad-loading-3" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
         </div>
       </div>
@@ -20690,6 +20702,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       _quadDowZigzagSeries[i] = qDowZz;
       _quadTrendSupSeries[i] = qTlSup;
       _quadTrendResSeries[i] = qTlRes;
+      try {
+        chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+          if (typeof renderQuadIchimokuCloud === 'function') renderQuadIchimokuCloud(i);
+        });
+      } catch (e) {}
     }
   }
 
@@ -20699,12 +20716,122 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const cont = document.getElementById(`quad-chart-canvas-${i}`);
       if (chart && cont && cont.clientHeight > 0) {
         chart.applyOptions({ width: cont.clientWidth, height: cont.clientHeight });
+        if (typeof renderQuadIchimokuCloud === 'function') renderQuadIchimokuCloud(i);
       }
     }
   }
 
   // --- Full Built-In Indicator Suite (Independent Per Quad Pane) ---
   let _quadIndSeries = [{}, {}, {}, {}];
+  let _quadIchimokuCloudPoints = [[], [], [], []];
+
+  function renderQuadIchimokuCloud(idx) {
+    const canvas = document.getElementById(`quad-ichi-canvas-${idx}`);
+    const cont = document.getElementById(`quad-chart-canvas-${idx}`);
+    if (!canvas || !cont) return;
+    const w = cont.clientWidth;
+    const h = cont.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const cfg = _quadIndicators[idx] || {};
+    const cloudPts = _quadIchimokuCloudPoints[idx] || [];
+    const chart = _quadCharts[idx];
+    const cSeries = _quadCandleSeries[idx];
+    const candles = _quadCandles[idx] || [];
+    if (!cfg.ichimoku || !chart || !cSeries || cloudPts.length < 2) return;
+
+    const showCloud = (typeof _ichimokuConfig === 'object' && _ichimokuConfig) ? (_ichimokuConfig.showCloud !== false) : true;
+    if (!showCloud) return;
+    const opacityPct = (typeof _ichimokuConfig === 'object' && _ichimokuConfig && Number(_ichimokuConfig.cloudOpacity) > 0)
+      ? Number(_ichimokuConfig.cloudOpacity) : 18;
+    const alpha = Math.max(0.05, Math.min(0.6, opacityPct / 100));
+    const bullHex = (typeof _ichimokuConfig === 'object' && _ichimokuConfig && _ichimokuConfig.bullFillColor) ? _ichimokuConfig.bullFillColor : '#10b981';
+    const bearHex = (typeof _ichimokuConfig === 'object' && _ichimokuConfig && _ichimokuConfig.bearFillColor) ? _ichimokuConfig.bearFillColor : '#ef4444';
+    const bullFill = (typeof _ichiHexToRgba === 'function') ? _ichiHexToRgba(bullHex, alpha) : `rgba(16, 185, 129, ${alpha})`;
+    const bearFill = (typeof _ichiHexToRgba === 'function') ? _ichiHexToRgba(bearHex, alpha) : `rgba(239, 68, 68, ${alpha})`;
+
+    const ts = chart.timeScale();
+    let lastKnownX = null;
+    let avgBarPx = 8;
+    if (candles.length >= 2) {
+      const xLast = ts.timeToCoordinate(candles[candles.length - 1].time);
+      const xPrev = ts.timeToCoordinate(candles[candles.length - 2].time);
+      if (xLast !== null && xPrev !== null && !isNaN(xLast) && !isNaN(xPrev) && xLast > xPrev) {
+        avgBarPx = xLast - xPrev;
+        lastKnownX = xLast;
+      }
+    }
+    const stepSec = (typeof _ichiStepSeconds === 'function') ? _ichiStepSeconds(candles) : 300;
+    const lastSec = candles.length ? (getUnixSec(candles[candles.length - 1].time) || 0) : 0;
+
+    const chartWidth = Math.max(10, w - 58);
+    const pts = [];
+    for (let i = 0; i < cloudPts.length; i++) {
+      const cp = cloudPts[i];
+      let x = ts.timeToCoordinate(cp.time);
+      if ((x === null || isNaN(x)) && cp.isFuture && lastKnownX !== null && stepSec > 0) {
+        const diffBars = (getUnixSec(cp.time) - lastSec) / stepSec;
+        x = lastKnownX + diffBars * avgBarPx;
+      }
+      const yA = cSeries.priceToCoordinate(cp.spanA);
+      const yB = cSeries.priceToCoordinate(cp.spanB);
+      if (x === null || isNaN(x) || yA === null || yB === null) continue;
+      pts.push({ x, yA, yB, bull: cp.spanA >= cp.spanB });
+    }
+    if (pts.length < 2) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, chartWidth, h);
+    ctx.clip();
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      if (p0.x > chartWidth + 20 || p1.x < -20) continue;
+      if (p0.bull === p1.bull) {
+        ctx.fillStyle = p0.bull ? bullFill : bearFill;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.yA);
+        ctx.lineTo(p1.x, p1.yA);
+        ctx.lineTo(p1.x, p1.yB);
+        ctx.lineTo(p0.x, p0.yB);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const d0 = p0.yB - p0.yA;
+        const d1 = p1.yB - p1.yA;
+        const denom = d0 - d1;
+        const t = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, d0 / denom)) : 0.5;
+        const ix = p0.x + (p1.x - p0.x) * t;
+        const iy = p0.yA + (p1.yA - p0.yA) * t;
+        ctx.fillStyle = p0.bull ? bullFill : bearFill;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.yA);
+        ctx.lineTo(ix, iy);
+        ctx.lineTo(p0.x, p0.yB);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = p1.bull ? bullFill : bearFill;
+        ctx.beginPath();
+        ctx.moveTo(ix, iy);
+        ctx.lineTo(p1.x, p1.yA);
+        ctx.lineTo(p1.x, p1.yB);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
   let _quadIndicators = (() => {
     try {
       const saved = JSON.parse(localStorage.getItem('nifty_quad_indicators_v1') || 'null');
@@ -20992,13 +21119,13 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
-    // 6. Ichimoku Cloud
+    // 6. Ichimoku Cloud (Lines + Shaded Kumo Cloud Fill)
     if (cfg.ichimoku || store.ichiTenkan) {
       const on = !!cfg.ichimoku;
       const t = _ensureQuadLine(store, 'ichiTenkan', chart, { color: '#38bdf8', lineWidth: 1.2, title: 'Tenkan' });
       const k = _ensureQuadLine(store, 'ichiKijun',  chart, { color: '#ef4444', lineWidth: 1.2, title: 'Kijun' });
-      const a = _ensureQuadLine(store, 'ichiSpanA',  chart, { color: 'rgba(16,185,129,0.65)', lineWidth: 1, title: 'Span A' });
-      const b = _ensureQuadLine(store, 'ichiSpanB',  chart, { color: 'rgba(239,68,68,0.65)', lineWidth: 1, title: 'Span B' });
+      const a = _ensureQuadLine(store, 'ichiSpanA',  chart, { color: 'rgba(16,185,129,0.75)', lineWidth: 1, title: 'Span A' });
+      const b = _ensureQuadLine(store, 'ichiSpanB',  chart, { color: 'rgba(239,68,68,0.75)', lineWidth: 1, title: 'Span B' });
       const c = _ensureQuadLine(store, 'ichiChikou', chart, { color: '#a855f7', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'Chikou' });
       [t, k, a, b, c].forEach(s => s.applyOptions({ visible: on }));
       if (on && typeof calculateIchimoku === 'function') {
@@ -21009,8 +21136,14 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           a.setData(ic.spanA || []);
           b.setData(ic.spanB || []);
           c.setData(ic.chikou || []);
+          _quadIchimokuCloudPoints[idx] = ic.cloudPoints || [];
+        } else {
+          _quadIchimokuCloudPoints[idx] = [];
         }
+      } else {
+        _quadIchimokuCloudPoints[idx] = [];
       }
+      renderQuadIchimokuCloud(idx);
     }
 
     // 7. Standard Pivots (PP, R1, S1, R2, S2)
