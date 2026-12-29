@@ -20800,10 +20800,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     let html = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; padding-bottom:5px; border-bottom:1px solid rgba(255,255,255,0.1);">
         <span style="font-size:0.68rem; font-weight:900; color:#38bdf8;">fx Chart ${idx + 1} Indicators</span>
-        <div style="display:flex; gap:4px;">
+        <div style="display:flex; gap:4px; align-items:center;">
           <button type="button" onclick="copyQuadIndicatorsToAll(${idx})" style="background:rgba(56,189,248,0.18); color:#38bdf8; border:1px solid rgba(56,189,248,0.45); border-radius:3px; padding:1px 6px; font-size:0.58rem; font-weight:800; cursor:pointer;" title="Copy to all 4 charts">All 4</button>
           <button type="button" onclick="clearQuadIndicators(${idx})" style="background:rgba(239,68,68,0.18); color:#f87171; border:1px solid rgba(239,68,68,0.4); border-radius:3px; padding:1px 5px; font-size:0.58rem; font-weight:800; cursor:pointer;" title="Clear all on this chart">Clear</button>
-          <button type="button" onclick="toggleQuadIndicatorBar(${idx})" style="background:transparent; color:#94a3b8; border:none; font-size:0.72rem; font-weight:900; cursor:pointer;">✕</button>
+          <button type="button" onclick="closeQuadIndicatorBar(${idx}, event)" style="background:rgba(148,163,184,0.18); color:#cbd5e1; border:1px solid rgba(148,163,184,0.35); border-radius:3px; padding:0 5px; font-size:0.70rem; font-weight:900; cursor:pointer;" title="Minimize dropdown (or press Esc / click outside)">—</button>
         </div>
       </div>
     `;
@@ -20828,25 +20828,54 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     bar.dataset.rendered = '1';
   }
 
-  function toggleQuadIndicatorBar(idx) {
+  function closeQuadIndicatorBar(idx, evt) {
+    if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+    const bar = document.getElementById(`quad-ind-bar-${idx}`);
+    if (bar) bar.style.display = 'none';
+    _syncQuadIndicatorButtons(idx);
+  }
+
+  function closeAllQuadIndicatorBars() {
+    for (let i = 0; i < 4; i++) {
+      const bar = document.getElementById(`quad-ind-bar-${i}`);
+      if (bar) bar.style.display = 'none';
+    }
+  }
+
+  function toggleQuadIndicatorBar(idx, evt) {
+    if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
     const bar = document.getElementById(`quad-ind-bar-${idx}`);
     if (!bar) return;
     const isHidden = bar.style.display === 'none' || !bar.style.display;
-    // Close other open dropdowns
-    for (let i = 0; i < 4; i++) {
-      if (i !== idx) {
-        const other = document.getElementById(`quad-ind-bar-${i}`);
-        if (other) other.style.display = 'none';
-      }
-    }
+    closeAllQuadIndicatorBars();
     if (isHidden) {
       renderQuadIndicatorDropdown(idx);
       bar.style.display = 'block';
-    } else {
-      bar.style.display = 'none';
     }
     _syncQuadIndicatorButtons(idx);
   }
+
+  // Auto-minimize any open Quad fx dropdown (and Single Chart indicator menu) on outside click or Esc
+  document.addEventListener('click', (e) => {
+    for (let i = 0; i < 4; i++) {
+      const bar = document.getElementById(`quad-ind-bar-${i}`);
+      const btn = document.getElementById(`quad-ind-btn-${i}`);
+      if (bar && bar.style.display !== 'none') {
+        if (!bar.contains(e.target) && (!btn || !btn.contains(e.target))) {
+          bar.style.display = 'none';
+        }
+      }
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAllQuadIndicatorBars();
+      const singleDd = document.getElementById('indicators-dropdown-menu');
+      if (singleDd && singleDd.style.display !== 'none') {
+        singleDd.style.display = 'none';
+      }
+    }
+  });
 
   function toggleQuadIndicator(idx, key) {
     if (!_quadIndicators[idx]) _quadIndicators[idx] = {};
