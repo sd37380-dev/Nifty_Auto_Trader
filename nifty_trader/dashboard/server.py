@@ -19412,7 +19412,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
     const parts = rawSym.split('|')[0].split('_');
-    if (parts.length >= 3 && (parts[parts.length - 1] === 'CE' || parts[parts.length - 1] === 'PE') && /^\d+$/.test(parts[parts.length - 2])) {
+    if (parts.length >= 3 && (parts[parts.length - 1] === 'CE' || parts[parts.length - 1] === 'PE') && /^\\d+$/.test(parts[parts.length - 2])) {
       const strikeSel = document.getElementById('quad-trade-strike');
       const k = parts[parts.length - 2];
       if (strikeSel) {
