@@ -19888,16 +19888,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   async function exitActiveChartTrade() {
     const pos = window._chartActivePosition;
-    const btn = document.getElementById('btn-chart-live-exit');
-    const origHtml = btn ? btn.innerHTML : '✕ EXIT';
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = '⏳ Exiting...';
-    }
+    const btns = [
+      document.getElementById('btn-chart-live-exit'),
+      document.getElementById('btn-quad-live-exit'),
+    ].filter(Boolean);
+    const origHtmls = btns.map(b => b.innerHTML);
+    btns.forEach(b => {
+      b.disabled = true;
+      b.innerHTML = '⏳ Exiting...';
+    });
     let screenshotBase64 = null;
     try {
-      if (_lwChart && typeof _lwChart.takeScreenshot === 'function') {
-        const canvas = _lwChart.takeScreenshot();
+      const targetChart = (_currentLayoutView === 'quad' && _quadCharts && _quadCharts[0]) ? _quadCharts[0] : _lwChart;
+      if (targetChart && typeof targetChart.takeScreenshot === 'function') {
+        const canvas = targetChart.takeScreenshot();
         if (canvas) screenshotBase64 = canvas.toDataURL('image/png');
       }
     } catch (e) {}
@@ -19935,10 +19939,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         showGotoToast(`❌ Network error exiting trade: ${err.message}`);
       }
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = origHtml;
-      }
+      btns.forEach((b, i) => {
+        b.disabled = false;
+        b.innerHTML = origHtmls[i] || '✕ EXIT';
+      });
     }
   }
 
