@@ -3984,6 +3984,55 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </button>
       </div>
 
+      <!-- Quad Direct Buy CE / PE Bar (with Expiry & Strike Selection) + Live MTM & Exit -->
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; background: rgba(15, 23, 42, 0.94); padding: 6px 10px; border-radius: 7px; border: 1px solid rgba(56, 189, 248, 0.4);">
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          <span style="font-size: 0.68rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.03em;">⚡ QUAD TRADE</span>
+          <select id="quad-trade-underlying" onchange="onQuadTradeUnderlyingChange(this.value)" title="Select Underlying for Quad Trade" style="background: #0b1220; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); border-radius: 4px; padding: 3px 6px; font-size: 0.70rem; font-weight: 800; cursor: pointer;">
+            <option value="NIFTY" selected>NIFTY</option>
+            <option value="BANKNIFTY">BANKNIFTY</option>
+          </select>
+          <select id="quad-trade-expiry" onchange="onQuadTradeExpiryChange(this.value)" title="Select Option Expiry" style="background: #0b1220; color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.55); border-radius: 4px; padding: 3px 6px; font-size: 0.70rem; font-weight: 800; cursor: pointer; max-width: 128px;">
+            <option value="">Nearest Exp</option>
+          </select>
+          <select id="quad-trade-strike" onchange="onQuadTradeStrikeChange(this.value)" title="Select Option Strike" style="background: #0b1220; color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 4px; padding: 3px 6px; font-size: 0.70rem; font-weight: 700; cursor: pointer; max-width: 112px;">
+            <option value="">ATM</option>
+          </select>
+          <div style="display: inline-flex; align-items: center; gap: 2px; background: #0b1220; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 4px; padding: 1px 3px;" title="Lots">
+            <button type="button" onclick="adjustQuadTradeLots(-1)" style="background: transparent; color: #cbd5e1; border: none; font-size: 0.72rem; font-weight: 900; cursor: pointer; padding: 0 3px;">-</button>
+            <input type="number" id="quad-trade-lots" value="1" min="1" max="50" style="width: 28px; text-align: center; background: transparent; color: #f8fafc; border: none; font-size: 0.72rem; font-weight: 800; outline: none;">
+            <button type="button" onclick="adjustQuadTradeLots(1)" style="background: transparent; color: #cbd5e1; border: none; font-size: 0.72rem; font-weight: 900; cursor: pointer; padding: 0 3px;">+</button>
+          </div>
+          <button type="button" id="btn-quad-buy-ce" onclick="executeQuadChartBuy('CE')" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: 1px solid #34d399; border-radius: 5px; padding: 4px 10px; font-size: 0.72rem; font-weight: 900; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Directly BUY CE from Quad Chart">
+            <span>BUY CE</span>
+            <span id="quad-buy-ce-ltp" style="font-size: 0.64rem; opacity: 0.92; font-family: monospace;"></span>
+          </button>
+          <button type="button" id="btn-quad-buy-pe" onclick="executeQuadChartBuy('PE')" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: #ffffff; border: 1px solid #f87171; border-radius: 5px; padding: 4px 10px; font-size: 0.72rem; font-weight: 900; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;" title="Directly BUY PE from Quad Chart">
+            <span>BUY PE</span>
+            <span id="quad-buy-pe-ltp" style="font-size: 0.64rem; opacity: 0.92; font-family: monospace;"></span>
+          </button>
+        </div>
+
+        <!-- Live MTM & Exit Strip inside Quad View (mirrors Single Chart) -->
+        <div id="quad-live-mtm-bar" style="display: none; align-items: center; gap: 8px; background: rgba(2, 6, 23, 0.9); padding: 4px 9px; border-radius: 6px; border: 1.5px solid #10b981; flex-wrap: wrap;">
+          <span id="quad-mtm-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span>
+          <span id="quad-mtm-contract" style="font-size: 0.70rem; font-weight: 900; color: #f8fafc; font-family: monospace;">--</span>
+          <span id="quad-mtm-meta" style="font-size: 0.64rem; color: #94a3b8; font-weight: 700;">--</span>
+          <span style="font-size: 0.66rem; color: #cbd5e1; font-family: monospace;">
+            <span id="quad-mtm-entry">₹--</span> → <b id="quad-mtm-ltp" style="color: #38bdf8;">₹--</b>
+          </span>
+          <div id="quad-mtm-pnl-box" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45);">
+            <span style="font-size: 0.60rem; font-weight: 800; color: #94a3b8;">MTM</span>
+            <span id="quad-mtm-pnl" style="font-size: 0.76rem; font-weight: 900; color: #34d399; font-family: monospace;">+₹0.00</span>
+            <span id="quad-mtm-pct" style="font-size: 0.62rem; font-weight: 800; color: #34d399; font-family: monospace;">(0.0%)</span>
+          </div>
+          <span id="quad-mtm-levels" style="font-size: 0.62rem; color: #94a3b8; font-family: monospace;">SL -- | TGT --</span>
+          <button type="button" id="btn-quad-live-exit" onclick="exitActiveChartTrade()" style="background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); color: #ffffff; border: 1px solid #f87171; border-radius: 5px; padding: 3px 10px; font-size: 0.70rem; font-weight: 900; cursor: pointer;" title="Exit active position immediately at live Option Chain LTP">
+            ✕ EXIT
+          </button>
+        </div>
+      </div>
+
       <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; width: 100%;">
         <!-- Cell 0 (Default: NIFTY 50) -->
         <div class="card quad-cell" id="quad-cell-0" style="padding: 6px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); display: flex; flex-direction: column; height: 385px; position: relative;">
@@ -19231,6 +19280,197 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       strikeSel.value = targetVal;
     }
     updateQuickBuyLtpBadges();
+    if (typeof populateQuadTradeControlsFromChain === 'function') {
+      populateQuadTradeControlsFromChain(chain);
+    }
+  }
+
+  // --- Quad View Direct Buy CE / PE Quick-Trade Helpers ---
+  window._quadTradeChainCache = window._quadTradeChainCache || null;
+
+  function populateQuadTradeControlsFromChain(chain) {
+    if (!chain || !Array.isArray(chain.strikes) || chain.strikes.length === 0) return;
+    window._quadTradeChainCache = chain;
+    const uSel = document.getElementById('quad-trade-underlying');
+    const expSel = document.getElementById('quad-trade-expiry');
+    const strikeSel = document.getElementById('quad-trade-strike');
+    const chainSym = (chain.symbol && String(chain.symbol).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
+    if (uSel) uSel.value = chainSym;
+
+    if (expSel && Array.isArray(chain.expiry_dates) && chain.expiry_dates.length > 0) {
+      const curExp = expSel.value || chain.expiry || chain.expiry_dates[0];
+      expSel.innerHTML = chain.expiry_dates.map((exp, idx) => {
+        const tag = idx === 0 ? 'W1' : `W${idx + 1}`;
+        return `<option value="${exp}" ${exp === curExp ? 'selected' : ''}>${exp} (${tag})</option>`;
+      }).join('');
+    }
+    if (strikeSel) {
+      const prevStrike = strikeSel.value || '';
+      const atm = chain.atm_strike ? String(chain.atm_strike) : String(chain.strikes[0].strike);
+      strikeSel.innerHTML = chain.strikes.map(r => {
+        const k = String(r.strike);
+        const tag = r.is_atm ? '⚡ ' : '';
+        return `<option value="${k}">${tag}${k}</option>`;
+      }).join('');
+      const targetVal = prevStrike && chain.strikes.some(r => String(r.strike) === prevStrike) ? prevStrike : atm;
+      strikeSel.value = targetVal;
+    }
+    updateQuadTradeLtpBadges();
+  }
+
+  function updateQuadTradeLtpBadges() {
+    const chain = window._quadTradeChainCache;
+    const ceEl = document.getElementById('quad-buy-ce-ltp');
+    const peEl = document.getElementById('quad-buy-pe-ltp');
+    const strikeSel = document.getElementById('quad-trade-strike');
+    if (!chain || !Array.isArray(chain.strikes) || !strikeSel) return;
+    const chosenStrike = parseInt(strikeSel.value, 10);
+    const row = chain.strikes.find(r => Number(r.strike) === chosenStrike) || chain.strikes.find(r => r.is_atm);
+    if (!row) return;
+    if (ceEl && row.ce && row.ce.ltp != null) ceEl.innerText = `₹${Number(row.ce.ltp).toFixed(1)}`;
+    if (peEl && row.pe && row.pe.ltp != null) peEl.innerText = `₹${Number(row.pe.ltp).toFixed(1)}`;
+  }
+
+  async function onQuadTradeUnderlyingChange(sym) {
+    const baseSym = String(sym || 'NIFTY').toUpperCase().includes('BANK') ? 'BANKNIFTY' : 'NIFTY';
+    try {
+      const resp = await fetch(`/api/option_chain?symbol=${encodeURIComponent(baseSym)}`);
+      const data = await resp.json();
+      if (data && data.status === 'ok' && data.chain) {
+        const expSel = document.getElementById('quad-trade-expiry');
+        const strikeSel = document.getElementById('quad-trade-strike');
+        if (expSel) expSel.value = '';
+        if (strikeSel) strikeSel.value = '';
+        populateQuadTradeControlsFromChain(data.chain);
+      }
+    } catch (e) {
+      console.warn('Quad trade underlying fetch error:', e);
+    }
+  }
+
+  async function onQuadTradeExpiryChange(expiryVal) {
+    const uSel = document.getElementById('quad-trade-underlying');
+    const baseSym = (uSel && String(uSel.value).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
+    try {
+      const qs = expiryVal ? `&expiry=${encodeURIComponent(expiryVal)}` : '';
+      const resp = await fetch(`/api/option_chain?symbol=${encodeURIComponent(baseSym)}${qs}`);
+      const data = await resp.json();
+      if (data && data.status === 'ok' && data.chain) {
+        populateQuadTradeControlsFromChain(data.chain);
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`📅 Quad Expiry switched to ${expiryVal} (${baseSym}) — LTPs updated!`);
+        }
+      }
+    } catch (e) {
+      console.warn('Quad trade expiry fetch error:', e);
+    }
+  }
+
+  function onQuadTradeStrikeChange() {
+    updateQuadTradeLtpBadges();
+  }
+
+  function adjustQuadTradeLots(delta) {
+    const inp = document.getElementById('quad-trade-lots');
+    if (!inp) return;
+    let v = (parseInt(inp.value, 10) || 1) + delta;
+    if (v < 1) v = 1;
+    if (v > 50) v = 50;
+    inp.value = String(v);
+  }
+
+  async function executeQuadChartBuy(optType) {
+    const isCE = String(optType).toUpperCase() === 'CE';
+    const uSel = document.getElementById('quad-trade-underlying');
+    const baseSym = (uSel && String(uSel.value).toUpperCase().includes('BANK')) ? 'BANKNIFTY' : 'NIFTY';
+    const isBank = baseSym === 'BANKNIFTY';
+    const step = isBank ? 100 : 50;
+    const defaultSpan = isBank ? 250 : 100;
+    const defaultSlSpan = isBank ? 125 : 50;
+
+    const btn = document.getElementById(isCE ? 'btn-quad-buy-ce' : 'btn-quad-buy-pe');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '⏳ ...';
+    }
+    try {
+      const chain = window._quadTradeChainCache;
+      let spot = (chain && chain.spot_price) ? Number(chain.spot_price) : 0;
+      if (!spot || spot <= 0) {
+        for (let i = 0; i < 4; i++) {
+          if (_quadSymbols[i] && _quadSymbols[i].toUpperCase().includes(baseSym) && _quadCandles[i] && _quadCandles[i].length > 0) {
+            spot = Number(_quadCandles[i][_quadCandles[i].length - 1].close);
+            break;
+          }
+        }
+      }
+      if (!spot || spot <= 0) spot = isBank ? 53500 : 25800;
+
+      const expSel = document.getElementById('quad-trade-expiry');
+      const strikeSel = document.getElementById('quad-trade-strike');
+      const lotsInp = document.getElementById('quad-trade-lots');
+      const routeSel = document.getElementById('trade-input-route');
+
+      const expiry = expSel && expSel.value ? expSel.value : null;
+      const strikeParsed = strikeSel && strikeSel.value ? parseInt(strikeSel.value, 10) : NaN;
+      const strike = Number.isFinite(strikeParsed) && strikeParsed > 0 ? strikeParsed : Math.round(spot / step) * step;
+      const lots = Math.max(1, parseInt(lotsInp ? lotsInp.value : '1', 10) || 1);
+      const routeVal = routeSel ? routeSel.value : 'AUTO';
+
+      const entrySpot = Number(spot.toFixed(2));
+      const targetSpot = isCE ? Number((entrySpot + defaultSpan).toFixed(2)) : Number((entrySpot - defaultSpan).toFixed(2));
+      const slSpot = isCE ? Number((entrySpot - defaultSlSpan).toFixed(2)) : Number((entrySpot + defaultSlSpan).toFixed(2));
+
+      let screenshotBase64 = null;
+      try {
+        const qChart = _quadCharts[0] || _lwChart;
+        if (qChart && typeof qChart.takeScreenshot === 'function') {
+          const canvas = qChart.takeScreenshot();
+          if (canvas) screenshotBase64 = canvas.toDataURL('image/png');
+        }
+      } catch (e) {}
+
+      const resp = await fetch('/api/chart/execute_setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: baseSym,
+          setup_type: isCE ? 'LONG' : 'SHORT',
+          option_type_override: isCE ? 'CE' : 'PE',
+          strike_override: strike,
+          expiry: expiry,
+          entry_spot: entrySpot,
+          target_spot: targetSpot,
+          sl_spot: slSpot,
+          lots: lots,
+          mode: routeVal,
+          screenshot_base64: screenshotBase64,
+        })
+      });
+      const data = await resp.json();
+      if (resp.ok && data.status === 'ok') {
+        const t = data.trade || {};
+        const expTag = t.expiry ? ` Exp ${t.expiry}` : '';
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`🚀 QUAD BOUGHT ${t.lots || lots}L ${t.symbol || baseSym} ${t.strike || strike} ${t.option_type || optType}${expTag} @ ₹${Number(t.premium || 0).toFixed(2)} (${t.broker || routeVal})`);
+        }
+        if (typeof pollChartLiveMtm === 'function') setTimeout(pollChartLiveMtm, 350);
+      } else {
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`❌ Quad Buy failed: ${data.message || 'Unknown error'}`);
+        }
+      }
+    } catch (err) {
+      if (typeof showGotoToast === 'function') {
+        showGotoToast(`❌ Network error: ${err.message}`);
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
   }
 
   function updateQuickBuyLtpBadges() {
@@ -19492,6 +19732,80 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
 
     _renderChartLiveEntryLine(pos);
+    // Mirror Live MTM & Exit strip to Quad View + dashed entry lines on matching Quad panes
+    _renderQuadLiveMtmBar(pos);
+  }
+
+  let _quadLiveEntryLines = [null, null, null, null];
+  function _renderQuadLiveMtmBar(pos) {
+    const qBar = document.getElementById('quad-live-mtm-bar');
+    for (let i = 0; i < 4; i++) {
+      try {
+        if (_quadLiveEntryLines[i] && _quadCandleSeries[i]) {
+          _quadCandleSeries[i].removePriceLine(_quadLiveEntryLines[i]);
+        }
+      } catch (e) {}
+      _quadLiveEntryLines[i] = null;
+    }
+    if (!qBar) return;
+    if (!pos) {
+      qBar.style.display = 'none';
+      return;
+    }
+    const pnl = Number(pos.mtm_pnl || 0);
+    const pct = Number(pos.pnl_pct || 0);
+    const isProfit = pnl >= 0;
+    const accent = isProfit ? '#10b981' : '#ef4444';
+    const textCol = isProfit ? '#34d399' : '#f87171';
+    const bgCol = isProfit ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)';
+    const sign = isProfit ? '+' : '-';
+
+    qBar.style.display = 'flex';
+    qBar.style.borderColor = accent;
+    const qDot = document.getElementById('quad-mtm-dot');
+    if (qDot) { qDot.style.background = accent; qDot.style.boxShadow = `0 0 8px ${accent}`; }
+    const expStr = pos.expiry ? ` • ${pos.expiry}` : '';
+    const qC = document.getElementById('quad-mtm-contract');
+    if (qC) qC.innerText = `${pos.symbol} ${pos.strike} ${pos.option_type}${expStr}`;
+    const qM = document.getElementById('quad-mtm-meta');
+    if (qM) qM.innerText = `${pos.lots}L (${pos.qty})`;
+    const qE = document.getElementById('quad-mtm-entry');
+    if (qE) qE.innerText = `₹${Number(pos.entry_premium || 0).toFixed(2)}`;
+    const qL = document.getElementById('quad-mtm-ltp');
+    if (qL) qL.innerText = `₹${Number(pos.current_premium || 0).toFixed(2)}`;
+    const qBox = document.getElementById('quad-mtm-pnl-box');
+    if (qBox) { qBox.style.background = bgCol; qBox.style.borderColor = accent; }
+    const qP = document.getElementById('quad-mtm-pnl');
+    if (qP) { qP.innerText = `${sign}₹${Math.abs(pnl).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; qP.style.color = textCol; }
+    const qPct = document.getElementById('quad-mtm-pct');
+    if (qPct) { qPct.innerText = `(${isProfit ? '+' : ''}${pct.toFixed(1)}%)`; qPct.style.color = textCol; }
+    const qLvl = document.getElementById('quad-mtm-levels');
+    if (qLvl) {
+      const slTxt = Number(pos.sl_price || 0) > 0 ? `₹${Number(pos.sl_price).toFixed(1)}` : '--';
+      const tgtTxt = Number(pos.target_price || 0) > 0 ? `₹${Number(pos.target_price).toFixed(1)}` : '--';
+      qLvl.innerText = `SL ${slTxt} | TGT ${tgtTxt}`;
+    }
+
+    // Draw dashed live entry line on matching Quad panes
+    const posSym = String(pos.symbol || 'NIFTY').toUpperCase().includes('BANK') ? 'BANKNIFTY' : 'NIFTY';
+    for (let i = 0; i < 4; i++) {
+      const pSym = String(_quadSymbols[i] || '').toUpperCase();
+      const series = _quadCandleSeries[i];
+      if (!series || !pSym.includes(posSym)) continue;
+      const isOpt = pSym.includes('_CE') || pSym.includes('_PE');
+      const anchor = isOpt ? Number(pos.entry_premium || 0) : Number(pos.entry_spot || 0);
+      if (!Number.isFinite(anchor) || anchor <= 0) continue;
+      try {
+        _quadLiveEntryLines[i] = series.createPriceLine({
+          price: anchor,
+          color: accent,
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: `LIVE ${pos.option_type} ${pos.strike} | ${sign}₹${Math.abs(pnl).toFixed(0)}`,
+        });
+      } catch (e) {}
+    }
   }
 
   async function pollChartLiveMtm() {
