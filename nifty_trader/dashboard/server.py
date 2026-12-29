@@ -3616,8 +3616,24 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Controls Grid: Entry, Target, Stop Loss, Lots, Destination -->
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; align-items: flex-end;">
+    <!-- Controls Grid: Expiry, Strike, Entry, Target, Stop Loss, Lots, Destination -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; align-items: flex-end;">
+      <div>
+        <label style="display: block; font-size: 0.70rem; color: #f59e0b; font-weight: 800; margin-bottom: 3px;">
+          📅 EXPIRY:
+        </label>
+        <select id="trade-input-expiry" onchange="onTradeSetupExpiryChange(this.value)" style="width: 100%; background: #0f172a; color: #fbbf24; border: 1px solid #f59e0b; border-radius: 5px; padding: 5px 6px; font-size: 0.76rem; font-weight: 700; cursor: pointer;">
+          <option value="">Nearest Expiry</option>
+        </select>
+      </div>
+
+      <div>
+        <label style="display: block; font-size: 0.70rem; color: #a855f7; font-weight: 800; margin-bottom: 3px;">
+          🎯 STRIKE:
+        </label>
+        <input type="number" id="trade-input-strike" step="50" min="1000" max="200000" placeholder="Auto ATM" oninput="onTradeSetupInputChange()" style="width: 100%; background: #0f172a; color: #e9d5ff; border: 1px solid #a855f7; border-radius: 5px; padding: 5px 8px; font-size: 0.82rem; font-weight: 800; font-family: monospace;">
+      </div>
+
       <div>
         <label style="display: block; font-size: 0.70rem; color: #38bdf8; font-weight: 800; margin-bottom: 3px;">
           📍 ENTRY SPOT (₹):
@@ -3721,6 +3737,30 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <span id="nc-legend-atr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ATR(14): <b id="nc-atr-legend" style="color: #f43f5e;">--</b></span>
         <span id="nc-legend-cpr-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">CPR: <b id="nc-cpr-legend" style="color: #38bdf8;">--</b></span>
         <span id="nc-legend-st-box" style="display: none; color: var(--text-secondary); margin-left: 6px;">ST(10,3): <b id="nc-st-legend" style="color: #10b981;">--</b></span>
+      </div>
+      <!-- Floating Direct Buy CE / PE Quick-Order Bar (with Expiry & Strike Selection) -->
+      <div id="chart-quick-buy-bar" style="position: absolute; top: 8px; right: 72px; z-index: 6; display: flex; align-items: center; gap: 6px; background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px); padding: 5px 8px; border-radius: 7px; border: 1px solid rgba(56, 189, 248, 0.45); box-shadow: 0 6px 20px rgba(0,0,0,0.45); flex-wrap: wrap;">
+        <span style="font-size: 0.66rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.03em; user-select: none;">⚡ TRADE</span>
+        <select id="chart-quick-expiry" onchange="onQuickBuyExpiryChange(this.value)" title="Select Option Expiry" style="background: #0b1220; color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.55); border-radius: 4px; padding: 3px 5px; font-size: 0.70rem; font-weight: 800; cursor: pointer; max-width: 120px;">
+          <option value="">Nearest Exp</option>
+        </select>
+        <select id="chart-quick-strike" onchange="onQuickBuyStrikeChange(this.value)" title="Select Option Strike (ATM / ITM / OTM)" style="background: #0b1220; color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 4px; padding: 3px 5px; font-size: 0.70rem; font-weight: 700; cursor: pointer; max-width: 105px;">
+          <option value="">ATM</option>
+        </select>
+        <div style="display: inline-flex; align-items: center; gap: 2px; background: #0b1220; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 4px; padding: 1px 3px;" title="Lots">
+          <button type="button" onclick="adjustQuickBuyLots(-1)" style="background: transparent; color: #cbd5e1; border: none; font-size: 0.72rem; font-weight: 900; cursor: pointer; padding: 0 3px;">-</button>
+          <input type="number" id="chart-quick-lots" value="1" min="1" max="50" style="width: 28px; text-align: center; background: transparent; color: #f8fafc; border: none; font-size: 0.72rem; font-weight: 800; outline: none;">
+          <button type="button" onclick="adjustQuickBuyLots(1)" style="background: transparent; color: #cbd5e1; border: none; font-size: 0.72rem; font-weight: 900; cursor: pointer; padding: 0 3px;">+</button>
+        </div>
+        <button type="button" id="btn-quick-buy-ce" onclick="executeQuickChartBuy('CE')" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: #ffffff; border: 1px solid #34d399; border-radius: 5px; padding: 4px 10px; font-size: 0.72rem; font-weight: 900; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 2px 8px rgba(16, 185, 129, 0.35);" title="Directly BUY CE at selected Expiry & Strike from Chart">
+          <span>BUY CE</span>
+          <span id="quick-buy-ce-ltp" style="font-size: 0.64rem; opacity: 0.92; font-family: monospace;"></span>
+        </button>
+        <button type="button" id="btn-quick-buy-pe" onclick="executeQuickChartBuy('PE')" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: #ffffff; border: 1px solid #f87171; border-radius: 5px; padding: 4px 10px; font-size: 0.72rem; font-weight: 900; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);" title="Directly BUY PE at selected Expiry & Strike from Chart">
+          <span>BUY PE</span>
+          <span id="quick-buy-pe-ltp" style="font-size: 0.64rem; opacity: 0.92; font-family: monospace;"></span>
+        </button>
+        <button type="button" onclick="openLongShortTool('LONG')" title="Open full Visual Setup HUD (Entry / Target / SL lines)" style="background: #1e293b; color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 4px; padding: 3px 5px; font-size: 0.68rem; font-weight: 800; cursor: pointer;">⚙</button>
       </div>
       <div id="tv-native-chart-canvas" style="width: 100%; height: 100%;"></div>
       <canvas id="tv-drawings-canvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;"></canvas>
@@ -17808,12 +17848,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     let sl = type === 'LONG' ? Number((entry - defaultSlSpan).toFixed(2)) : Number((entry + defaultSlSpan).toFixed(2));
 
     const isReplay = _isReplayActive;
+    const quickExp = document.getElementById('chart-quick-expiry')?.value || document.getElementById('chart-strike-expiry-select')?.value || '';
+    const quickStrikeVal = parseInt(document.getElementById('chart-quick-strike')?.value || document.getElementById('chart-strike-input')?.value || '', 10);
+    const step = isBank ? 100 : 50;
+    const defaultStrike = Number.isFinite(quickStrikeVal) && quickStrikeVal > 0 ? quickStrikeVal : Math.round(entry / step) * step;
+
     _activeTradeSetup = {
       type: type.toUpperCase(),
       entry: entry,
       target: target,
       sl: sl,
-      lots: 1,
+      lots: parseInt(document.getElementById('chart-quick-lots')?.value || '1', 10) || 1,
+      expiry: quickExp,
+      strike: defaultStrike,
       route: isReplay ? 'REPLAY' : 'AUTO',
       isLive: false,
       isReplay: isReplay,
@@ -17854,11 +17901,34 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const targetInp = document.getElementById('trade-input-target');
     const slInp = document.getElementById('trade-input-sl');
     const lotsInp = document.getElementById('trade-input-lots');
+    const expInp = document.getElementById('trade-input-expiry');
+    const strikeInp = document.getElementById('trade-input-strike');
 
     if (entryInp) entryInp.value = entry;
     if (targetInp) targetInp.value = target;
     if (slInp) slInp.value = sl;
-    if (lotsInp) lotsInp.value = 1;
+    if (lotsInp) lotsInp.value = _activeTradeSetup.lots || 1;
+    if (strikeInp) {
+      strikeInp.step = isBank ? '100' : '50';
+      strikeInp.value = _activeTradeSetup.strike || '';
+    }
+    if (expInp && _activeTradeSetup.expiry) {
+      let hasExp = false;
+      for (let i = 0; i < expInp.options.length; i++) {
+        if (String(expInp.options[i].value) === String(_activeTradeSetup.expiry)) {
+          expInp.value = _activeTradeSetup.expiry;
+          hasExp = true;
+          break;
+        }
+      }
+      if (!hasExp) {
+        const opt = document.createElement('option');
+        opt.value = _activeTradeSetup.expiry;
+        opt.text = _activeTradeSetup.expiry;
+        expInp.appendChild(opt);
+        expInp.value = _activeTradeSetup.expiry;
+      }
+    }
 
     updateTradeSetupMetrics();
     renderTradeSetupLines();
@@ -17980,11 +18050,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const target = parseFloat(document.getElementById('trade-input-target')?.value) || 0;
     const sl = parseFloat(document.getElementById('trade-input-sl')?.value) || 0;
     const lots = parseInt(document.getElementById('trade-input-lots')?.value) || 1;
+    const expiry = document.getElementById('trade-input-expiry')?.value || '';
+    const strikeRaw = parseInt(document.getElementById('trade-input-strike')?.value || '', 10);
 
     _activeTradeSetup.entry = entry;
     _activeTradeSetup.target = target;
     _activeTradeSetup.sl = sl;
     _activeTradeSetup.lots = Math.max(1, lots);
+    _activeTradeSetup.expiry = expiry;
+    _activeTradeSetup.strike = Number.isFinite(strikeRaw) && strikeRaw > 0 ? strikeRaw : null;
 
     updateTradeSetupMetrics();
     renderTradeSetupLines();
@@ -18004,17 +18078,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   function updateTradeSetupMetrics() {
     if (!_activeTradeSetup) return;
-    const isBank = _lwSymbol.includes('BANK');
+    const baseSym = _lwSymbol.includes('BANK') ? 'BANKNIFTY' : 'NIFTY';
+    const isBank = baseSym === 'BANKNIFTY';
     const step = isBank ? 100 : 50;
-    const strike = Math.round(_activeTradeSetup.entry / step) * step;
+    const strike = (_activeTradeSetup.strike && _activeTradeSetup.strike > 0)
+      ? _activeTradeSetup.strike
+      : Math.round(_activeTradeSetup.entry / step) * step;
     const optType = _activeTradeSetup.type === 'LONG' ? 'CE' : 'PE';
+    const expLabel = _activeTradeSetup.expiry ? ` • ${_activeTradeSetup.expiry}` : '';
 
     const targetPts = Math.abs(_activeTradeSetup.target - _activeTradeSetup.entry);
     const slPts = Math.abs(_activeTradeSetup.entry - _activeTradeSetup.sl);
     const rr = (targetPts / Math.max(0.5, slPts)).toFixed(2);
 
     const contractBadge = document.getElementById('trade-setup-contract-badge');
-    if (contractBadge) contractBadge.innerText = `${_lwSymbol} ${strike} ${optType}`;
+    if (contractBadge) contractBadge.innerText = `${baseSym} ${strike} ${optType}${expLabel}`;
 
     const rrBadge = document.getElementById('trade-setup-rr-badge');
     if (rrBadge) rrBadge.innerText = `R:R = 1 : ${rr}`;
@@ -18109,6 +18187,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     const isReplay = _isReplayActive;
     const routeVal = isReplay ? 'REPLAY' : (document.getElementById('trade-input-route')?.value || 'AUTO');
+    const selectedExpiry = document.getElementById('trade-input-expiry')?.value || _activeTradeSetup.expiry || '';
+    const selectedStrikeRaw = parseInt(document.getElementById('trade-input-strike')?.value || '', 10);
+    const selectedStrike = Number.isFinite(selectedStrikeRaw) && selectedStrikeRaw > 0
+      ? selectedStrikeRaw
+      : (_activeTradeSetup.strike || null);
 
     const payload = {
       symbol: _lwSymbol,
@@ -18118,6 +18201,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       sl_spot: _activeTradeSetup.sl,
       lots: _activeTradeSetup.lots,
       mode: routeVal,
+      expiry: selectedExpiry || null,
+      strike_override: selectedStrike,
+      option_type_override: _activeTradeSetup.type === 'LONG' ? 'CE' : 'PE',
       screenshot_base64: screenshotBase64,
     };
 
@@ -19053,6 +19139,198 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const tag = idx === 0 ? 'W1' : `W${idx + 1}`;
         return `<option value="${exp}" ${exp === curExp ? 'selected' : ''}>${exp} (${tag})</option>`;
       }).join('');
+    }
+    if (typeof populateQuickBuyControlsFromChain === 'function') {
+      populateQuickBuyControlsFromChain(chain);
+    }
+  }
+
+  // --- Floating Direct Buy CE / PE Quick-Order Bar Helpers ---
+  window._quickBuyChainCache = window._quickBuyChainCache || null;
+
+  function _getQuickBuyBaseSymbol() {
+    const u = String(_lwSymbol || 'NIFTY').toUpperCase();
+    return u.includes('BANK') ? 'BANKNIFTY' : 'NIFTY';
+  }
+
+  function populateQuickBuyControlsFromChain(chain) {
+    if (!chain || !Array.isArray(chain.strikes) || chain.strikes.length === 0) return;
+    window._quickBuyChainCache = chain;
+    const expSel = document.getElementById('chart-quick-expiry');
+    const setupExpSel = document.getElementById('trade-input-expiry');
+    const strikeSel = document.getElementById('chart-quick-strike');
+
+    if (Array.isArray(chain.expiry_dates) && chain.expiry_dates.length > 0) {
+      const curExp = (expSel && expSel.value) || chain.expiry || chain.expiry_dates[0];
+      const optsHtml = chain.expiry_dates.map((exp, idx) => {
+        const tag = idx === 0 ? 'W1' : `W${idx + 1}`;
+        return `<option value="${exp}" ${exp === curExp ? 'selected' : ''}>${exp} (${tag})</option>`;
+      }).join('');
+      if (expSel) expSel.innerHTML = optsHtml;
+      if (setupExpSel) setupExpSel.innerHTML = optsHtml;
+    }
+
+    if (strikeSel) {
+      const prevStrike = strikeSel.value || '';
+      const atm = chain.atm_strike ? String(chain.atm_strike) : String(chain.strikes[0].strike);
+      strikeSel.innerHTML = chain.strikes.map(r => {
+        const k = String(r.strike);
+        const tag = r.is_atm ? '⚡ ' : '';
+        return `<option value="${k}">${tag}${k}</option>`;
+      }).join('');
+      const targetVal = prevStrike && chain.strikes.some(r => String(r.strike) === prevStrike) ? prevStrike : atm;
+      strikeSel.value = targetVal;
+    }
+    updateQuickBuyLtpBadges();
+  }
+
+  function updateQuickBuyLtpBadges() {
+    const chain = window._quickBuyChainCache;
+    const ceEl = document.getElementById('quick-buy-ce-ltp');
+    const peEl = document.getElementById('quick-buy-pe-ltp');
+    const strikeSel = document.getElementById('chart-quick-strike');
+    if (!chain || !Array.isArray(chain.strikes) || !strikeSel) return;
+    const chosenStrike = parseInt(strikeSel.value, 10);
+    const row = chain.strikes.find(r => Number(r.strike) === chosenStrike) || chain.strikes.find(r => r.is_atm);
+    if (!row) return;
+    if (ceEl && row.ce && row.ce.ltp != null) ceEl.innerText = `₹${Number(row.ce.ltp).toFixed(1)}`;
+    if (peEl && row.pe && row.pe.ltp != null) peEl.innerText = `₹${Number(row.pe.ltp).toFixed(1)}`;
+  }
+
+  async function onQuickBuyExpiryChange(expiryVal) {
+    const sym = _getQuickBuyBaseSymbol();
+    const setupExpSel = document.getElementById('trade-input-expiry');
+    const builderExpSel = document.getElementById('chart-strike-expiry-select');
+    if (setupExpSel && expiryVal) setupExpSel.value = expiryVal;
+    if (builderExpSel && expiryVal) builderExpSel.value = expiryVal;
+    if (_activeTradeSetup) {
+      _activeTradeSetup.expiry = expiryVal;
+      updateTradeSetupMetrics();
+    }
+    try {
+      const qs = expiryVal ? `&expiry=${encodeURIComponent(expiryVal)}` : '';
+      const resp = await fetch(`/api/option_chain?symbol=${encodeURIComponent(sym)}${qs}`);
+      const data = await resp.json();
+      if (data && data.status === 'ok' && data.chain) {
+        populateQuickBuyControlsFromChain(data.chain);
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`📅 Expiry switched to ${expiryVal} (${sym}) — live CE/PE LTPs updated!`);
+        }
+      }
+    } catch (e) {
+      console.warn('Quick buy expiry fetch error:', e);
+    }
+  }
+
+  function onTradeSetupExpiryChange(expiryVal) {
+    const quickExpSel = document.getElementById('chart-quick-expiry');
+    if (quickExpSel && expiryVal) quickExpSel.value = expiryVal;
+    onQuickBuyExpiryChange(expiryVal);
+  }
+
+  function onQuickBuyStrikeChange(strikeVal) {
+    updateQuickBuyLtpBadges();
+    const setupStrikeInp = document.getElementById('trade-input-strike');
+    if (setupStrikeInp && strikeVal) setupStrikeInp.value = strikeVal;
+    if (_activeTradeSetup && strikeVal) {
+      _activeTradeSetup.strike = parseInt(strikeVal, 10) || null;
+      updateTradeSetupMetrics();
+    }
+  }
+
+  function adjustQuickBuyLots(delta) {
+    const inp = document.getElementById('chart-quick-lots');
+    if (!inp) return;
+    let v = (parseInt(inp.value, 10) || 1) + delta;
+    if (v < 1) v = 1;
+    if (v > 50) v = 50;
+    inp.value = String(v);
+  }
+
+  async function executeQuickChartBuy(optType) {
+    const isCE = String(optType).toUpperCase() === 'CE';
+    const baseSym = _getQuickBuyBaseSymbol();
+    const isBank = baseSym === 'BANKNIFTY';
+    const step = isBank ? 100 : 50;
+    const defaultSpan = isBank ? 250 : 100;
+    const defaultSlSpan = isBank ? 125 : 50;
+
+    const btn = document.getElementById(isCE ? 'btn-quick-buy-ce' : 'btn-quick-buy-pe');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '⏳ ...';
+    }
+
+    try {
+      const chain = window._quickBuyChainCache;
+      let spot = (chain && chain.spot_price) ? Number(chain.spot_price) : 0;
+      if (!spot || spot <= 0) {
+        spot = (_lastCandle && _lastCandle.close) ? Number(_lastCandle.close)
+          : ((_cachedCandles && _cachedCandles.length > 0) ? Number(_cachedCandles[_cachedCandles.length - 1].close) : (isBank ? 53500 : 25800));
+      }
+
+      const expSel = document.getElementById('chart-quick-expiry');
+      const strikeSel = document.getElementById('chart-quick-strike');
+      const lotsInp = document.getElementById('chart-quick-lots');
+      const routeSel = document.getElementById('trade-input-route');
+
+      const expiry = expSel && expSel.value ? expSel.value : null;
+      const strikeParsed = strikeSel && strikeSel.value ? parseInt(strikeSel.value, 10) : NaN;
+      const strike = Number.isFinite(strikeParsed) && strikeParsed > 0 ? strikeParsed : Math.round(spot / step) * step;
+      const lots = Math.max(1, parseInt(lotsInp ? lotsInp.value : '1', 10) || 1);
+      const routeVal = _isReplayActive ? 'REPLAY' : (routeSel ? routeSel.value : 'AUTO');
+
+      const entrySpot = Number(spot.toFixed(2));
+      const targetSpot = isCE ? Number((entrySpot + defaultSpan).toFixed(2)) : Number((entrySpot - defaultSpan).toFixed(2));
+      const slSpot = isCE ? Number((entrySpot - defaultSlSpan).toFixed(2)) : Number((entrySpot + defaultSlSpan).toFixed(2));
+
+      let screenshotBase64 = null;
+      try {
+        if (_lwChart && typeof _lwChart.takeScreenshot === 'function') {
+          const canvas = _lwChart.takeScreenshot();
+          if (canvas) screenshotBase64 = canvas.toDataURL('image/png');
+        }
+      } catch (e) {}
+
+      const resp = await fetch('/api/chart/execute_setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: baseSym,
+          setup_type: isCE ? 'LONG' : 'SHORT',
+          option_type_override: isCE ? 'CE' : 'PE',
+          strike_override: strike,
+          expiry: expiry,
+          entry_spot: entrySpot,
+          target_spot: targetSpot,
+          sl_spot: slSpot,
+          lots: lots,
+          mode: routeVal,
+          screenshot_base64: screenshotBase64,
+        })
+      });
+      const data = await resp.json();
+      if (resp.ok && data.status === 'ok') {
+        const t = data.trade || {};
+        const expTag = t.expiry ? ` Exp ${t.expiry}` : '';
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`🚀 BOUGHT ${t.lots || lots}L ${t.symbol || baseSym} ${t.strike || strike} ${t.option_type || optType}${expTag} @ ₹${Number(t.premium || 0).toFixed(2)} (${t.broker || routeVal})`);
+        }
+      } else {
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`❌ Buy failed: ${data.message || 'Unknown error'}`);
+        }
+      }
+    } catch (err) {
+      if (typeof showGotoToast === 'function') {
+        showGotoToast(`❌ Network error: ${err.message}`);
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
     }
   }
 
@@ -25615,6 +25893,9 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                     lots=int(data.get("lots", 1)),
                     mode=data.get("mode", "AUTO"),
                     screenshot_base64=data.get("screenshot_base64"),
+                    expiry=data.get("expiry"),
+                    strike_override=int(data["strike_override"]) if data.get("strike_override") not in (None, "", 0, "0") else None,
+                    option_type_override=data.get("option_type_override"),
                 )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

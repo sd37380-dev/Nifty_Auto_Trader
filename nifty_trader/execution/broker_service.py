@@ -131,9 +131,14 @@ class BrokerService:
                         created_at TEXT NOT NULL,
                         closed_at TEXT,
                         exit_price REAL,
-                        net_pnl REAL
+                        net_pnl REAL,
+                        expiry TEXT
                     )
                 """)
+                # Backwards-compatible migration for existing DBs
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(chart_trades)").fetchall()}
+                if "expiry" not in cols:
+                    conn.execute("ALTER TABLE chart_trades ADD COLUMN expiry TEXT")
             conn.close()
         except Exception as e:
             logger.warning("Error initializing chart_trades table: %s", e)
@@ -554,37 +559,81 @@ class BrokerService:
         lots: int = 1,
         mode: str = "AUTO",
         screenshot_base64: Optional[str] = None,
+        expiry: Optional[str] = None,
+        strike_override: Optional[int] = None,
+        option_type_override: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Executes a trade placed visually on the chart:
-        1. Derives strike (ATM), option type (CE/PE), and delta-adjusted SL/Target points.
-        2. Saves chart screenshot PNG to disk.
-        3. Routes to Broker (if connected and requested) or Paper Trading Simulator.
-        4. Logs to SQLite and log file.
-        5. Sends instant Telegram notification with attached screenshot.
+        1. Derives underlying, strike (override/parsed/ATM), option type (CE/PE), and expiry.
+        2. Fetches live option premium for the exact chosen expiry & strike.
+        3. Saves chart screenshot PNG to disk.
+        4. Routes to Broker (if connected and requested) or Paper Trading Simulator.
+        5. Logs to SQLite and log file.
+        6. Sends instant Telegram notification with attached screenshot.
         """
-        is_bank = "BANK" in symbol.upper()
+        raw_symbol = str(symbol or "NIFTY").strip()
+        parsed_expiry = None
+        parsed_strike = None
+        parsed_opt_type = None
+        if "|" in raw_symbol:
+            raw_symbol, parsed_expiry = raw_symbol.split("|", 1)
+            parsed_expiry = parsed_expiry.strip() or None
+        upper_raw = raw_symbol.upper()
+        base_symbol = "BANKNIFTY" if "BANK" in upper_raw else "NIFTY"
+        # Parse strike chart format e.g. NIFTY_25800_CE
+        parts = upper_raw.split("_")
+        if len(parts) >= 3 and parts[-1] in ("CE", "PE") and parts[-2].isdigit():
+            parsed_strike = int(parts[-2])
+            parsed_opt_type = parts[-1]
+
+        is_bank = "BANK" in base_symbol
         step = 100 if is_bank else 50
         lot_size = 30 if is_bank else 65
+        lots = max(1, int(lots or 1))
         qty = lots * lot_size
 
-        is_long = setup_type.upper() == "LONG"
-        option_type = "CE" if is_long else "PE"
-        strike = int(round(entry_spot / step) * step)
+        selected_expiry = (str(expiry).strip() if expiry else "") or parsed_expiry or None
+        if selected_expiry in ("undefined", "null", "None", ""):
+            selected_expiry = None
 
-        # Estimate option premium from spot or option chain
+        is_long = setup_type.upper() == "LONG"
+        opt_override = str(option_type_override).strip().upper() if option_type_override else ""
+        if opt_override in ("CE", "PE"):
+            option_type = opt_override
+            is_long = option_type == "CE"
+        elif parsed_opt_type in ("CE", "PE") and setup_type.upper() not in ("LONG", "SHORT"):
+            option_type = parsed_opt_type
+            is_long = option_type == "CE"
+        else:
+            option_type = "CE" if is_long else "PE"
+
+        if strike_override is not None and int(strike_override) > 0:
+            strike = int(strike_override)
+        elif parsed_strike is not None and parsed_strike > 0 and base_symbol != upper_raw:
+            strike = parsed_strike
+        else:
+            strike = int(round(entry_spot / step) * step)
+
+        # Estimate option premium from live option chain for selected expiry & strike
         est_premium = 120.0
+        resolved_expiry = selected_expiry
         try:
             from nifty_trader.market_data.option_chain_service import get_option_chain_service
             ocs = get_option_chain_service(self.root_dir)
-            chain = ocs.get_option_chain(symbol)
-            if chain and "strikes" in chain:
-                for row in chain["strikes"]:
-                    if int(row.get("strike", 0)) == strike:
-                        est_premium = float(row.get(option_type.lower(), {}).get("ltp", 120.0))
-                        break
+            chain = ocs.get_option_chain(base_symbol, expiry=selected_expiry)
+            if chain:
+                if not resolved_expiry and chain.get("expiry"):
+                    resolved_expiry = str(chain.get("expiry"))
+                if "strikes" in chain:
+                    for row in chain["strikes"]:
+                        if int(row.get("strike", 0)) == strike:
+                            est_premium = float(row.get(option_type.lower(), {}).get("ltp", 120.0))
+                            break
         except Exception:
             pass
+
+        symbol = base_symbol
 
         # Risk parameters
         target_pts = abs(target_spot - entry_spot)
@@ -678,6 +727,7 @@ class BrokerService:
                     symbol=symbol,
                     strike=strike,
                     option_type=option_type,
+                    expiry=resolved_expiry,
                     lots=lots,
                     premium=est_premium,
                     sl_points=opt_sl_pts,
@@ -699,7 +749,8 @@ class BrokerService:
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file = log_dir / "chart_trades.log"
         log_entry = (
-            f"[{created_at_str}] 🚀 CHART TRADE: {setup_type.upper()} | {symbol} {strike} {option_type} | "
+            f"[{created_at_str}] 🚀 CHART TRADE: {setup_type.upper()} | {symbol} {strike} {option_type} "
+            f"(Exp: {resolved_expiry or 'NEAREST'}) | "
             f"Lots: {lots} ({qty} qty) | Entry Spot: ₹{entry_spot:,.2f} | Target Spot: ₹{target_spot:,.2f} (+{target_pts:,.2f} pts) | "
             f"SL Spot: ₹{sl_spot:,.2f} (-{sl_pts:,.2f} pts) | R:R: {rr_str} | Est Prem: ₹{est_premium:.2f} | "
             f"Route: {broker_name} | ID: {trade_id} | Screenshot: {Path(screenshot_path).name if screenshot_path else 'None'}\n"
@@ -716,13 +767,19 @@ class BrokerService:
             conn = sqlite3.connect(str(db_path), timeout=5.0)
             with conn:
                 conn.execute("""
-                    INSERT OR REPLACE INTO chart_trades VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    INSERT OR REPLACE INTO chart_trades (
+                        trade_id, symbol, setup_type, option_type, strike,
+                        entry_spot, target_spot, sl_spot, premium,
+                        lots, qty, risk_reward, mode, broker, broker_order_id,
+                        screenshot_path, status, created_at, closed_at,
+                        exit_price, net_pnl, expiry
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (
                     trade_id, symbol, setup_type.upper(), option_type, strike,
                     entry_spot, target_spot, sl_spot, est_premium,
                     lots, qty, rr_str, "BROKER_LIVE" if route_to_broker else "PAPER",
                     broker_name, broker_order_id, screenshot_path or "",
-                    exec_status, created_at_str, None, None, None
+                    exec_status, created_at_str, None, None, None, resolved_expiry or ""
                 ))
             conn.close()
         except Exception as db_err:
@@ -734,6 +791,7 @@ class BrokerService:
             "setup_type": setup_type.upper(),
             "option_type": option_type,
             "strike": strike,
+            "expiry": resolved_expiry or "",
             "entry_spot": entry_spot,
             "target_spot": target_spot,
             "sl_spot": sl_spot,
@@ -758,10 +816,11 @@ class BrokerService:
         except Exception as tele_err:
             logger.warning("Could not dispatch Telegram chart trade alert: %s", tele_err)
 
+        exp_label = f" ({resolved_expiry})" if resolved_expiry else ""
         return {
             "status": "ok",
             "trade": trade_info,
-            "message": f"Successfully executed {setup_type.upper()} ({symbol} {strike} {option_type}) on {broker_name}!",
+            "message": f"Successfully executed {setup_type.upper()} ({symbol} {strike} {option_type}{exp_label}) on {broker_name}!",
         }
 
     def list_chart_trades(self, limit: int = 50) -> List[Dict[str, Any]]:
