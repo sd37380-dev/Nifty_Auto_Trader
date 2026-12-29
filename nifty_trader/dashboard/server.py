@@ -3973,6 +3973,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <button type="button" onclick="setQuadPreset('indices')" class="btn" style="background: #1e293b; color: #38bdf8; border: 1px solid var(--border); padding: 3px 10px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; cursor: pointer;">
           📊 4 Major Indices
         </button>
+        <button type="button" onclick="setQuadPreset('same_symbol_mtf')" class="btn" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(5, 150, 105, 0.35) 100%); color: #34d399; border: 1px solid #10b981; padding: 3px 10px; font-size: 0.72rem; font-weight: 800; border-radius: 4px; cursor: pointer;" title="Put the SAME symbol (Cell 0) on all 4 panes with 5m, 15m, 1h &amp; 1D timeframes">
+          🔁 Same Symbol MTF (5m/15m/1h/1D)
+        </button>
+        <button type="button" onclick="syncAllQuadSymbolsToCell0()" class="btn" style="background: #1e293b; color: #c084fc; border: 1px solid rgba(192, 132, 252, 0.5); padding: 3px 10px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; cursor: pointer;" title="Copy Cell 0 symbol to all 4 charts while keeping each pane's own timeframe &amp; indicators">
+          ⇄ Sync Symbol to All 4
+        </button>
         <button type="button" onclick="setQuadPreset('banks')" class="btn" style="background: #1e293b; color: #94a3b8; border: 1px solid var(--border); padding: 3px 10px; font-size: 0.72rem; font-weight: 700; border-radius: 4px; cursor: pointer;">
           🏦 Top Banking Drivers
         </button>
@@ -4039,8 +4045,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" id="quad-ind-btn-0" onclick="toggleQuadIndicatorBar(0)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 1">fx</button>
               <button type="button" onclick="soloQuadChart(0)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
+          </div>
+          <div id="quad-ind-bar-0" style="display: none; align-items: center; gap: 4px; flex-wrap: wrap; padding: 3px 6px; margin-bottom: 3px; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 4px;">
+            <span style="font-size: 0.60rem; font-weight: 800; color: #94a3b8;">IND:</span>
+            <button type="button" class="quad-ind-opt-0-ema9" onclick="toggleQuadIndicator(0, 'ema9')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 9</button>
+            <button type="button" class="quad-ind-opt-0-ema20" onclick="toggleQuadIndicator(0, 'ema20')" style="background: #1e293b; color: #f59e0b; border: 1px solid rgba(245,158,11,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 20</button>
+            <button type="button" class="quad-ind-opt-0-ema50" onclick="toggleQuadIndicator(0, 'ema50')" style="background: #1e293b; color: #a855f7; border: 1px solid rgba(168,85,247,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 50</button>
+            <button type="button" class="quad-ind-opt-0-ema200" onclick="toggleQuadIndicator(0, 'ema200')" style="background: #1e293b; color: #ef4444; border: 1px solid rgba(239,68,68,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 200</button>
+            <button type="button" class="quad-ind-opt-0-vwap" onclick="toggleQuadIndicator(0, 'vwap')" style="background: #1e293b; color: #10b981; border: 1px solid rgba(16,185,129,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">VWAP</button>
+            <button type="button" class="quad-ind-opt-0-bb" onclick="toggleQuadIndicator(0, 'bb')" style="background: #1e293b; color: #93c5fd; border: 1px solid rgba(147,197,253,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">BB</button>
+            <button type="button" class="quad-ind-opt-0-vol" onclick="toggleQuadIndicator(0, 'vol')" style="background: #1e293b; color: #2dd4bf; border: 1px solid rgba(45,212,191,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">Vol</button>
+            <button type="button" onclick="copyQuadIndicatorsToAll(0)" style="margin-left: auto; background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); border-radius: 3px; padding: 1px 5px; font-size: 0.58rem; font-weight: 800; cursor: pointer;" title="Copy this chart's indicators to all 4 charts">All 4</button>
           </div>
           <div id="quad-chart-canvas-0" style="width: 100%; flex: 1; min-height: 250px;"></div>
           <div id="quad-loading-0" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
@@ -4106,8 +4124,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" id="quad-ind-btn-1" onclick="toggleQuadIndicatorBar(1)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 2">fx</button>
               <button type="button" onclick="soloQuadChart(1)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
+          </div>
+          <div id="quad-ind-bar-1" style="display: none; align-items: center; gap: 4px; flex-wrap: wrap; padding: 3px 6px; margin-bottom: 3px; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 4px;">
+            <span style="font-size: 0.60rem; font-weight: 800; color: #94a3b8;">IND:</span>
+            <button type="button" class="quad-ind-opt-1-ema9" onclick="toggleQuadIndicator(1, 'ema9')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 9</button>
+            <button type="button" class="quad-ind-opt-1-ema20" onclick="toggleQuadIndicator(1, 'ema20')" style="background: #1e293b; color: #f59e0b; border: 1px solid rgba(245,158,11,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 20</button>
+            <button type="button" class="quad-ind-opt-1-ema50" onclick="toggleQuadIndicator(1, 'ema50')" style="background: #1e293b; color: #a855f7; border: 1px solid rgba(168,85,247,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 50</button>
+            <button type="button" class="quad-ind-opt-1-ema200" onclick="toggleQuadIndicator(1, 'ema200')" style="background: #1e293b; color: #ef4444; border: 1px solid rgba(239,68,68,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 200</button>
+            <button type="button" class="quad-ind-opt-1-vwap" onclick="toggleQuadIndicator(1, 'vwap')" style="background: #1e293b; color: #10b981; border: 1px solid rgba(16,185,129,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">VWAP</button>
+            <button type="button" class="quad-ind-opt-1-bb" onclick="toggleQuadIndicator(1, 'bb')" style="background: #1e293b; color: #93c5fd; border: 1px solid rgba(147,197,253,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">BB</button>
+            <button type="button" class="quad-ind-opt-1-vol" onclick="toggleQuadIndicator(1, 'vol')" style="background: #1e293b; color: #2dd4bf; border: 1px solid rgba(45,212,191,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">Vol</button>
+            <button type="button" onclick="copyQuadIndicatorsToAll(1)" style="margin-left: auto; background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); border-radius: 3px; padding: 1px 5px; font-size: 0.58rem; font-weight: 800; cursor: pointer;" title="Copy this chart's indicators to all 4 charts">All 4</button>
           </div>
           <div id="quad-chart-canvas-1" style="width: 100%; flex: 1; min-height: 250px;"></div>
           <div id="quad-loading-1" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
@@ -4173,8 +4203,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" id="quad-ind-btn-2" onclick="toggleQuadIndicatorBar(2)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 3">fx</button>
               <button type="button" onclick="soloQuadChart(2)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
+          </div>
+          <div id="quad-ind-bar-2" style="display: none; align-items: center; gap: 4px; flex-wrap: wrap; padding: 3px 6px; margin-bottom: 3px; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 4px;">
+            <span style="font-size: 0.60rem; font-weight: 800; color: #94a3b8;">IND:</span>
+            <button type="button" class="quad-ind-opt-2-ema9" onclick="toggleQuadIndicator(2, 'ema9')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 9</button>
+            <button type="button" class="quad-ind-opt-2-ema20" onclick="toggleQuadIndicator(2, 'ema20')" style="background: #1e293b; color: #f59e0b; border: 1px solid rgba(245,158,11,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 20</button>
+            <button type="button" class="quad-ind-opt-2-ema50" onclick="toggleQuadIndicator(2, 'ema50')" style="background: #1e293b; color: #a855f7; border: 1px solid rgba(168,85,247,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 50</button>
+            <button type="button" class="quad-ind-opt-2-ema200" onclick="toggleQuadIndicator(2, 'ema200')" style="background: #1e293b; color: #ef4444; border: 1px solid rgba(239,68,68,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 200</button>
+            <button type="button" class="quad-ind-opt-2-vwap" onclick="toggleQuadIndicator(2, 'vwap')" style="background: #1e293b; color: #10b981; border: 1px solid rgba(16,185,129,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">VWAP</button>
+            <button type="button" class="quad-ind-opt-2-bb" onclick="toggleQuadIndicator(2, 'bb')" style="background: #1e293b; color: #93c5fd; border: 1px solid rgba(147,197,253,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">BB</button>
+            <button type="button" class="quad-ind-opt-2-vol" onclick="toggleQuadIndicator(2, 'vol')" style="background: #1e293b; color: #2dd4bf; border: 1px solid rgba(45,212,191,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">Vol</button>
+            <button type="button" onclick="copyQuadIndicatorsToAll(2)" style="margin-left: auto; background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); border-radius: 3px; padding: 1px 5px; font-size: 0.58rem; font-weight: 800; cursor: pointer;" title="Copy this chart's indicators to all 4 charts">All 4</button>
           </div>
           <div id="quad-chart-canvas-2" style="width: 100%; flex: 1; min-height: 250px;"></div>
           <div id="quad-loading-2" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
@@ -4240,8 +4282,20 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" id="quad-ind-btn-3" onclick="toggleQuadIndicatorBar(3)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 4">fx</button>
               <button type="button" onclick="soloQuadChart(3)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
+          </div>
+          <div id="quad-ind-bar-3" style="display: none; align-items: center; gap: 4px; flex-wrap: wrap; padding: 3px 6px; margin-bottom: 3px; background: rgba(2, 6, 23, 0.85); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 4px;">
+            <span style="font-size: 0.60rem; font-weight: 800; color: #94a3b8;">IND:</span>
+            <button type="button" class="quad-ind-opt-3-ema9" onclick="toggleQuadIndicator(3, 'ema9')" style="background: #1e293b; color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 9</button>
+            <button type="button" class="quad-ind-opt-3-ema20" onclick="toggleQuadIndicator(3, 'ema20')" style="background: #1e293b; color: #f59e0b; border: 1px solid rgba(245,158,11,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 20</button>
+            <button type="button" class="quad-ind-opt-3-ema50" onclick="toggleQuadIndicator(3, 'ema50')" style="background: #1e293b; color: #a855f7; border: 1px solid rgba(168,85,247,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 50</button>
+            <button type="button" class="quad-ind-opt-3-ema200" onclick="toggleQuadIndicator(3, 'ema200')" style="background: #1e293b; color: #ef4444; border: 1px solid rgba(239,68,68,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">EMA 200</button>
+            <button type="button" class="quad-ind-opt-3-vwap" onclick="toggleQuadIndicator(3, 'vwap')" style="background: #1e293b; color: #10b981; border: 1px solid rgba(16,185,129,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">VWAP</button>
+            <button type="button" class="quad-ind-opt-3-bb" onclick="toggleQuadIndicator(3, 'bb')" style="background: #1e293b; color: #93c5fd; border: 1px solid rgba(147,197,253,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">BB</button>
+            <button type="button" class="quad-ind-opt-3-vol" onclick="toggleQuadIndicator(3, 'vol')" style="background: #1e293b; color: #2dd4bf; border: 1px solid rgba(45,212,191,0.35); border-radius: 3px; padding: 1px 5px; font-size: 0.60rem; font-weight: 700; cursor: pointer;">Vol</button>
+            <button type="button" onclick="copyQuadIndicatorsToAll(3)" style="margin-left: auto; background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.4); border-radius: 3px; padding: 1px 5px; font-size: 0.58rem; font-weight: 800; cursor: pointer;" title="Copy this chart's indicators to all 4 charts">All 4</button>
           </div>
           <div id="quad-chart-canvas-3" style="width: 100%; flex: 1; min-height: 250px;"></div>
           <div id="quad-loading-3" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15,23,42,0.8); display: flex; align-items: center; justify-content: center; z-index: 5; font-size: 0.75rem; color: #38bdf8;">⏳ Loading...</div>
@@ -20689,8 +20743,201 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     }
   }
 
+  // --- Per-Pane Independent Indicators & Multi-Timeframe Helpers for Quad Charts ---
+  let _quadIndSeries = [{}, {}, {}, {}];
+  let _quadIndicators = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('nifty_quad_indicators_v1') || 'null');
+      if (Array.isArray(saved) && saved.length === 4) return saved;
+    } catch (e) {}
+    return [{}, {}, {}, {}];
+  })();
+
+  const _QUAD_IND_META = {
+    ema9:   { color: '#38bdf8', period: 9,   title: 'EMA 9' },
+    ema20:  { color: '#f59e0b', period: 20,  title: 'EMA 20' },
+    ema50:  { color: '#a855f7', period: 50,  title: 'EMA 50' },
+    ema200: { color: '#ef4444', period: 200, title: 'EMA 200' },
+    vwap:   { color: '#10b981', title: 'VWAP' },
+    bb:     { color: '#93c5fd', title: 'BB' },
+    vol:    { color: '#2dd4bf', title: 'Vol' },
+  };
+
+  function _saveQuadIndicators() {
+    try { localStorage.setItem('nifty_quad_indicators_v1', JSON.stringify(_quadIndicators)); } catch (e) {}
+  }
+
+  function _syncQuadIndicatorButtons(idx) {
+    const cfg = _quadIndicators[idx] || {};
+    let activeCount = 0;
+    Object.keys(_QUAD_IND_META).forEach(k => {
+      const on = !!cfg[k];
+      if (on) activeCount++;
+      const btn = document.querySelector(`.quad-ind-opt-${idx}-${k}`);
+      if (btn) {
+        const col = _QUAD_IND_META[k].color;
+        btn.style.background = on ? col : '#1e293b';
+        btn.style.color = on ? '#0f172a' : col;
+        btn.style.borderColor = col;
+      }
+    });
+    const fxBtn = document.getElementById(`quad-ind-btn-${idx}`);
+    if (fxBtn) {
+      fxBtn.innerText = activeCount > 0 ? `fx (${activeCount})` : 'fx';
+      fxBtn.style.background = activeCount > 0 ? 'rgba(250, 204, 21, 0.22)' : '#1e293b';
+      fxBtn.style.borderColor = activeCount > 0 ? '#facc15' : 'rgba(250, 204, 21, 0.45)';
+    }
+  }
+
+  function toggleQuadIndicatorBar(idx) {
+    const bar = document.getElementById(`quad-ind-bar-${idx}`);
+    if (!bar) return;
+    const isHidden = bar.style.display === 'none' || !bar.style.display;
+    bar.style.display = isHidden ? 'flex' : 'none';
+    _syncQuadIndicatorButtons(idx);
+    setTimeout(resizeQuadCharts, 30);
+  }
+
+  function toggleQuadIndicator(idx, key) {
+    if (!_quadIndicators[idx]) _quadIndicators[idx] = {};
+    _quadIndicators[idx][key] = !_quadIndicators[idx][key];
+    _saveQuadIndicators();
+    _syncQuadIndicatorButtons(idx);
+    applyQuadIndicatorsForIndex(idx, _quadCandles[idx] || []);
+  }
+
+  function copyQuadIndicatorsToAll(srcIdx) {
+    const src = _quadIndicators[srcIdx] || {};
+    for (let i = 0; i < 4; i++) {
+      _quadIndicators[i] = { ...src };
+      _syncQuadIndicatorButtons(i);
+      applyQuadIndicatorsForIndex(i, _quadCandles[i] || []);
+    }
+    _saveQuadIndicators();
+    if (typeof showGotoToast === 'function') {
+      showGotoToast(`fx Copied Chart ${srcIdx + 1} indicators to all 4 Quad charts!`);
+    }
+  }
+
+  function applyQuadIndicatorsForIndex(idx, candles) {
+    const chart = _quadCharts[idx];
+    if (!chart) return;
+    const cfg = _quadIndicators[idx] || {};
+    const store = _quadIndSeries[idx] || (_quadIndSeries[idx] = {});
+    _syncQuadIndicatorButtons(idx);
+
+    // Volume toggle per pane
+    if (_quadVolumeSeries[idx]) {
+      const globalVol = document.getElementById('nc-toggle-vol') ? document.getElementById('nc-toggle-vol').checked : false;
+      const showVol = cfg.vol !== undefined ? !!cfg.vol : globalVol;
+      try { _quadVolumeSeries[idx].applyOptions({ visible: showVol }); } catch (e) {}
+    }
+
+    if (!Array.isArray(candles) || candles.length === 0) return;
+
+    // EMAs
+    ['ema9', 'ema20', 'ema50', 'ema200'].forEach(key => {
+      const on = !!cfg[key];
+      const meta = _QUAD_IND_META[key];
+      if (on && !store[key]) {
+        store[key] = chart.addLineSeries({
+          color: meta.color,
+          lineWidth: 1.4,
+          title: meta.title,
+          priceLineVisible: false,
+          lastValueVisible: true,
+        });
+      }
+      if (store[key]) {
+        store[key].applyOptions({ visible: on });
+        if (on && typeof calculateEMA === 'function') {
+          store[key].setData(calculateEMA(candles, meta.period));
+        }
+      }
+    });
+
+    // VWAP
+    {
+      const on = !!cfg.vwap;
+      if (on && !store.vwap) {
+        store.vwap = chart.addLineSeries({
+          color: '#10b981',
+          lineWidth: 1.5,
+          lineStyle: LightweightCharts.LineStyle.Dashed,
+          title: 'VWAP',
+          priceLineVisible: false,
+          lastValueVisible: true,
+        });
+      }
+      if (store.vwap) {
+        store.vwap.applyOptions({ visible: on });
+        if (on && typeof calculateVWAP === 'function') {
+          store.vwap.setData(calculateVWAP(candles));
+        }
+      }
+    }
+
+    // Bollinger Bands (20, 2)
+    {
+      const on = !!cfg.bb;
+      if (on && !store.bbUpper) {
+        store.bbUpper = chart.addLineSeries({ color: 'rgba(147,197,253,0.75)', lineWidth: 1, title: 'BB U', priceLineVisible: false, lastValueVisible: false });
+        store.bbMid   = chart.addLineSeries({ color: 'rgba(147,197,253,0.45)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, title: 'BB M', priceLineVisible: false, lastValueVisible: false });
+        store.bbLower = chart.addLineSeries({ color: 'rgba(147,197,253,0.75)', lineWidth: 1, title: 'BB L', priceLineVisible: false, lastValueVisible: false });
+      }
+      if (store.bbUpper) {
+        store.bbUpper.applyOptions({ visible: on });
+        store.bbMid.applyOptions({ visible: on });
+        store.bbLower.applyOptions({ visible: on });
+        if (on && typeof calculateBollingerBands === 'function') {
+          const bb = calculateBollingerBands(candles, 20, 2);
+          store.bbUpper.setData(bb.upper);
+          store.bbMid.setData(bb.middle);
+          store.bbLower.setData(bb.lower);
+        }
+      }
+    }
+  }
+
+  function _highlightQuadTfButtons(idx, intv) {
+    document.querySelectorAll(`.quad-tf-btn-${idx}`).forEach(b => {
+      const txt = (b.innerText || '').trim().toLowerCase();
+      const target = String(intv || '5m').toLowerCase();
+      const isMatch = (txt === target) || (target === '1d' && txt === '1d') || (target === '1w' && txt === '1w');
+      if (isMatch) {
+        b.style.background = 'var(--accent)';
+        b.style.color = 'white';
+        b.style.border = '1px solid var(--accent)';
+        b.style.fontWeight = '700';
+      } else {
+        b.style.background = 'var(--btn-muted-bg)';
+        b.style.color = 'var(--text-secondary)';
+        b.style.border = '1px solid var(--border)';
+        b.style.fontWeight = 'normal';
+      }
+    });
+  }
+
+  function syncAllQuadSymbolsToCell0() {
+    const sym = _quadSymbols[0] || _lwSymbol || 'NIFTY';
+    for (let i = 0; i < 4; i++) {
+      _quadSymbols[i] = sym;
+      const sel = document.getElementById(`quad-symbol-${i}`);
+      if (sel) sel.value = sym;
+      fetchQuadCandles(i);
+    }
+    autoSaveChartWorkspace();
+    if (typeof showGotoToast === 'function') {
+      showGotoToast(`⇄ Synced all 4 Quad charts to ${sym} (timeframes & indicators preserved)`);
+    }
+  }
+
   function setQuadPreset(type) {
-    if (type === 'spot_futures') {
+    if (type === 'same_symbol_mtf') {
+      const baseSym = _quadSymbols[0] || _lwSymbol || 'NIFTY';
+      _quadSymbols = [baseSym, baseSym, baseSym, baseSym];
+      _quadIntervals = ['5m', '15m', '1h', '1d'];
+    } else if (type === 'spot_futures') {
       _quadSymbols = ['NIFTY', 'NIFTY_FUT', 'BANKNIFTY', 'BANKNIFTY_FUT'];
     } else if (type === 'indices') {
       _quadSymbols = ['NIFTY', 'BANKNIFTY', 'GIFT NIFTY', 'SENSEX'];
@@ -20700,11 +20947,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     for (let i = 0; i < 4; i++) {
       const selectEl = document.getElementById(`quad-symbol-${i}`);
       if (selectEl) selectEl.value = _quadSymbols[i];
+      _highlightQuadTfButtons(i, _quadIntervals[i]);
       fetchQuadCandles(i);
     }
     autoSaveChartWorkspace();
     if (typeof showGotoToast === 'function') {
-      showGotoToast(`⚡ Quad Layout: ${type.toUpperCase().replace('_', ' ')}`);
+      showGotoToast(`⚡ Quad Layout: ${type.toUpperCase().replace(/_/g, ' ')}`);
     }
   }
 
@@ -20818,6 +21066,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       try { applyQuadCprForIndex(idx, data.candles, intv); } catch (e) { console.warn(`Quad chart ${idx} CPR error:`, e); }
       try { applyQuadDowForIndex(idx, data.candles, intv); } catch (e) { console.warn(`Quad chart ${idx} Dow error:`, e); }
       try { applyQuadTrendlineForIndex(idx, data.candles, intv); } catch (e) { console.warn(`Quad chart ${idx} Trendline error:`, e); }
+      try { applyQuadIndicatorsForIndex(idx, data.candles); } catch (e) { console.warn(`Quad chart ${idx} Indicators error:`, e); }
 
       const last = data.candles[data.candles.length - 1];
       const first = data.candles[0];
