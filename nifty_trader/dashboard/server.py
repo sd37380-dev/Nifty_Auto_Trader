@@ -3762,6 +3762,28 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </button>
         <button type="button" onclick="openLongShortTool('LONG')" title="Open full Visual Setup HUD (Entry / Target / SL lines)" style="background: #1e293b; color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 4px; padding: 3px 5px; font-size: 0.68rem; font-weight: 800; cursor: pointer;">⚙</button>
       </div>
+      <!-- Floating Live MTM & Instant Exit Bar (Auto-visible whenever any trade is active) -->
+      <div id="chart-live-mtm-bar" style="position: absolute; top: 48px; right: 72px; z-index: 6; display: none; align-items: center; gap: 10px; background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(8px); padding: 6px 10px; border-radius: 7px; border: 1.5px solid #10b981; box-shadow: 0 8px 24px rgba(0,0,0,0.55); flex-wrap: wrap;">
+        <div style="display: inline-flex; align-items: center; gap: 6px;">
+          <span id="chart-mtm-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span>
+          <span id="chart-mtm-contract" style="font-size: 0.72rem; font-weight: 900; color: #f8fafc; font-family: monospace;">NIFTY 25800 CE</span>
+          <span id="chart-mtm-meta" style="font-size: 0.66rem; color: #94a3b8; font-weight: 700;">1L (65)</span>
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 0.68rem; color: #cbd5e1; font-family: monospace;">
+          <span id="chart-mtm-entry">₹--</span>
+          <span style="color: #64748b;">→</span>
+          <b id="chart-mtm-ltp" style="color: #38bdf8;">₹--</b>
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.45);" id="chart-mtm-pnl-box">
+          <span style="font-size: 0.62rem; font-weight: 800; color: #94a3b8;">MTM</span>
+          <span id="chart-mtm-pnl" style="font-size: 0.80rem; font-weight: 900; color: #34d399; font-family: monospace;">+₹0.00</span>
+          <span id="chart-mtm-pct" style="font-size: 0.64rem; font-weight: 800; color: #34d399; font-family: monospace;">(0.0%)</span>
+        </div>
+        <span id="chart-mtm-levels" style="font-size: 0.64rem; color: #94a3b8; font-family: monospace;">SL -- | TGT --</span>
+        <button type="button" id="btn-chart-live-exit" onclick="exitActiveChartTrade()" style="background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); color: #ffffff; border: 1px solid #f87171; border-radius: 5px; padding: 4px 11px; font-size: 0.72rem; font-weight: 900; cursor: pointer; letter-spacing: 0.03em; box-shadow: 0 2px 10px rgba(239, 68, 68, 0.45);" title="Exit active position immediately at live Option Chain LTP">
+          ✕ EXIT
+        </button>
+      </div>
       <div id="tv-native-chart-canvas" style="width: 100%; height: 100%;"></div>
       <canvas id="tv-drawings-canvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2;"></canvas>
     </div>
@@ -18240,6 +18262,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           if (titleBadge) {
             titleBadge.innerHTML = `⚡ ACTIVE POSITION: ${trade.symbol} ${trade.strike} ${trade.option_type}`;
           }
+          if (typeof pollChartLiveMtm === 'function') setTimeout(pollChartLiveMtm, 350);
         }
       } else {
         if (statusEl) {
@@ -19317,6 +19340,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         if (typeof showGotoToast === 'function') {
           showGotoToast(`🚀 BOUGHT ${t.lots || lots}L ${t.symbol || baseSym} ${t.strike || strike} ${t.option_type || optType}${expTag} @ ₹${Number(t.premium || 0).toFixed(2)} (${t.broker || routeVal})`);
         }
+        if (typeof pollChartLiveMtm === 'function') setTimeout(pollChartLiveMtm, 350);
       } else {
         if (typeof showGotoToast === 'function') {
           showGotoToast(`❌ Buy failed: ${data.message || 'Unknown error'}`);
@@ -19332,6 +19356,207 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         btn.innerHTML = origHtml;
       }
     }
+  }
+
+  // --- Floating Live MTM & Instant Exit Bar on Chart ---
+  let _chartLiveMtmTimer = null;
+  let _chartLiveEntryLine = null;
+  window._chartActivePosition = null;
+
+  function _clearChartLiveEntryLine() {
+    try {
+      const series = _lwCandleSeries || _lwLineSeries;
+      if (_chartLiveEntryLine && series) {
+        series.removePriceLine(_chartLiveEntryLine);
+      }
+    } catch (e) {}
+    _chartLiveEntryLine = null;
+  }
+
+  function _renderChartLiveEntryLine(pos) {
+    if (!pos) {
+      _clearChartLiveEntryLine();
+      return;
+    }
+    // Avoid overlapping manual visual setup lines if active
+    if (_activeTradeSetup && !_activeTradeSetup.isClosed) {
+      _clearChartLiveEntryLine();
+      return;
+    }
+    const series = _lwCandleSeries || _lwLineSeries;
+    if (!series || typeof series.createPriceLine !== 'function') return;
+    const isSpotChart = !_lwSymbol.includes('_CE') && !_lwSymbol.includes('_PE');
+    const anchorPrice = isSpotChart ? Number(pos.entry_spot || 0) : Number(pos.entry_premium || 0);
+    if (!Number.isFinite(anchorPrice) || anchorPrice <= 0) return;
+
+    const pnl = Number(pos.mtm_pnl || 0);
+    const color = pnl >= 0 ? '#10b981' : '#ef4444';
+    const sign = pnl >= 0 ? '+' : '-';
+    const title = `LIVE ${pos.option_type} ${pos.strike} | MTM ${sign}₹${Math.abs(pnl).toFixed(0)}`;
+
+    _clearChartLiveEntryLine();
+    try {
+      _chartLiveEntryLine = series.createPriceLine({
+        price: anchorPrice,
+        color: color,
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: title,
+      });
+    } catch (e) {}
+  }
+
+  function renderChartLiveMtmBar(pos) {
+    const bar = document.getElementById('chart-live-mtm-bar');
+    if (!bar) return;
+    if (!pos) {
+      bar.style.display = 'none';
+      _clearChartLiveEntryLine();
+      window._chartActivePosition = null;
+      return;
+    }
+    window._chartActivePosition = pos;
+    const pnl = Number(pos.mtm_pnl || 0);
+    const pct = Number(pos.pnl_pct || 0);
+    const isProfit = pnl >= 0;
+    const accent = isProfit ? '#10b981' : '#ef4444';
+    const textCol = isProfit ? '#34d399' : '#f87171';
+    const bgCol = isProfit ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)';
+    const sign = isProfit ? '+' : '-';
+
+    bar.style.display = 'flex';
+    bar.style.borderColor = accent;
+
+    const dot = document.getElementById('chart-mtm-dot');
+    if (dot) {
+      dot.style.background = accent;
+      dot.style.boxShadow = `0 0 8px ${accent}`;
+    }
+    const expStr = pos.expiry ? ` • ${pos.expiry}` : '';
+    const cEl = document.getElementById('chart-mtm-contract');
+    if (cEl) cEl.innerText = `${pos.symbol} ${pos.strike} ${pos.option_type}${expStr}`;
+    const mEl = document.getElementById('chart-mtm-meta');
+    if (mEl) mEl.innerText = `${pos.lots}L (${pos.qty})`;
+    const eEl = document.getElementById('chart-mtm-entry');
+    if (eEl) eEl.innerText = `₹${Number(pos.entry_premium || 0).toFixed(2)}`;
+    const lEl = document.getElementById('chart-mtm-ltp');
+    if (lEl) lEl.innerText = `₹${Number(pos.current_premium || 0).toFixed(2)}`;
+
+    const boxEl = document.getElementById('chart-mtm-pnl-box');
+    if (boxEl) {
+      boxEl.style.background = bgCol;
+      boxEl.style.borderColor = accent;
+    }
+    const pEl = document.getElementById('chart-mtm-pnl');
+    if (pEl) {
+      pEl.innerText = `${sign}₹${Math.abs(pnl).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      pEl.style.color = textCol;
+    }
+    const pctEl = document.getElementById('chart-mtm-pct');
+    if (pctEl) {
+      pctEl.innerText = `(${isProfit ? '+' : ''}${pct.toFixed(1)}%)`;
+      pctEl.style.color = textCol;
+    }
+    const lvlEl = document.getElementById('chart-mtm-levels');
+    if (lvlEl) {
+      const slTxt = Number(pos.sl_price || 0) > 0 ? `₹${Number(pos.sl_price).toFixed(1)}` : '--';
+      const tgtTxt = Number(pos.target_price || 0) > 0 ? `₹${Number(pos.target_price).toFixed(1)}` : '--';
+      lvlEl.innerText = `SL ${slTxt} | TGT ${tgtTxt}`;
+    }
+
+    _renderChartLiveEntryLine(pos);
+  }
+
+  async function pollChartLiveMtm() {
+    try {
+      const resp = await fetch('/api/chart/active_position', { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.status === 'ok' && data.has_position && data.position) {
+        renderChartLiveMtmBar(data.position);
+      } else {
+        renderChartLiveMtmBar(null);
+      }
+    } catch (e) {
+      // ignore transient poll failures
+    }
+  }
+
+  function startChartLiveMtmPolling() {
+    if (_chartLiveMtmTimer) return;
+    pollChartLiveMtm();
+    _chartLiveMtmTimer = setInterval(() => {
+      const tabCharts = document.getElementById('tab-charts');
+      if (tabCharts && tabCharts.classList.contains('active')) {
+        pollChartLiveMtm();
+      } else if (window._chartActivePosition) {
+        pollChartLiveMtm();
+      }
+    }, 3000);
+  }
+
+  async function exitActiveChartTrade() {
+    const pos = window._chartActivePosition;
+    const btn = document.getElementById('btn-chart-live-exit');
+    const origHtml = btn ? btn.innerHTML : '✕ EXIT';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '⏳ Exiting...';
+    }
+    let screenshotBase64 = null;
+    try {
+      if (_lwChart && typeof _lwChart.takeScreenshot === 'function') {
+        const canvas = _lwChart.takeScreenshot();
+        if (canvas) screenshotBase64 = canvas.toDataURL('image/png');
+      }
+    } catch (e) {}
+
+    try {
+      const resp = await fetch('/api/chart/exit_active', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trade_id: pos ? pos.trade_id : '',
+          exit_spot: pos ? pos.current_spot : 0,
+          screenshot_base64: screenshotBase64,
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.status === 'ok') {
+        const netPnl = Number(data.net_pnl || 0);
+        const sign = netPnl >= 0 ? '+' : '-';
+        renderChartLiveMtmBar(null);
+        if (_activeTradeSetup) {
+          _activeTradeSetup.isClosed = true;
+          _activeTradeSetup.isLive = false;
+        }
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`🏁 EXITED ${pos ? pos.symbol + ' ' + pos.strike + ' ' + pos.option_type : 'Position'} | Net P&L: ${sign}₹${Math.abs(netPnl).toFixed(2)}`);
+        }
+      } else {
+        if (typeof showGotoToast === 'function') {
+          showGotoToast(`❌ Exit failed: ${data.message || 'No active position'}`);
+        }
+        pollChartLiveMtm();
+      }
+    } catch (err) {
+      if (typeof showGotoToast === 'function') {
+        showGotoToast(`❌ Network error exiting trade: ${err.message}`);
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  }
+
+  // Start Live MTM watcher automatically on page load
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startChartLiveMtmPolling);
+  } else {
+    startChartLiveMtmPolling();
   }
 
   async function onStrikeBuilderUnderlyingChange(underlying, silentOnly = false) {
@@ -24212,6 +24437,75 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
             return
+        elif self.path == "/api/chart/active_position":
+            try:
+                from nifty_trader.simulator.service import get_simulator_service
+                from nifty_trader.market_data.option_chain_service import get_option_chain_service
+                sim_svc = get_simulator_service()
+                sim_svc._sync_active_pos_from_db()
+                pos = sim_svc.active_position
+                if pos is None:
+                    payload = {"status": "ok", "has_position": False, "position": None}
+                else:
+                    entry_prem = float(getattr(pos, "entry_premium", 0.0) or 0.0)
+                    live_prem = float(getattr(pos, "current_premium", 0.0) or entry_prem)
+                    live_spot = float(getattr(pos, "entry_spot", 0.0) or 0.0)
+                    try:
+                        ocs = get_option_chain_service()
+                        snap = ocs.get_option_strike_snapshot(
+                            getattr(pos, "symbol", "NIFTY"),
+                            int(getattr(pos, "strike", 0) or 0),
+                            getattr(pos, "option_type", "CE"),
+                            expiry=getattr(pos, "expiry", None) or None,
+                        )
+                        if snap and float(snap.get("ltp") or 0) > 0:
+                            live_prem = round(float(snap["ltp"]), 2)
+                            if float(snap.get("spot_price") or 0) > 0:
+                                live_spot = round(float(snap["spot_price"]), 2)
+                    except Exception:
+                        pass
+                    qty = int(getattr(pos, "qty", 0) or 0)
+                    lots = int(getattr(pos, "lots", 1) or 1)
+                    action = str(getattr(pos, "action", "BUY") or "BUY").upper()
+                    mult = -1.0 if action == "SELL" else 1.0
+                    mtm_pnl = round((live_prem - entry_prem) * qty * mult, 2)
+                    cost_basis = max(1.0, entry_prem * qty)
+                    pnl_pct = round((mtm_pnl / cost_basis) * 100.0, 2)
+                    payload = {
+                        "status": "ok",
+                        "has_position": True,
+                        "position": {
+                            "trade_id": str(getattr(pos, "trade_id", "")),
+                            "symbol": str(getattr(pos, "symbol", "NIFTY")),
+                            "strike": int(getattr(pos, "strike", 0) or 0),
+                            "option_type": str(getattr(pos, "option_type", "CE")),
+                            "expiry": str(getattr(pos, "expiry", "") or ""),
+                            "lots": lots,
+                            "qty": qty,
+                            "action": action,
+                            "entry_premium": round(entry_prem, 2),
+                            "current_premium": round(live_prem, 2),
+                            "entry_spot": round(float(getattr(pos, "entry_spot", 0.0) or 0.0), 2),
+                            "current_spot": live_spot,
+                            "sl_price": round(float(getattr(pos, "sl_price", 0.0) or 0.0), 2),
+                            "target_price": round(float(getattr(pos, "target_price", 0.0) or 0.0), 2),
+                            "mtm_pnl": mtm_pnl,
+                            "pnl_pct": pnl_pct,
+                            "rule_name": str(getattr(pos, "rule_name", "") or ""),
+                            "entry_time": str(getattr(pos, "entry_time", "") or ""),
+                        },
+                    }
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "error": str(ex)}).encode("utf-8"))
+            return
         elif self.path == "/api/telegram/pending_trades":
             try:
                 from nifty_trader.notifications.telegram_service import get_pending_trade_manager
@@ -25924,6 +26218,41 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps(res).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+        elif self.path == "/api/chart/exit_active":
+            try:
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+                data = json.loads(body) if body else {}
+                screenshot_b64 = data.get("screenshot_base64")
+                from nifty_trader.simulator.service import get_simulator_service
+                from nifty_trader.execution.broker_service import get_broker_service
+                sim_svc = get_simulator_service()
+                sim_res = sim_svc.exit_active_position()
+                if sim_res.get("status") == "ok":
+                    closed_id = str(sim_res.get("trade_id") or data.get("trade_id") or "")
+                    exit_spot = float(sim_res.get("exit_spot") or data.get("exit_spot") or 0.0)
+                    net_pnl = float(sim_res.get("net_pnl") or 0.0)
+                    try:
+                        bs = get_broker_service()
+                        if closed_id:
+                            bs.close_chart_trade(
+                                trade_id=closed_id,
+                                exit_reason="MANUAL_CHART_EXIT",
+                                exit_spot=exit_spot,
+                                net_pnl=net_pnl,
+                                screenshot_base64=screenshot_b64,
+                            )
+                    except Exception:
+                        pass
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(sim_res).encode("utf-8"))
             except Exception as ex:
                 self.send_response(500)
                 self.send_header("Content-Type", "application/json")
