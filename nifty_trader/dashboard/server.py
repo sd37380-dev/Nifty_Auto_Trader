@@ -3985,7 +3985,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
 
       <!-- Quad Direct Buy CE / PE Bar (with Expiry & Strike Selection) + Live MTM & Exit -->
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; background: rgba(15, 23, 42, 0.94); padding: 6px 10px; border-radius: 7px; border: 1px solid rgba(56, 189, 248, 0.4);">
+      <div id="quad-quick-trade-bar" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; background: rgba(15, 23, 42, 0.94); padding: 6px 10px; border-radius: 7px; border: 1.5px solid #38bdf8;">
         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
           <span style="font-size: 0.68rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.03em;">⚡ QUAD TRADE</span>
           <select id="quad-trade-underlying" onchange="onQuadTradeUnderlyingChange(this.value)" title="Select Underlying for Quad Trade" style="background: #0b1220; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); border-radius: 4px; padding: 3px 6px; font-size: 0.70rem; font-weight: 800; cursor: pointer;">
@@ -4094,6 +4094,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-0" onclick="changeQuadInterval(0, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" onclick="executeQuadPaneBuy(0, 'CE')" class="btn" style="background: #059669; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #34d399; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Buy CE directly from Chart 1">BUY CE</button>
+              <button type="button" onclick="executeQuadPaneBuy(0, 'PE')" class="btn" style="background: #dc2626; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #f87171; border-radius: 3px; cursor: pointer;" title="Buy PE directly from Chart 1">BUY PE</button>
               <button type="button" id="quad-ind-btn-0" onclick="toggleQuadIndicatorBar(0)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 1">fx</button>
               <button type="button" onclick="soloQuadChart(0)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
@@ -4166,6 +4168,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-1" onclick="changeQuadInterval(1, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" onclick="executeQuadPaneBuy(1, 'CE')" class="btn" style="background: #059669; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #34d399; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Buy CE directly from Chart 2">BUY CE</button>
+              <button type="button" onclick="executeQuadPaneBuy(1, 'PE')" class="btn" style="background: #dc2626; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #f87171; border-radius: 3px; cursor: pointer;" title="Buy PE directly from Chart 2">BUY PE</button>
               <button type="button" id="quad-ind-btn-1" onclick="toggleQuadIndicatorBar(1)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 2">fx</button>
               <button type="button" onclick="soloQuadChart(1)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
@@ -4238,6 +4242,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-2" onclick="changeQuadInterval(2, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" onclick="executeQuadPaneBuy(2, 'CE')" class="btn" style="background: #059669; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #34d399; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Buy CE directly from Chart 3">BUY CE</button>
+              <button type="button" onclick="executeQuadPaneBuy(2, 'PE')" class="btn" style="background: #dc2626; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #f87171; border-radius: 3px; cursor: pointer;" title="Buy PE directly from Chart 3">BUY PE</button>
               <button type="button" id="quad-ind-btn-2" onclick="toggleQuadIndicatorBar(2)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 3">fx</button>
               <button type="button" onclick="soloQuadChart(2)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
@@ -4310,6 +4316,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '4h', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">4h</button>
               <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1d', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1D</button>
               <button type="button" class="btn quad-tf-btn-3" onclick="changeQuadInterval(3, '1w', this)" style="background: #1e293b; color: var(--text-secondary); padding: 1px 4px; font-size: 0.62rem; border: 1px solid var(--border); border-radius: 3px;">1W</button>
+              <button type="button" onclick="executeQuadPaneBuy(3, 'CE')" class="btn" style="background: #059669; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #34d399; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Buy CE directly from Chart 4">BUY CE</button>
+              <button type="button" onclick="executeQuadPaneBuy(3, 'PE')" class="btn" style="background: #dc2626; color: #ffffff; padding: 1px 6px; font-size: 0.62rem; font-weight: 900; border: 1px solid #f87171; border-radius: 3px; cursor: pointer;" title="Buy PE directly from Chart 4">BUY PE</button>
               <button type="button" id="quad-ind-btn-3" onclick="toggleQuadIndicatorBar(3)" class="btn" style="background: #1e293b; color: #facc15; padding: 1px 6px; font-size: 0.64rem; font-weight: 800; border: 1px solid rgba(250, 204, 21, 0.45); border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Toggle independent Indicators for Chart 4">fx</button>
               <button type="button" onclick="soloQuadChart(3)" class="btn" style="background: #0284c7; color: white; padding: 1px 6px; font-size: 0.66rem; font-weight: 700; border: none; border-radius: 3px; cursor: pointer; margin-left: 2px;" title="Maximize in Single View">🔲 Solo</button>
             </div>
@@ -19379,6 +19387,48 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     inp.value = String(v);
   }
 
+  async function executeQuadPaneBuy(idx, optType) {
+    const rawSym = String(_quadSymbols[idx] || 'NIFTY').trim();
+    const isBank = rawSym.toUpperCase().includes('BANK');
+    const baseSym = isBank ? 'BANKNIFTY' : 'NIFTY';
+    const uSel = document.getElementById('quad-trade-underlying');
+    if (uSel && uSel.value !== baseSym) {
+      uSel.value = baseSym;
+      await onQuadTradeUnderlyingChange(baseSym);
+    }
+    // If pane is a strike chart (e.g., NIFTY_25800_CE|05-Jan-2027), sync its expiry & strike
+    if (rawSym.includes('|')) {
+      const exp = rawSym.split('|')[1];
+      const expSel = document.getElementById('quad-trade-expiry');
+      if (expSel && exp) {
+        let found = false;
+        for (let i = 0; i < expSel.options.length; i++) {
+          if (expSel.options[i].value === exp) { expSel.value = exp; found = true; break; }
+        }
+        if (!found) {
+          const opt = document.createElement('option'); opt.value = exp; opt.text = exp;
+          expSel.appendChild(opt); expSel.value = exp;
+        }
+      }
+    }
+    const parts = rawSym.split('|')[0].split('_');
+    if (parts.length >= 3 && (parts[parts.length - 1] === 'CE' || parts[parts.length - 1] === 'PE') && /^\d+$/.test(parts[parts.length - 2])) {
+      const strikeSel = document.getElementById('quad-trade-strike');
+      const k = parts[parts.length - 2];
+      if (strikeSel) {
+        let found = false;
+        for (let i = 0; i < strikeSel.options.length; i++) {
+          if (String(strikeSel.options[i].value) === k) { strikeSel.value = k; found = true; break; }
+        }
+        if (!found) {
+          const opt = document.createElement('option'); opt.value = k; opt.text = k;
+          strikeSel.appendChild(opt); strikeSel.value = k;
+        }
+      }
+    }
+    return executeQuadChartBuy(optType);
+  }
+
   async function executeQuadChartBuy(optType) {
     const isCE = String(optType).toUpperCase() === 'CE';
     const uSel = document.getElementById('quad-trade-underlying');
@@ -20037,6 +20087,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       if (singleCont) singleCont.style.display = 'none';
       if (quadCont) quadCont.style.display = 'block';
       if (singleTabsBar) singleTabsBar.style.display = 'none';
+      if (typeof onQuadTradeUnderlyingChange === 'function' && !window._quadTradeChainCache) {
+        onQuadTradeUnderlyingChange(document.getElementById('quad-trade-underlying')?.value || 'NIFTY');
+      }
+      if (typeof pollChartLiveMtm === 'function') pollChartLiveMtm();
       if (btnQuad) {
         btnQuad.style.background = 'var(--accent)';
         btnQuad.style.color = 'white';
