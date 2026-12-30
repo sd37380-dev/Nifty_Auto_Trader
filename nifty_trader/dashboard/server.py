@@ -1370,7 +1370,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
           <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <span id="live-sync-nifty-title" style="font-weight: 800; font-size: 0.86rem; color: #60a5fa; white-space: nowrap;">⚡ NIFTY DEC FUT (LIVE)</span>
+            <span id="live-sync-nifty-title" style="font-weight: 800; font-size: 0.86rem; color: #60a5fa; white-space: nowrap;">⚡ NIFTY JAN FUT (LIVE)</span>
             <span id="live-sync-nifty-bias" class="bias-pill bias-pill-sideways" title="Live Pillar 1 Bias">↔ SIDEWAYS</span>
           </div>
           <div style="text-align: right; white-space: nowrap;">
@@ -1425,7 +1425,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div style="background: rgba(19, 27, 46, 0.85); border: 1px solid var(--border); border-left: 3px solid #8b5cf6; border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px;">
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
           <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-            <span id="live-sync-bank-title" style="font-weight: 800; font-size: 0.86rem; color: #a78bfa; white-space: nowrap;">⚡ BANKNIFTY DEC FUT (LIVE)</span>
+            <span id="live-sync-bank-title" style="font-weight: 800; font-size: 0.86rem; color: #a78bfa; white-space: nowrap;">⚡ BANKNIFTY JAN FUT (LIVE)</span>
             <span id="live-sync-bank-bias" class="bias-pill bias-pill-sideways" title="Live Pillar 1 Bias">↔ SIDEWAYS</span>
           </div>
           <div style="text-align: right; white-space: nowrap;">
@@ -1656,7 +1656,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
         <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(59, 130, 246, 0.25); background: rgba(15, 23, 42, 0.55); padding: 8px; border-radius: 6px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-            <span style="font-size: 0.74rem; font-weight: 800; color: #60a5fa;">⚡ NIFTY DEC FUT</span>
+            <span style="font-size: 0.74rem; font-weight: 800; color: #60a5fa;">⚡ NIFTY JAN FUT</span>
             <div>
               <strong id="ov-nifty-fut-price" style="font-size: 0.92rem; color: var(--text-primary);">₹--</strong>
               <span id="ov-nifty-fut-chg" style="font-size: 0.72rem; font-weight: 700; margin-left: 4px;">--</span>
@@ -1695,7 +1695,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         </div>
         <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(139, 92, 246, 0.25); background: rgba(15, 23, 42, 0.55); padding: 8px; border-radius: 6px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-            <span style="font-size: 0.74rem; font-weight: 800; color: #a78bfa;">⚡ BANKNIFTY DEC FUT</span>
+            <span style="font-size: 0.74rem; font-weight: 800; color: #a78bfa;">⚡ BANKNIFTY JAN FUT</span>
             <div>
               <strong id="ov-bank-fut-price" style="font-size: 0.92rem; color: var(--text-primary);">₹--</strong>
               <span id="ov-bank-fut-chg" style="font-size: 0.72rem; font-weight: 700; margin-left: 4px;">--</span>
