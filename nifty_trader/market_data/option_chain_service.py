@@ -1012,7 +1012,29 @@ class NSEOptionChainService:
             except Exception as e:
                 logger.warning("Failed processing Dhan live option chain: %s", e)
 
-        # Dhan is the sole data source. If credentials missing or error, return explicit Dhan status.
+        # If Dhan failed/disconnected, fall back to the free market data pipeline
+        # (NSE India Public API -> NiftyTrader Web API -> local cached snapshot)
+        from nifty_trader.market_data.free_fallback import (
+            get_free_fallback_service,
+            is_free_fallback_enabled,
+        )
+        if is_free_fallback_enabled():
+            try:
+                fallback_chain = get_free_fallback_service(root_dir=self.root_dir).get_option_chain(
+                    symbol=sym,
+                    expiry=target_dhan_expiry,
+                    force_refresh=force_refresh,
+                )
+                if fallback_chain and len(fallback_chain.get("strikes", [])) > 0:
+                    if not fallback_chain.get("is_stale"):
+                        self._persist_to_dedicated_db(fallback_chain)
+                    self._cache[cache_key] = fallback_chain
+                    self._cache_time[cache_key] = now
+                    return fallback_chain
+            except Exception as fb_err:
+                logger.warning("Free option chain fallback error for %s: %s", sym, fb_err)
+
+        # Fallback disabled or all free sources failed: return explicit Dhan status.
         client_id, access_token = self._get_credentials()
         is_configured = bool(client_id and access_token and len(access_token) > 15)
         err_msg = (
@@ -1067,6 +1089,26 @@ class NSEOptionChainService:
 
             all_expiries = self.fetch_dhan_expiry_list(sym)
             if not all_expiries:
+                from nifty_trader.market_data.free_fallback import (
+                    get_free_fallback_service,
+                    is_free_fallback_enabled,
+                )
+                if is_free_fallback_enabled():
+                    try:
+                        fb_next = get_free_fallback_service(root_dir=self.root_dir).get_next_expiries(
+                            symbol=sym,
+                            count=count,
+                            force_refresh=force_refresh,
+                        )
+                        if fb_next and fb_next.get("chains"):
+                            fb_next["refresh_interval_seconds"] = int(ttl)
+                            fb_next["next_refresh_in_seconds"] = int(ttl)
+                            self._next_expiries_cache[sym] = fb_next
+                            self._next_expiries_cache_time[sym] = now
+                            return dict(fb_next)
+                    except Exception as fb_err:
+                        logger.warning("Free next-expiries fallback error for %s: %s", sym, fb_err)
+
                 client_id = os.environ.get("DHAN_CLIENT_ID", "").strip()
                 access_token = os.environ.get("DHAN_ACCESS_TOKEN", "").strip()
                 is_configured = bool(client_id and access_token and len(access_token) > 15)

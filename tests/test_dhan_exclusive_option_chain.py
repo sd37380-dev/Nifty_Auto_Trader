@@ -19,13 +19,15 @@ def test_dhan_expiry_normalization(ocs):
 
 
 def test_dhan_exclusive_without_credentials(ocs):
-    # When credentials are missing or empty, should return Dhan Exclusive structure without fallback
-    with patch.object(ocs, "_get_credentials", return_value=("", "")):
-        res = ocs.get_option_chain("NIFTY", force_refresh=True)
-        assert res["data_source"] == "Dhan HQ API (Exclusive • Strictly Dhan)"
-        assert "Dhan credentials not configured" in res["error"]
-        assert res["strikes"] == []
-        assert res["expiry_dates"] == []
+    # When free fallback is explicitly disabled and credentials are missing,
+    # should return Dhan Exclusive structure without fallback
+    with patch.dict(os.environ, {"FREE_MARKET_DATA_FALLBACK": "0"}):
+        with patch.object(ocs, "_get_credentials", return_value=("", "")):
+            res = ocs.get_option_chain("NIFTY", force_refresh=True)
+            assert res["data_source"] == "Dhan HQ API (Exclusive • Strictly Dhan)"
+            assert "Dhan credentials not configured" in res["error"]
+            assert res["strikes"] == []
+            assert res["expiry_dates"] == []
 
 
 def test_dhan_4_week_expiries_and_chain(ocs):

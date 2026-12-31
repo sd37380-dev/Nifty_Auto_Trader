@@ -26400,6 +26400,30 @@ class DashboardHTTPRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
+        elif self.path.startswith("/api/market_data/free_fallback"):
+            try:
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                interval = q.get("interval", ["5m"])[0].strip()
+                include_candles = q.get("candles", ["1"])[0] not in ("0", "false", "False")
+                force = q.get("refresh", ["0"])[0] in ("1", "true", "True")
+                from nifty_trader.market_data.free_fallback import get_free_fallback_service
+                svc = get_free_fallback_service()
+                payload = svc.fetch_all(
+                    interval=interval,
+                    include_candles=include_candles,
+                    force_refresh=force,
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode("utf-8"))
+            except Exception as ex:
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "error", "message": str(ex)}).encode("utf-8"))
         elif self.path.startswith("/api/option_chain/history"):
             try:
                 from urllib.parse import parse_qs, urlparse
